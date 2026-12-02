@@ -1,6 +1,6 @@
 {
-  "next": {
-    "title": "A roomier rail",
+  "0.6.0": {
+    "title": "Collapsible sidebar",
     "highlights": [
       {
         "title": "Collapse the sidebar",
