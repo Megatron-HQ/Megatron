@@ -1,4 +1,19 @@
 {
+  "next": {
+    "title": "A roomier rail",
+    "highlights": [
+      {
+        "title": "Collapse the sidebar",
+        "body": "Hide the sidebar with the button beside Megatron, or Ctrl+B (⌘B on a Mac). Hover the rail to peek at it, and pin it back from the same button.",
+        "preview": "sidebar-collapse",
+        "action": {
+          "kind": "section",
+          "section": "skills",
+          "anchor": "sidebar-toggle"
+        }
+      }
+    ]
+  },
   "0.5.0": {
     "title": "Manage MCP servers",
     "highlights": [

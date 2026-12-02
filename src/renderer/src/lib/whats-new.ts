@@ -7,8 +7,13 @@ export const WHATS_NEW_ANCHOR_ATTRIBUTE = 'data-whats-new'
 // Where an anchor lives below its section, for anchors a section switch alone doesn't reveal.
 export const WHATS_NEW_ANCHOR_PANELS: Record<WhatsNewAnchorId, UsagePanel | null> = {
   'usage-skill-cost': 'skills',
-  'usage-mcp': 'mcp'
+  'usage-mcp': 'mcp',
+  'sidebar-toggle': null
 }
+
+// Anchors drawn inside the section sidebar: a collapsed sidebar is held open while one is ringed,
+// or the ring would land on a hidden control.
+export const WHATS_NEW_SIDEBAR_ANCHORS: ReadonlySet<WhatsNewAnchorId> = new Set(['sidebar-toggle'])
 
 export function anchorProps(anchor: WhatsNewAnchorId): Record<string, string> {
   return { [WHATS_NEW_ANCHOR_ATTRIBUTE]: anchor }

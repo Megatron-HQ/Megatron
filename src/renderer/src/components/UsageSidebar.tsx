@@ -9,7 +9,6 @@ import {
   Plug
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { AppBrand } from '@/components/AppBrand'
 import { useGlideHighlight } from '@/lib/use-glide-highlight'
 import { cn } from '@/lib/utils'
 
@@ -44,7 +43,6 @@ export function UsageSidebar({
 
   return (
     <div className="flex w-[220px] shrink-0 flex-col">
-      <AppBrand />
       <div className="flex-1 overflow-y-auto px-2">
         <nav
           className="relative flex flex-col gap-0.5"

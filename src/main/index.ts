@@ -78,9 +78,11 @@ import { openLoginTerminal } from './mcp-login'
 import {
   markOnboardingDone,
   resolveInitialSection,
+  resolveInitialSidebarCollapsed,
   resolveInitialTheme,
   resolveOnboarding,
   setStoredSection,
+  setStoredSidebarCollapsed,
   setStoredTheme,
   type ThemeStore
 } from './theme'
@@ -986,6 +988,14 @@ app.whenReady().then(() => {
 
   secureIpc.handle(IPC_CHANNELS.setLastSection, (_event, section: AppSection) => {
     setStoredSection(themeStore, section)
+  })
+
+  secureIpc.on(IPC_CHANNELS.getInitialSidebarCollapsed, (event) => {
+    event.returnValue = resolveInitialSidebarCollapsed(themeStore)
+  })
+
+  secureIpc.handle(IPC_CHANNELS.setSidebarCollapsed, (_event, collapsed: boolean) => {
+    setStoredSidebarCollapsed(themeStore, collapsed)
   })
 
   secureIpc.on(IPC_CHANNELS.getInitialOnboarding, (event) => {

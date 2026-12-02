@@ -133,6 +133,10 @@ const api = {
   getInitialSection: (): AppSection => ipcRenderer.sendSync(IPC_CHANNELS.getInitialSection),
   setLastSection: (section: AppSection): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.setLastSection, section),
+  getInitialSidebarCollapsed: (): boolean =>
+    ipcRenderer.sendSync(IPC_CHANNELS.getInitialSidebarCollapsed),
+  setSidebarCollapsed: (collapsed: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.setSidebarCollapsed, collapsed),
   getInitialOnboarding: (): boolean => ipcRenderer.sendSync(IPC_CHANNELS.getInitialOnboarding),
   setOnboardingDone: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.setOnboardingDone),
   getInitialWhatsNew: (): WhatsNewInitialState =>

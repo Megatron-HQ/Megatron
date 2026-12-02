@@ -1,7 +1,6 @@
 import { motion } from 'motion/react'
 import { Blocks, Cloud, List, Radar, User } from 'lucide-react'
 import { useEffect, useMemo, type Dispatch, type SetStateAction } from 'react'
-import { AppBrand } from '@/components/AppBrand'
 import { ProjectNavigation } from '@/components/ProjectNavigation'
 import { mcpFilterCounts, type McpFilter, type McpFilterKind } from '@/lib/mcp-filter'
 import { buildProjectTree, snapProjectSelection } from '@/lib/project-tree'
@@ -105,7 +104,6 @@ export function McpSidebar({
 
   return (
     <div className="flex w-[220px] shrink-0 flex-col">
-      <AppBrand />
       <div className="flex-1 overflow-y-auto px-2">
         <nav
           ref={containerRef}

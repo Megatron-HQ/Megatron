@@ -74,10 +74,12 @@ const features = tableFeatures({
 const columnHelper = createColumnHelper<typeof features, InventorySkillRow>()
 
 const COLUMN_WIDTH: Record<string, string> = {
-  repository: 'w-[220px] max-[1000px]:w-[180px]',
+  // At the 860px minimum window, these narrow widths must fit beside the 56px rail, the pinned
+  // sidebar and a vertical scrollbar, or Uses clips. Source badges and repo names truncate.
+  repository: 'w-[220px] max-[1000px]:w-[164px]',
   name: 'w-[200px] max-[1000px]:w-[160px]',
   status: 'w-[100px] max-[1000px]:w-[90px]',
-  source: 'w-[220px] max-[1000px]:w-[180px]',
+  source: 'w-[220px] max-[1000px]:w-[164px]',
   est_listing_tokens: 'w-[90px] max-[1000px]:w-[75px]',
   total_invocations: 'w-[80px] max-[1000px]:w-[65px]'
 }

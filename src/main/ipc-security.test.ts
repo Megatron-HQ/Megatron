@@ -196,6 +196,22 @@ describe('renderer trust boundary', () => {
     expect(() => security.validateIpcArguments(channel, args)).not.toThrow()
   })
   it.each([
+    [IPC_CHANNELS.getInitialSidebarCollapsed, []],
+    [IPC_CHANNELS.setSidebarCollapsed, [true]],
+    [IPC_CHANNELS.setSidebarCollapsed, [false]]
+  ])('accepts sidebar requests for %s', (channel, args) => {
+    expect(() => security.validateIpcArguments(channel, args)).not.toThrow()
+  })
+  it.each([
+    [IPC_CHANNELS.getInitialSidebarCollapsed, [true]],
+    [IPC_CHANNELS.setSidebarCollapsed, []],
+    [IPC_CHANNELS.setSidebarCollapsed, ['true']],
+    [IPC_CHANNELS.setSidebarCollapsed, [1]],
+    [IPC_CHANNELS.setSidebarCollapsed, [true, false]]
+  ])('rejects malformed sidebar requests for %s', (channel, args) => {
+    expect(() => security.validateIpcArguments(channel, args)).toThrow()
+  })
+  it.each([
     [IPC_CHANNELS.getInitialWhatsNew, []],
     [IPC_CHANNELS.markWhatsNewSeen, []],
     [IPC_CHANNELS.clearWhatsNewDot, ['usage-skill-cost']]

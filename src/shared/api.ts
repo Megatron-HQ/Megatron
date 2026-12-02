@@ -93,6 +93,8 @@ export interface Api {
   getRecordedRequest: () => Promise<RecordedRequest | null>
   getInitialSection: () => AppSection
   setLastSection: (section: AppSection) => Promise<void>
+  getInitialSidebarCollapsed: () => boolean
+  setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   getInitialOnboarding: () => boolean
   setOnboardingDone: () => Promise<void>
   getInitialWhatsNew: () => WhatsNewInitialState
