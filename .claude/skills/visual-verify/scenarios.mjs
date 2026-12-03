@@ -1708,15 +1708,43 @@ export const scenarios = [
     }
   },
   {
-    // Collapsed, then revealed by hovering the rail: the sidebar floats over the sheet with a
-    // shadow, its toggle reads "Pin sidebar", and the rail's tooltips stay hidden.
-    name: 'sidebar-collapsed-floating',
+    // Collapsed on Skills, then Plugins hovered on the rail: the Plugins sidebar is out, pushing
+    // the Skills table aside (flat, no shadow), its toggle reads "Pin sidebar", the rail's ink
+    // fill stays on Skills, and the hover highlight stays on Plugins with the pointer in its
+    // sidebar.
+    name: 'sidebar-collapsed-preview',
     screen: 'sidebar',
     async run(window) {
       await collapseSidebar(window)
       await window.getByRole('button', { name: 'Plugins', exact: true }).hover()
-      await window.locator('[data-whats-new="sidebar-toggle"][aria-label="Pin sidebar"]').waitFor()
+      await window.getByText('All Plugins', { exact: true }).waitFor()
+      await window.getByText('All Plugins', { exact: true }).hover()
       await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    // A pick in a previewed sidebar switches the page: User in the Plugins preview, from Skills.
+    name: 'sidebar-collapsed-preview-pick',
+    screen: ['sidebar', 'plugin-inventory'],
+    async run(window) {
+      await collapseSidebar(window)
+      await window.getByRole('button', { name: 'Plugins', exact: true }).hover()
+      await window.getByText('All Plugins', { exact: true }).waitFor()
+      await window.getByRole('button', { name: /^User\b/ }).click()
+      await window.locator('[aria-label="Plugins"][aria-current="page"]').waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    // The Settings gear never reveals a collapsed sidebar, and keeps its tooltip.
+    name: 'sidebar-collapsed-gear-hover',
+    screen: 'sidebar',
+    async run(window) {
+      await collapseSidebar(window)
+      await window.getByRole('button', { name: 'Settings', exact: true }).hover()
+      await window.getByRole('tooltip').getByText('Settings', { exact: true }).waitFor()
+      // Long enough for a reveal to have happened, had the gear triggered one.
+      await window.waitForTimeout(MOTION_SETTLE_MS * 2)
     }
   },
   {

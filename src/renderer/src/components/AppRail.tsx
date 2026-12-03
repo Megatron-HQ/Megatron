@@ -1,9 +1,10 @@
+import { useEffect, useRef } from 'react'
 import { BarChart3, Blocks, BrainCircuit, PanelLeftOpen, Plug, Settings } from 'lucide-react'
 import { motion } from 'motion/react'
 import appIcon from '../../../../build/icon-source/icon.svg'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useElementGlideHighlight } from '@/lib/use-glide-highlight'
-import { SIDEBAR_SHORTCUT_ARIA } from '@/lib/sidebar-shortcut'
+import { SIDEBAR_SHORTCUT_ARIA, SIDEBAR_SHORTCUT_LABEL } from '@/lib/sidebar-shortcut'
 import { cn } from '@/lib/utils'
 import type { AppSection } from '../../../shared/ipc'
 
@@ -26,6 +27,11 @@ interface AppRailProps {
   sidebarCollapsed: boolean
   onToggleSidebar: () => void
   sidebarToggleRef: React.RefObject<HTMLButtonElement | null>
+  // The section whose sidebar is out beside a collapsed rail, kept highlighted while it shows.
+  previewSection: AppSection | null
+  onSectionHover: (section: AppSection) => void
+  onSectionHoverEnd: () => void
+  onSettingsHover: () => void
 }
 
 export function AppRail({
@@ -35,14 +41,27 @@ export function AppRail({
   updateNotice = null,
   sidebarCollapsed,
   onToggleSidebar,
-  sidebarToggleRef
+  sidebarToggleRef,
+  previewSection,
+  onSectionHover,
+  onSectionHoverEnd,
+  onSettingsHover
 }: AppRailProps): React.JSX.Element {
   const settingsLabel = updateNotice ? `Settings · ${updateNotice}` : 'Settings'
   const { containerRef, highlightRect, onItemHover, onMouseLeave, transition } =
     useElementGlideHighlight<HTMLElement>()
-  // Collapsed, any rail hover slides the sidebar out to the right, exactly where these tooltips
-  // open, so they would flash and vanish under it.
-  const tooltipClassName = cn(sidebarCollapsed && 'hidden')
+  const sectionButtonsRef = useRef(new Map<AppSection, HTMLButtonElement>())
+  const pointerOnNavRef = useRef(false)
+  // Collapsed, hovering a section icon slides its sidebar out to the right, exactly where these
+  // tooltips open, so they would flash and vanish under it. The gear and logo never reveal it.
+  const sectionTooltipClassName = cn(sidebarCollapsed && 'hidden')
+
+  // The highlight names the section whose sidebar is out, even once the pointer is inside it.
+  useEffect(() => {
+    if (pointerOnNavRef.current) return
+    if (previewSection) onItemHover(sectionButtonsRef.current.get(previewSection) ?? null)
+    else onMouseLeave()
+  }, [previewSection, onItemHover, onMouseLeave])
 
   return (
     <div className="relative z-10 flex w-14 shrink-0 flex-col items-center gap-1 border-r border-border bg-frame pb-2">
@@ -50,30 +69,35 @@ export function AppRail({
           when the sidebar collapses. Collapsed, the logo is also the way back to pinned. */}
       <div className="flex h-14 shrink-0 items-center justify-center">
         {sidebarCollapsed ? (
-          <button
-            ref={sidebarToggleRef}
-            type="button"
-            aria-label="Pin sidebar"
-            aria-keyshortcuts={SIDEBAR_SHORTCUT_ARIA}
-            onClick={onToggleSidebar}
-            className={cn(
-              RAIL_BUTTON,
-              'group text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-            )}
-          >
-            <img
-              src={appIcon}
-              alt=""
-              width={24}
-              height={24}
-              className="size-6 group-hover:hidden group-focus-visible:hidden"
-              draggable={false}
-            />
-            <PanelLeftOpen
-              aria-hidden="true"
-              className="hidden size-5 group-hover:block group-focus-visible:block"
-            />
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                ref={sidebarToggleRef}
+                type="button"
+                aria-label="Pin sidebar"
+                aria-keyshortcuts={SIDEBAR_SHORTCUT_ARIA}
+                onClick={onToggleSidebar}
+                className={cn(
+                  RAIL_BUTTON,
+                  'group text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                )}
+              >
+                <img
+                  src={appIcon}
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="size-6 group-hover:hidden group-focus-visible:hidden"
+                  draggable={false}
+                />
+                <PanelLeftOpen
+                  aria-hidden="true"
+                  className="hidden size-5 group-hover:block group-focus-visible:block"
+                />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">Pin sidebar · {SIDEBAR_SHORTCUT_LABEL}</TooltipContent>
+          </Tooltip>
         ) : (
           <img src={appIcon} alt="" width={24} height={24} className="size-6" draggable={false} />
         )}
@@ -83,7 +107,12 @@ export function AppRail({
         ref={containerRef}
         aria-label="Main navigation"
         className="relative flex flex-col items-center gap-1"
-        onMouseLeave={onMouseLeave}
+        onMouseEnter={() => (pointerOnNavRef.current = true)}
+        onMouseLeave={() => {
+          pointerOnNavRef.current = false
+          if (previewSection) onItemHover(sectionButtonsRef.current.get(previewSection) ?? null)
+          else onMouseLeave()
+        }}
       >
         {highlightRect && (
           <motion.div
@@ -102,11 +131,19 @@ export function AppRail({
           <Tooltip key={itemSection}>
             <TooltipTrigger asChild>
               <button
+                ref={(button) => {
+                  if (button) sectionButtonsRef.current.set(itemSection, button)
+                  else sectionButtonsRef.current.delete(itemSection)
+                }}
                 type="button"
                 aria-label={label}
                 aria-current={section === itemSection ? 'page' : undefined}
                 onClick={() => onSectionChange(itemSection)}
-                onMouseEnter={(event) => onItemHover(event.currentTarget)}
+                onMouseEnter={(event) => {
+                  onItemHover(event.currentTarget)
+                  onSectionHover(itemSection)
+                }}
+                onMouseLeave={onSectionHoverEnd}
                 className={cn(
                   RAIL_BUTTON,
                   'z-10',
@@ -118,7 +155,7 @@ export function AppRail({
                 <Icon aria-hidden="true" className="size-5" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right" className={tooltipClassName}>
+            <TooltipContent side="right" className={sectionTooltipClassName}>
               {label}
             </TooltipContent>
           </Tooltip>
@@ -132,6 +169,7 @@ export function AppRail({
               type="button"
               aria-label={settingsLabel}
               onClick={onOpenSettings}
+              onMouseEnter={onSettingsHover}
               className={cn(
                 RAIL_BUTTON,
                 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
@@ -146,9 +184,7 @@ export function AppRail({
               )}
             </button>
           </TooltipTrigger>
-          <TooltipContent side="right" className={tooltipClassName}>
-            {settingsLabel}
-          </TooltipContent>
+          <TooltipContent side="right">{settingsLabel}</TooltipContent>
         </Tooltip>
       </div>
     </div>

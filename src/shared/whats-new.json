@@ -1,10 +1,10 @@
 {
-  "0.6.0": {
+  "next": {
     "title": "Collapsible sidebar",
     "highlights": [
       {
         "title": "Collapse the sidebar",
-        "body": "Hide the sidebar with the button beside Megatron, or Ctrl+B (⌘B on a Mac). Hover the rail to peek at it, and pin it back from the same button.",
+        "body": "Hide the sidebar beside Megatron, or press Ctrl+B (⌘B on a Mac). Hover a section on the rail to open its sidebar; pin it back from the same button.",
         "preview": "sidebar-collapse",
         "action": {
           "kind": "section",
