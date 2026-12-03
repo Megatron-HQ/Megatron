@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AppSection } from '../../../shared/ipc'
 
-// Long enough that crossing the rail on the way somewhere else doesn't flash the sidebar open.
+// Long enough that crossing the rail on the way somewhere else doesn't push the sheet aside.
 const REVEAL_DELAY_MS = 150
 // Long enough to forgive a pointer that overshoots the panel's edge by a few pixels.
 const HIDE_DELAY_MS = 300
 
 export interface SidebarCollapse {
   collapsed: boolean
-  // Collapsed, but slid out over the sheet because the user is hovering or tabbing through it.
+  // Collapsed, but out beside the rail because a section icon is hovered (or What's new holds it).
   floating: boolean
+  // The section whose sidebar a hovered rail icon is showing; null shows the current section's.
+  previewSection: AppSection | null
   toggle: () => void
   containerRef: React.RefObject<HTMLDivElement | null>
   panelRef: React.RefObject<HTMLDivElement | null>
@@ -17,25 +20,32 @@ export interface SidebarCollapse {
   containerHandlers: {
     onPointerEnter: () => void
     onPointerLeave: () => void
-    onFocus: (event: React.FocusEvent) => void
-    onBlur: (event: React.FocusEvent) => void
     onKeyDown: (event: React.KeyboardEvent) => void
   }
+  railHandlers: {
+    onSectionHover: (section: AppSection) => void
+    onSectionHoverEnd: () => void
+    onSettingsHover: () => void
+  }
+  onPanelPointerEnter: () => void
 }
 
 function isInside(container: HTMLElement | null, target: EventTarget | null): boolean {
   return container !== null && target instanceof Node && container.contains(target)
 }
 
-// `holdOpen` keeps a collapsed sidebar slid out regardless of the pointer, while What's new rings
-// a control inside it.
+// Only the section icons reveal a collapsed sidebar, each its own; the logo, the rail's empty
+// space and the Settings gear never do, and the gear puts it away. Keyboard focus never reveals
+// it: Tab order runs through the whole rail before the panel, so a keyboard user pins instead.
+// `holdOpen` keeps it out regardless of the pointer, while What's new rings a control inside it.
 export function useSidebarCollapse({ holdOpen }: { holdOpen: boolean }): SidebarCollapse {
   const [collapsed, setCollapsed] = useState(() => window.api.getInitialSidebarCollapsed())
-  const [revealed, setRevealed] = useState(false)
+  const [previewSection, setPreviewSection] = useState<AppSection | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const railToggleRef = useRef<HTMLButtonElement | null>(null)
   const brandToggleRef = useRef<HTMLButtonElement | null>(null)
+  // One timer, either a pending reveal or a pending hide; starting either cancels the other.
   const timerRef = useRef<number | undefined>(undefined)
   const pointerInsideRef = useRef(false)
   // Collapsing from the brand row leaves the pointer over the rail; it must leave once before a
@@ -43,9 +53,8 @@ export function useSidebarCollapse({ holdOpen }: { holdOpen: boolean }): Sidebar
   const revealBlockedRef = useRef(false)
   // Set when a toggle had focus, so focus follows to the toggle that remains visible.
   const moveFocusRef = useRef(false)
-  // Focus this hook moves itself must not count as the user tabbing into the rail.
-  const quietFocusRef = useRef(false)
 
+  const revealed = previewSection !== null
   const floating = collapsed && (revealed || holdOpen)
 
   const clearTimer = useCallback((): void => {
@@ -53,26 +62,25 @@ export function useSidebarCollapse({ holdOpen }: { holdOpen: boolean }): Sidebar
     timerRef.current = undefined
   }, [])
 
-  const focusQuietly = useCallback((element: HTMLElement | null): void => {
-    quietFocusRef.current = true
-    element?.focus()
-    quietFocusRef.current = false
-  }, [])
-
   const hide = useCallback((): void => {
     clearTimer()
     // The panel turns inert when it hides; focus inside it would otherwise fall to <body>.
-    if (isInside(panelRef.current, document.activeElement)) focusQuietly(railToggleRef.current)
-    setRevealed(false)
-  }, [clearTimer, focusQuietly])
+    if (isInside(panelRef.current, document.activeElement)) railToggleRef.current?.focus()
+    setPreviewSection(null)
+  }, [clearTimer])
+
+  const scheduleHide = useCallback((): void => {
+    clearTimer()
+    timerRef.current = window.setTimeout(hide, HIDE_DELAY_MS)
+  }, [clearTimer, hide])
 
   useEffect(() => clearTimer, [clearTimer])
 
   useEffect(() => {
     if (!moveFocusRef.current) return
     moveFocusRef.current = false
-    focusQuietly((collapsed ? railToggleRef : brandToggleRef).current)
-  }, [collapsed, focusQuietly])
+    ;(collapsed ? railToggleRef : brandToggleRef).current?.focus()
+  }, [collapsed])
 
   // A click on the sheet (or anywhere outside the rail and panel) puts the sidebar away at once.
   useEffect(() => {
@@ -89,7 +97,7 @@ export function useSidebarCollapse({ holdOpen }: { holdOpen: boolean }): Sidebar
     const active = document.activeElement
     moveFocusRef.current = active === railToggleRef.current || active === brandToggleRef.current
     clearTimer()
-    setRevealed(false)
+    setPreviewSection(null)
     revealBlockedRef.current = next && pointerInsideRef.current
     setCollapsed(next)
     void window.api.setSidebarCollapsed(next)
@@ -97,39 +105,44 @@ export function useSidebarCollapse({ holdOpen }: { holdOpen: boolean }): Sidebar
 
   const onPointerEnter = useCallback((): void => {
     pointerInsideRef.current = true
-    if (!collapsed || revealBlockedRef.current) return
-    clearTimer()
-    timerRef.current = window.setTimeout(() => setRevealed(true), REVEAL_DELAY_MS)
-  }, [collapsed, clearTimer])
+    // Back inside before a pending hide fired: keep the sidebar out.
+    if (revealed) clearTimer()
+  }, [revealed, clearTimer])
 
   const onPointerLeave = useCallback((): void => {
     pointerInsideRef.current = false
     revealBlockedRef.current = false
     if (!collapsed) return
-    clearTimer()
-    timerRef.current = window.setTimeout(hide, HIDE_DELAY_MS)
-  }, [collapsed, clearTimer, hide])
+    if (revealed) scheduleHide()
+    else clearTimer()
+  }, [collapsed, revealed, scheduleHide, clearTimer])
 
-  // Keyboard only: a mouse click focuses rail buttons too, and hover already covers the mouse.
-  const onFocus = useCallback(
-    (event: React.FocusEvent): void => {
-      if (!collapsed || quietFocusRef.current || !(event.target instanceof Element)) return
-      if (!event.target.matches(':focus-visible')) return
+  const onSectionHover = useCallback(
+    (section: AppSection): void => {
+      if (!collapsed || revealBlockedRef.current) return
       clearTimer()
-      setRevealed(true)
+      // Already out: moving between icons swaps the sidebar at once.
+      if (revealed) setPreviewSection(section)
+      else timerRef.current = window.setTimeout(() => setPreviewSection(section), REVEAL_DELAY_MS)
     },
-    [collapsed, clearTimer]
+    [collapsed, revealed, clearTimer]
   )
 
-  const onBlur = useCallback(
-    (event: React.FocusEvent): void => {
-      if (!collapsed || pointerInsideRef.current) return
-      if (isInside(containerRef.current, event.relatedTarget)) return
-      clearTimer()
-      setRevealed(false)
-    },
-    [collapsed, clearTimer]
-  )
+  // Leaving an icon for the rail's empty space cancels a reveal that hasn't happened yet; a
+  // sidebar already out stays, since the pointer may be on its way into it.
+  const onSectionHoverEnd = useCallback((): void => {
+    if (!revealed) clearTimer()
+  }, [revealed, clearTimer])
+
+  const onSettingsHover = useCallback((): void => {
+    if (!collapsed) return
+    if (revealed) scheduleHide()
+    else clearTimer()
+  }, [collapsed, revealed, scheduleHide, clearTimer])
+
+  const onPanelPointerEnter = useCallback((): void => {
+    if (revealed) clearTimer()
+  }, [revealed, clearTimer])
 
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent): void => {
@@ -137,20 +150,23 @@ export function useSidebarCollapse({ holdOpen }: { holdOpen: boolean }): Sidebar
       // Claimed here so a detail view underneath doesn't also go Back on the same key.
       event.preventDefault()
       revealBlockedRef.current = pointerInsideRef.current
-      focusQuietly(railToggleRef.current)
+      railToggleRef.current?.focus()
       hide()
     },
-    [floating, holdOpen, hide, focusQuietly]
+    [floating, holdOpen, hide]
   )
 
   return {
     collapsed,
     floating,
+    previewSection: floating ? previewSection : null,
     toggle,
     containerRef,
     panelRef,
     railToggleRef,
     brandToggleRef,
-    containerHandlers: { onPointerEnter, onPointerLeave, onFocus, onBlur, onKeyDown }
+    containerHandlers: { onPointerEnter, onPointerLeave, onKeyDown },
+    railHandlers: { onSectionHover, onSectionHoverEnd, onSettingsHover },
+    onPanelPointerEnter
   }
 }
