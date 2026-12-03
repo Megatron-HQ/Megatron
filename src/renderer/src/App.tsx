@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppRail } from '@/components/AppRail'
+import { SidebarFrame } from '@/components/SidebarFrame'
 import { CommandPalette } from '@/components/CommandPalette'
 import { OnboardingDialog } from '@/components/onboarding/OnboardingDialog'
 import { PluginActionToasts, type PluginActionToast } from '@/components/PluginActionToasts'
@@ -24,7 +24,11 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { SpotlightRing } from '@/components/whats-new/SpotlightRing'
 import { WhatsNewCard } from '@/components/whats-new/WhatsNewCard'
 import { useWhatsNew } from '@/lib/use-whats-new'
-import { WHATS_NEW_ANCHOR_PANELS, WhatsNewDotsContext } from '@/lib/whats-new'
+import {
+  WHATS_NEW_ANCHOR_PANELS,
+  WHATS_NEW_SIDEBAR_ANCHORS,
+  WhatsNewDotsContext
+} from '@/lib/whats-new'
 import type { WhatsNewAction } from '../../shared/whats-new'
 import { TREE_WIDTH_DEFAULT } from '@/lib/file-tree'
 import {
@@ -986,17 +990,17 @@ function App(): React.JSX.Element {
           }
         />
         <div className="flex min-h-0 flex-1">
-          <div className="frame-surface flex shrink-0">
-            <AppRail
-              section={section}
-              onSectionChange={handleSectionChange}
-              onOpenSettings={() => openSettings(updateNotice ? 'updates' : undefined)}
-              updateNotice={updateNotice}
-            />
-            <ScreenTransition screenKey={section} section={section} depth={0} className="flex">
-              {sidebar}
-            </ScreenTransition>
-          </div>
+          <SidebarFrame
+            holdOpen={
+              whatsNew.spotlight !== null && WHATS_NEW_SIDEBAR_ANCHORS.has(whatsNew.spotlight)
+            }
+            section={section}
+            onSectionChange={handleSectionChange}
+            onOpenSettings={() => openSettings(updateNotice ? 'updates' : undefined)}
+            updateNotice={updateNotice}
+          >
+            {sidebar}
+          </SidebarFrame>
           {/* The inset is the sheet's own margin so the rail and sidebars reach the window's
               bottom edge; overflow-hidden clips the banner and scrollbars to the radius. */}
           <main className="mr-1.5 mb-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sheet">

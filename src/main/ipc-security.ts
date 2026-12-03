@@ -123,6 +123,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       valid = args.length === 1 && (WHATS_NEW_ANCHOR_IDS as readonly unknown[]).includes(value)
       break
     case IPC_CHANNELS.setAutoUpdateCheck:
+    case IPC_CHANNELS.setSidebarCollapsed:
       valid = args.length === 1 && typeof value === 'boolean'
       break
     case IPC_CHANNELS.revokeAllowedPath:

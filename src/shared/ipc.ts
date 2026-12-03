@@ -38,6 +38,8 @@ export const IPC_CHANNELS = {
   resetMcpProjectChoices: 'mcp:resetProjectChoices',
   getInitialSection: 'app:getInitialSection',
   setLastSection: 'app:setLastSection',
+  getInitialSidebarCollapsed: 'app:getInitialSidebarCollapsed',
+  setSidebarCollapsed: 'app:setSidebarCollapsed',
   getInitialOnboarding: 'app:getInitialOnboarding',
   setOnboardingDone: 'app:setOnboardingDone',
   getInitialWhatsNew: 'whatsNew:getInitial',

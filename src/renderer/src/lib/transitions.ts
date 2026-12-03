@@ -9,6 +9,9 @@ export const ENTER = { duration: 0.15, ease: 'easeOut' } as const
 // Shared with the hover glide highlight: the title glide and the row glides are the same motion.
 export const GLIDE_SPRING = { type: 'spring', stiffness: 500, damping: 40 } as const
 
+// Pinning, collapsing, and the collapsed sidebar sliding out over the sheet.
+export const SIDEBAR_SLIDE = { duration: 0.2, ease: 'easeOut' } as const
+
 export type ScreenEnterKind = 'section' | 'deeper' | 'back'
 
 export function screenEnter(kind: ScreenEnterKind, reduceMotion: boolean): TargetAndTransition {

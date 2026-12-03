@@ -12,6 +12,7 @@ import {
 export type ThemeStore = Store<{
   theme?: ThemePreference
   lastSection?: AppSection
+  sidebarCollapsed?: boolean
   projectFolders?: ProjectFolder[]
   usageProjects?: UsageProjectLocation[]
   grantedFolders?: AllowedPathRow[]
@@ -50,6 +51,14 @@ export function setStoredSection(store: ThemeStore, section: AppSection): void {
 export function resolveInitialSection(store: ThemeStore): AppSection {
   const stored = store.get('lastSection')
   return APP_SECTIONS.includes(stored as AppSection) ? (stored as AppSection) : 'skills'
+}
+
+export function setStoredSidebarCollapsed(store: ThemeStore, collapsed: boolean): void {
+  store.set('sidebarCollapsed', collapsed)
+}
+
+export function resolveInitialSidebarCollapsed(store: ThemeStore): boolean {
+  return store.get('sidebarCollapsed') === true
 }
 
 // Onboarding exists to get folder access, so a user who already granted folders (an upgrade

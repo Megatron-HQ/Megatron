@@ -7,8 +7,10 @@ import {
   getStoredTheme,
   markOnboardingDone,
   resolveInitialSection,
+  resolveInitialSidebarCollapsed,
   resolveOnboarding,
   setStoredSection,
+  setStoredSidebarCollapsed,
   setStoredTheme,
   resolveInitialTheme,
   type ThemeStore
@@ -71,6 +73,28 @@ describe('resolveInitialSection', () => {
   it('falls back to skills when the stored value is not a known section', () => {
     store.set('lastSection', 'no-such-section' as never)
     expect(resolveInitialSection(store)).toBe('skills')
+  })
+})
+
+describe('resolveInitialSidebarCollapsed', () => {
+  it('starts pinned on a fresh install or an upgrade without the key', () => {
+    expect(resolveInitialSidebarCollapsed(store)).toBe(false)
+  })
+
+  it('returns the previously stored collapsed choice', () => {
+    setStoredSidebarCollapsed(store, true)
+    expect(resolveInitialSidebarCollapsed(store)).toBe(true)
+  })
+
+  it('returns pinned once the user pins it again', () => {
+    setStoredSidebarCollapsed(store, true)
+    setStoredSidebarCollapsed(store, false)
+    expect(resolveInitialSidebarCollapsed(store)).toBe(false)
+  })
+
+  it('stays pinned when a hand-edited preferences file holds a non-boolean', () => {
+    store.set('sidebarCollapsed', 'yes' as never)
+    expect(resolveInitialSidebarCollapsed(store)).toBe(false)
   })
 })
 

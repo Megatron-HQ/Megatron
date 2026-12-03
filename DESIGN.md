@@ -97,7 +97,7 @@ Rendered markdown in the file viewer has its own scale: h1 20px, h2 16px, h3 14p
 
 ## Layout
 
-A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 48px icon rail switches sections (Skills, Plugins, MCP servers, Usage), with Settings at its foot and a project/filter sidebar inside each section. The wordmark sits above the sidebar filters. A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
+A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 56px icon rail switches sections (Skills, Plugins, MCP servers, Usage), with the logo at its head, Settings at its foot, and a project/filter sidebar inside each section. The wordmark and the sidebar toggle sit above the sidebar filters, and the sidebar can collapse to leave the rail alone (see Sidebar collapse). A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
 
 Content is fluid width everywhere except rendered markdown prose (`72ch`). The command palette (`⌘K`) is a modal overlay, not primary navigation, and doesn't reopen the decision against a sidebar search box.
 
@@ -161,8 +161,17 @@ Claude app chats (folderless Claude desktop chats) fold into one "Claude app cha
 
 ### Rail (section switcher)
 
+- Section level, one step larger than the sidebar's item level: 40px buttons holding 20px icons on a 56px rail, where sidebar rows stay 32px with 16px icons. The logo holds a fixed 56px slot at the rail's head, level with the sidebar's 56px brand row, so the section icons never move when the sidebar collapses.
 - Icon-only, tooltip-labeled buttons sit on the frame behind one rule-line, with no shadow. The active section is ink-fill (`--frame-muted` + ledger ink), never lime: the rail switches which section shows, while selecting within a section is the sidebar's lime filter. Hover uses the shared vertical glide highlight; keyboard focus remains visible and reduced motion removes the glide travel.
 - The Settings gear sits at the bottom of the rail. Settings also opens with `Cmd+,` / `Ctrl+,`. When an update is ready, an info-tone dot sits on the gear and its label reads "Settings · Update ready". A macOS install that requires a manual update uses the same dot with "Settings · Update available". While the dot shows, the gear opens Settings on Updates.
+
+### Sidebar collapse
+
+- The brand row reads "Megatron" with an icon-only toggle on its right (`PanelLeftClose`, "Collapse sidebar"); `Cmd+B` / `Ctrl+B` does the same and the tooltip names it. The shortcut is ignored while a dialog is open or focus is in a text field. The choice persists in `preferences.json`; a missing value means pinned. Megatron never collapses the sidebar on its own, at any window width.
+- **Collapsed**, only the rail remains and the sheet takes the width. The rail's logo is the way back: on hover or keyboard focus it turns into `PanelLeftOpen`, "Pin sidebar".
+- **Floating:** hovering the rail for 150ms, or tabbing into it, slides the sidebar out over the sheet, and it hides 300ms after the pointer leaves both. It floats above the page, so it takes shadcn's shadow and a rule-line edge (Ledger-Lies-Flat); the sheet never reflows under it. It always shows the current section's sidebar, stays open through filter clicks, and closes on Escape (focus returns to the rail logo) or a click on the sheet. Its toggle reads "Pin sidebar". Rail tooltips stay hidden while collapsed, because the sidebar slides out exactly where they open.
+- One panel serves both states, so its scroll position and tree survive collapsing. Pinning and collapsing animate width and slide over 200ms; reduced motion makes them instant and the floating panel opacity-only.
+- What's new rings the brand-row toggle; on a collapsed sidebar, Show me holds it floating until the ring fades.
 
 ### Settings (dialog)
 
@@ -234,7 +243,7 @@ The file viewer's tree uses more motion than most surfaces: icon rotation on exp
 
 A white (`#f5f5f5`) magnet with acid-lime pole caps pulling in a lime 12-ray sparkle, on a `#111111` tile. The magnet is Megatron, the collector; the sparkle is the skill being pulled in.
 
-- **Master:** `build/icon-source/icon.svg` supplies the full magnet-and-sparkle art for the sidebar brand and every Windows icon size. `npm run build:icons` generates `build/icon.ico`, `resources/icon.ico`, `resources/icon.png`, and the Icon Composer layers in `build/icon-source/layers/`. Rebuild `build/icon.icon` from the new layers (below) only when the master artwork changes.
+- **Master:** `build/icon-source/icon.svg` supplies the full magnet-and-sparkle art for the rail's logo and every Windows icon size. `npm run build:icons` generates `build/icon.ico`, `resources/icon.ico`, `resources/icon.png`, and the Icon Composer layers in `build/icon-source/layers/`. Rebuild `build/icon.icon` from the new layers (below) only when the master artwork changes.
 - **Hand nudges:** the committed `.icon` carries per-layer nudges made in Icon Composer (`translation-in-points` in its `icon.json`) that set the macOS magnet about 2.5% left and lower than the master and the `.ico`. That shipped version is the approved one; a rebuild from fresh layers drops the nudges unless they're reapplied.
 - **Color:** the caps and sparkle use `--accent-lime` (`#e4f222`) itself. A brighter icon-only lime would hurt the app's light mode.
 - **macOS:** Liquid Glass off or at minimum on every layer; the Ledger-Lies-Flat Rule applies to the icon too. electron-builder generates the `.icns` fallback for macOS before 26 from the `.icon`.
@@ -252,4 +261,4 @@ A white (`#f5f5f5`) magnet with acid-lime pole caps pulling in a lime 12-ray spa
 
 **The Equal-Gap Rule.** The sparkle sits exactly as far from one pole cap as from the other: 60 units each. If it moves or grows, both gaps move together. Rays keep their 13.3 stroke, because thicker rays fuse into a gear or a splat.
 
-**The Complete-Mark Rule.** The magnet and sparkle stay together at every size, including the sidebar brand and the smallest Windows ICO frames. Preserve the cap gap in the master: in Clear and Tinted modes on macOS, the white and the lime collapse toward one color, so that gap keeps the poles readable.
+**The Complete-Mark Rule.** The magnet and sparkle stay together at every size, including the rail's logo and the smallest Windows ICO frames. Preserve the cap gap in the master: in Clear and Tinted modes on macOS, the white and the lime collapse toward one color, so that gap keeps the poles readable.

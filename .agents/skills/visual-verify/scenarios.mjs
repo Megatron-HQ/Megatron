@@ -62,6 +62,16 @@ async function hoverUntilVisible(window, target, tooltip) {
   }
 }
 
+// Collapses from the brand row's toggle, then parks the pointer on the sheet: the click leaves it
+// over the rail, which must be left once before a hover may reveal the sidebar again.
+async function collapseSidebar(window) {
+  await window.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+  await window.getByRole('button', { name: 'Pin sidebar', exact: true }).first().waitFor()
+  const viewport = window.viewportSize()
+  await window.mouse.move((viewport?.width ?? 1200) - 40, (viewport?.height ?? 720) / 2)
+  await window.waitForTimeout(MOTION_SETTLE_MS)
+}
+
 async function enableProjectHierarchy(window, app, mode = 'project-tree') {
   await app.evaluate((_, selectedMode) => {
     for (const channel of [
@@ -1685,6 +1695,27 @@ export const scenarios = [
     async run(window) {
       await window.getByRole('button', { name: 'Global' }).hover()
       // JS-driven spring, not a CSS transition Playwright can auto-wait on.
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    // Collapsed: only the rail remains, its logo slot shows the logo, and the sheet takes the
+    // sidebar's width. The pointer is parked on the sheet so the sidebar stays hidden.
+    name: 'sidebar-collapsed',
+    screen: 'sidebar',
+    async run(window) {
+      await collapseSidebar(window)
+    }
+  },
+  {
+    // Collapsed, then revealed by hovering the rail: the sidebar floats over the sheet with a
+    // shadow, its toggle reads "Pin sidebar", and the rail's tooltips stay hidden.
+    name: 'sidebar-collapsed-floating',
+    screen: 'sidebar',
+    async run(window) {
+      await collapseSidebar(window)
+      await window.getByRole('button', { name: 'Plugins', exact: true }).hover()
+      await window.locator('[data-whats-new="sidebar-toggle"][aria-label="Pin sidebar"]').waitFor()
       await window.waitForTimeout(MOTION_SETTLE_MS)
     }
   },
