@@ -96,7 +96,12 @@
   "overrides": {
     "@electron/asar": "$@electron/asar",
     "@electron/get": "5.1.0",
-    "source-map-js": "1.2.2",
-    "tar": "^8.1.4"
+    "app-builder-lib": {
+      "tar": "^8.1.4"
+    },
+    "node-gyp": {
+      "tar": "7.5.24"
+    },
+    "source-map-js": "1.2.2"
   }
 }
