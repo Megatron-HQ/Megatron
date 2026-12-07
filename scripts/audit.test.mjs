@@ -10,6 +10,16 @@ const advisory = (name, severity, id) => ({
 })
 const report = (vulnerabilities) => ({ auditReportVersion: 2, vulnerabilities })
 const accepted = { 'GHSA-aaaa-aaaa-aaaa': 'fixture reason' }
+const squirrelGlob = {
+  glob: {
+    via: [advisory('glob', 'moderate', 'GHSA-c6wh-w8c3-cv3g')],
+    nodes: ['node_modules/glob'],
+    effects: ['rimraf']
+  },
+  rimraf: { via: ['glob'], effects: ['temp'] },
+  temp: { via: ['rimraf'], effects: ['electron-winstaller'] },
+  'electron-winstaller': { via: ['temp'], effects: ['electron-builder-squirrel-windows'] }
+}
 
 test('ignores an accepted advisory and the packages that only inherit it', () => {
   const found = blockingAdvisories(
@@ -51,4 +61,23 @@ test('fails closed when npm did not return an audit report', () => {
     () => blockingAdvisories({ error: { code: 'ENOAUDIT', summary: 'offline' } }, accepted),
     /audit report/
   )
+})
+
+test('accepts legacy glob only in the unused Squirrel packaging chain', () => {
+  assert.deepEqual(blockingAdvisories(report(squirrelGlob)), [])
+})
+
+test('blocks the glob advisory again if another installation or consumer appears', () => {
+  for (const glob of [
+    {
+      ...squirrelGlob.glob,
+      nodes: [...squirrelGlob.glob.nodes, 'node_modules/@electron/asar/node_modules/glob']
+    },
+    { ...squirrelGlob.glob, effects: ['rimraf', '@electron/asar'] }
+  ]) {
+    assert.match(
+      blockingAdvisories(report({ ...squirrelGlob, glob })).join('\n'),
+      /GHSA-c6wh-w8c3-cv3g/
+    )
+  }
 })
