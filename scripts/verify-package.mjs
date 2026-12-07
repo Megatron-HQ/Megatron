@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import asar from '@electron/asar'
+import { listPackage } from '@electron/asar'
 import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 
 const REQUIRED_FUSES = {
@@ -148,7 +148,7 @@ export async function verifyPackage(
       : join(appPath, 'resources', 'app.asar')
   if (!existsSync(executable) || !existsSync(archive))
     throw new Error('Packaged executable or app.asar is missing')
-  const entries = asar.listPackage(archive)
+  const entries = listPackage(archive)
   validateArchiveEntries(entries)
   const fuses = await getCurrentFuseWire(executable)
   const settings = Object.fromEntries(

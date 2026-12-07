@@ -1,10 +1,10 @@
 # Megatron
 
-**A local-first desktop control center for Claude Code skills, plugins, and usage.**
+**A local-first desktop control center for Claude Code skills, plugins, MCP servers, and usage.**
 
 Megatron inventories your global, project, and plugin skills, checks their definitions, and shows
-how they are used across local Claude Code sessions. It also manages existing plugin installs
-through the Claude CLI.
+how they are used across local Claude Code sessions. It also inventories MCP servers and manages
+plugins and MCP servers through the Claude CLI.
 
 **[Download Megatron for macOS and Windows →](https://www.getmegatron.app/)**
 
@@ -20,12 +20,12 @@ through the Claude CLI.
 - **Claude Code only.** Skills belonging to Codex or other tools, including `.agents/skills/`,
   are outside the product's inventory scope.
 - **Read-only skill inspection and analytics.** Megatron does not edit skills or execute their
-  scripts or hooks. Plugin enable, disable, update, and uninstall actions use Claude's own CLI.
-- **macOS (Apple silicon) and Windows (x64).** Releases ship as an ad-hoc signed app installed by a
-  Homebrew cask or a one-line installer on macOS, and a per-user NSIS installer on Windows. Neither
-  is notarized or code-signed yet; see [Install](#install). Both platforms run the development
-  checks in CI. Linux is not a distribution target. On Windows, Megatron reads Claude Code
-  installed on Windows itself; Claude Code running inside WSL is not supported.
+  scripts or hooks. Plugin and MCP configuration changes use Claude Code's own CLI.
+- **macOS (Apple silicon) and Windows (x64).** macOS ships an ad-hoc signed, unnotarized app via
+  Homebrew and a one-line installer. Windows ships an unsigned, per-user NSIS installer. Both
+  platforms run development checks in CI. Linux is outside the distribution scope. On Windows,
+  Megatron reads Claude Code installed on Windows itself. Claude Code running inside WSL is
+  unsupported. See [Install](#install).
 
 ## Features
 
@@ -76,10 +76,24 @@ available. Scans rerun linting; unreadable documents or failed rule evaluations 
 Marketplace version indicators come from local marketplace data; they do not perform an online
 update check. Installing new plugins and managing marketplaces are outside the current UI.
 
+### MCP server inventory and management
+
+- Find servers declared in user, local, and granted project configuration, servers supplied by
+  plugins, and servers and claude.ai connectors observed in tool calls.
+- Inspect declarations, effective scope, configuration findings, and tool-call history. Megatron
+  flags missing commands and shows shadowed declarations without storing credential values.
+- Add a server from a form or pasted JSON, remove a declaration, and reset project approvals through
+  Claude Code. Sign in to supported remote servers and claude.ai connectors in a terminal, or sign
+  out of supported configured remote servers.
+- Run an on-demand connection check. Claude Code can start approved local servers and contact remote
+  servers during the check, so Megatron asks for consent before the first run.
+
+See [MCP servers](docs/mcp-servers.md) for configuration sources and scope rules.
+
 ### Usage analytics
 
-The Usage section has seven panels. Activity, Tokens, Cost, Models, and Skills each have independent
-rolling **24-hour**, **7-day**, and **30-day** windows; History picks a calendar year.
+The Usage section has eight panels. Activity, Tokens, Cost, Models, Skills, and MCP servers each
+have independent rolling **24-hour**, **7-day**, and **30-day** windows. History uses a calendar year.
 
 | Panel            | Current insights                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -89,11 +103,16 @@ rolling **24-hour**, **7-day**, and **30-day** windows; History picks a calendar
 | **Cost**         | Estimated API-equivalent spend, model-family/version breakdown, hourly/daily trends, time-of-day punchcard, project rankings, and clickable hour/day cost details         |
 | **Models**       | Logical turns, distinct models, output tokens, model and reasoning-effort rankings, and a model-by-effort matrix                                                          |
 | **Skills**       | Invocations, unique skills, active sessions, trend drilldowns, top skills, trigger distribution, and proportional estimated cost attribution with a General work bucket   |
+| **MCP servers**  | Calls over time, server and project rankings, errors, estimated result tokens, and links to server details                                                                |
 | **Resident tax** | Claude Code's own `/context` for your global setup: used / window, every category, and drill-ins down to every skill, MCP tool, system-prompt block, and tool JSON schema |
 
 Invocation dialogs show timestamps, project context, trigger types, and preceding prompts. The
 Usage invocation dialog supports text search and trigger filtering. Skills with an unambiguous
 identity open directly; ambiguous names open a filtered invocation list.
+
+Archived skill invocations and MCP calls continue to count after Claude Code prunes their original
+transcripts. Megatron shows where its retained coverage begins. Worktree usage rolls up under the
+repository's canonical checkout.
 
 Costs use Claude Code's recorded cumulative `cost-state`, with continuation lineages and subagent
 accounting handled to avoid double-counting. Recorded cost is distributed over activity timestamps
@@ -112,7 +131,9 @@ user-versus-autonomous attribution is a preceding-message heuristic.
   Its reference limit is 2,666 estimated tokens, derived from an 8,000-character budget; project
   skills are excluded. The budget dialog accounts for disabled/user-invocable-only exclusions
   and surfaces heavy, unused skills.
-- Search skills and plugins by name, description, project, or marketplace with **Cmd+K / Ctrl+K**.
+- Open the command palette with **Cmd+K / Ctrl+K** to find skills, plugins, and MCP servers.
+- Collapse or pin the sidebar from the brand row or with **Cmd+B / Ctrl+B**. While collapsed, hover a
+  section icon to peek at its sidebar, or select a filter or Usage panel to switch to that section.
 - Open Settings with **Cmd+, / Ctrl+,** to select Light, Dark, or System appearance, manage
   repository grants, rescan, reveal the data folder, and see the app version.
 - Persist appearance and the last active section. Inventory and file-tree navigation support
@@ -125,9 +146,8 @@ newest interactive session's recorded request (Claude Code 2.1.300+).
 
 ## Install
 
-The quickest way is the [Megatron website](https://www.getmegatron.app/). It links the latest
-macOS DMG and Windows installer and shows the Homebrew command. The steps below cover the same
-options, plus what to expect on first launch.
+The [Megatron website](https://www.getmegatron.app/) lists the Homebrew cask and one-line installer
+for macOS and links the latest Windows installer.
 
 ### macOS (Apple silicon)
 
@@ -174,8 +194,8 @@ feed is fetched. No skills, usage data, or paths are sent.
 
 ## Run locally
 
-Requires Node.js 22 (`.nvmrc`) and npm. Plugin actions also need the `claude` executable on the
-desktop app's PATH.
+Requires Node.js 22 (`.nvmrc`) and npm. Plugin actions, MCP actions, and Resident tax require
+access to the `claude` executable from the desktop app.
 
 ```sh
 git clone https://github.com/Megatron-HQ/Megatron.git
@@ -186,7 +206,7 @@ npm run dev
 
 On first launch, Megatron scans its allowed Claude Code locations and opens a short welcome. It
 covers what Megatron reads, what it found, and which folders Claude Code has run in, so you can
-grant the repositories that hold project skills or project/local plugin settings. Replay it from
+grant the repositories that hold project skills, plugin settings, or MCP configuration. Replay it from
 **Settings > About > Show welcome**. Grants can be changed later in **Settings > Claude Code >
 Project folders**. If startup reports `Error: Electron uninstall`, see
 [Environment setup](docs/environment-setup.md).
@@ -200,14 +220,15 @@ decisions live in `docs/` (see [Development documentation](#development-document
   indexes is uploaded.
 - **Update checks reach github.com.** Installed builds ask GitHub for new releases (see
   [Updates](#updates)); no skills, usage data, or paths are sent.
-- **The Claude CLI may use the network.** Plugin actions and Resident tax run Claude Code's own
-  CLI. Resident tax's `/context` is computed locally, but it starts your MCP servers and
-  SessionStart hooks, so the panel asks once before its first run.
+- **The Claude CLI may use the network.** Plugin and MCP actions use Claude Code's own CLI. Resident
+  tax's `/context` is computed locally and can start MCP servers and SessionStart hooks, so the
+  panel asks once before its first run.
 - **The local index holds some prompt text.** It stores skill invocation arguments and excerpts of
   the prompt that preceded each invocation. Resident tax results stay in memory.
-- **The usage archive keeps metadata only.** `usage-history.db` records prompt counts, session and
-  project identifiers, timestamps, and token counters, never prompt or response text. It outlives
-  Claude Code's own ~30-day history so Usage can show more than a month.
+- **The usage archive keeps metadata only.** `usage-history.db` retains prompt counts, session and
+  project identifiers, timestamps, token counters, and metadata for skill invocations and MCP tool
+  calls. Prompt and response text, skill arguments, and MCP tool inputs and results stay out of the
+  archive.
 
 ## Index location and recovery
 
@@ -238,6 +259,7 @@ is never deleted by either.
 | [Skill scanner](docs/skill-scanner.md)                    | Skill sources, scan integrity, frontmatter parsing, token estimates, and linting        |
 | [Transcript ingestion](docs/transcript-ingest.md)         | Transcript formats, invocation detection, trigger classification, and scan cadence      |
 | [Data model](docs/data-model.md)                          | Index and usage-archive invariants, plugin identity, and Usage project identity         |
+| [MCP servers](docs/mcp-servers.md)                        | Server sources, configuration precedence, call attribution, and CLI actions             |
 | [Usage analytics](docs/usage-analytics.md)                | Data sources, double-counting hazards, cost attribution, and Resident tax               |
 | [Security and scan integrity](docs/security-hardening.md) | Security boundaries and threats, cache preservation, and resource bounds                |
 | [Releases](docs/releases.md)                              | Signing switch, Homebrew tap, updater behavior, and upgrade paths                       |
