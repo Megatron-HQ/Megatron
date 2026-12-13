@@ -28,6 +28,10 @@ import { scanPromptHistory } from './prompt-history-scanner'
 import { createUsageScanTasks } from './usage-scan-tasks'
 import { runAllScans } from './scan-all'
 import { openUsageArchive } from '../db/usage-archive'
+import { listSkills } from '../db/queries'
+import { readProjectIdentity } from '../../shared/project-identity'
+
+const NO_IDENTITY = readProjectIdentity({ locations: [], claudeCodeFolders: [] })
 
 let db: Database.Database
 let tmpDir: string
@@ -816,6 +820,76 @@ describe('scanSkills', () => {
       source_type: 'global',
       is_synced: 1,
       source_path: join(root, 'synced', 'foo')
+    })
+  })
+
+  // claude.ai syncs into one bucket folder per account (with a manifest.json and dot-prefixed
+  // staging folders), and Claude Code calls those skills `anthropic-skills:<name>` (#84).
+  describe('claude.ai sync buckets', () => {
+    const bucket = 'bd042169-d0c1-4e1d_03e479cf'
+
+    it('indexes a bucket’s skills under the name Claude Code calls them by', () => {
+      const root = join(tmpDir, 'skills')
+      const docs = writeSkillDir(
+        join(root, 'synced', bucket),
+        'docs',
+        '---\nname: docs\ndescription: Docs\n---\nBody'
+      )
+      writeFileSync(join(root, 'synced', bucket, 'manifest.json'), '{"skills":[]}')
+      mkdirSync(join(root, 'synced', bucket, '.staging', '1980'), { recursive: true })
+
+      expect(scanSkills(db, [{ dir: root, sourceType: 'global' }]).status).toBe('complete')
+
+      expect(allSkills()).toMatchObject([
+        { name: 'anthropic-skills:docs', source_type: 'global', is_synced: 1, source_path: docs }
+      ])
+    })
+
+    it('keeps a synced skill’s name and sync flag on every later scan', () => {
+      const root = join(tmpDir, 'skills')
+      writeSkillDir(join(root, 'synced', bucket), 'docs', '---\nname: docs\n---\nBody')
+      writeSkillDir(join(root, 'synced'), 'legacy', '---\nname: legacy\n---\nBody')
+      const roots: SkillRoot[] = [{ dir: root, sourceType: 'global' }]
+
+      scanSkills(db, roots)
+      scanSkills(db, roots)
+
+      expect(allSkills().map((row) => [row.name, row.is_synced])).toEqual(
+        expect.arrayContaining([
+          ['anthropic-skills:docs', 1],
+          ['legacy', 1]
+        ])
+      )
+      expect(allSkills()).toHaveLength(2)
+    })
+
+    it('removes a bucket skill once claude.ai stops syncing it', () => {
+      const root = join(tmpDir, 'skills')
+      const docs = writeSkillDir(join(root, 'synced', bucket), 'docs', '---\nname: docs\n---\nB')
+      const roots: SkillRoot[] = [{ dir: root, sourceType: 'global' }]
+      scanSkills(db, roots)
+
+      rmSync(docs, { recursive: true })
+      scanSkills(db, roots)
+
+      expect(allSkills()).toEqual([])
+    })
+
+    it('does not let a synced skill shadow or be shadowed by a same-named personal skill', () => {
+      const root = join(tmpDir, 'skills')
+      writeSkillDir(join(root, 'synced', bucket), 'docs', '---\nname: docs\n---\nBody')
+      writeSkillDir(root, 'docs', '---\nname: docs\n---\nBody')
+
+      scanSkills(db, [{ dir: root, sourceType: 'global' }])
+
+      expect(
+        listSkills(db, NO_IDENTITY).map((row) => [row.name, row.shadowed_by_skill_id])
+      ).toEqual(
+        expect.arrayContaining([
+          ['docs', null],
+          ['anthropic-skills:docs', null]
+        ])
+      )
     })
   })
 

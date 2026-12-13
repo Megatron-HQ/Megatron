@@ -336,6 +336,48 @@ afterEach(() => {
   rmSync(tmpDir, { recursive: true, force: true })
 })
 
+// claude.ai syncs Cowork plugins into plugins/synced/<bucket>/<plugin>~g<n>/, outside
+// installed_plugins.json; Claude Code calls their skills `<plugin>:<skill>` (#84).
+describe('synced plugin skills', () => {
+  const bucket = 'bd042169-d0c1_03e479cf'
+
+  function writeSyncedPluginSkill(plugin: string, skill: string): string {
+    const dirPath = join(pluginsDir, 'synced', bucket, `${plugin}~g2`, 'skills', skill)
+    mkdirSync(dirPath, { recursive: true })
+    writeFileSync(join(dirPath, 'SKILL.md'), `---\nname: ${skill}\ndescription: d\n---\nBody`)
+    writeFileSync(join(pluginsDir, 'synced', bucket, `${plugin}~g2.meta.json`), '{}')
+    return dirPath
+  }
+
+  it('indexes a synced plugin’s skills under the name Claude Code calls them by', () => {
+    writeInstalledPlugins({ version: 2, plugins: {} })
+    const skill = writeSyncedPluginSkill('cowork-plugin-management', 'create-cowork-plugin')
+
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+
+    expect(pluginSkills()).toMatchObject([
+      {
+        name: 'cowork-plugin-management:create-cowork-plugin',
+        source_path: skill,
+        plugin_name: 'cowork-plugin-management@synced',
+        disabled_reason: null
+      }
+    ])
+    expect(allRegistry()).toEqual([])
+  })
+
+  it('removes a synced plugin skill once claude.ai stops syncing it', () => {
+    writeInstalledPlugins({ version: 2, plugins: {} })
+    writeSyncedPluginSkill('cowork-plugin-management', 'create-cowork-plugin')
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+
+    rmSync(join(pluginsDir, 'synced', bucket), { recursive: true })
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+
+    expect(pluginSkills()).toEqual([])
+  })
+})
+
 describe('scanPluginRegistry', () => {
   it('retains cached disablement when settings become invalid', () => {
     const install = join(tmpDir, 'install')
