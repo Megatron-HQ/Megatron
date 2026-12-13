@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { assertConfigRootAvailable } from '../config-root'
 import type { ScanIssue, ScanTaskResult } from '../../shared/ipc'
 import { dirname, join } from 'path'
+import { isLoadedSyncBucket, signedInSyncBucket } from './sync-buckets'
 import { writeSkillScan, writeSkillScanAuthoritative, type SkillScanRow } from '../db/queries'
 import {
   claudeConfig,
@@ -234,11 +235,12 @@ interface SyncedPluginSkills {
 
 function readSyncedPluginSkills(pluginsDir: string): SyncedPluginSkills {
   const result: SyncedPluginSkills = { rows: [], roots: [], complete: true }
+  const signedInBucket = signedInSyncBucket()
   const syncedDir = join(pluginsDir, 'synced')
   const buckets = readAllowedDirectory(syncedDir)
   if (buckets.status === 'unavailable') result.complete = false
   for (const bucketName of buckets.entries) {
-    if (bucketName.startsWith('.')) continue
+    if (bucketName.startsWith('.') || !isLoadedSyncBucket(bucketName, signedInBucket)) continue
     const bucketDir = join(syncedDir, bucketName)
     const plugins = readAllowedDirectory(bucketDir)
     if (plugins.status === 'unavailable') result.complete = false

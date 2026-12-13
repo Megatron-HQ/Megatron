@@ -828,6 +828,47 @@ describe('scanSkills', () => {
   describe('claude.ai sync buckets', () => {
     const bucket = 'bd042169-d0c1-4e1d_03e479cf'
 
+    // A bucket is `<organizationUuid>_<accountUuid>`; Claude Code loads only the signed-in
+    // account's, named by .claude.json oauthAccount. Without one, every bucket counts.
+    function signedIn(account: Record<string, unknown> | null): void {
+      const directory = join(tmpDir, 'claude-config')
+      mkdirSync(directory, { recursive: true })
+      const claudeJson = join(directory, '.claude.json')
+      writeFileSync(claudeJson, JSON.stringify(account === null ? {} : { oauthAccount: account }))
+      grantPath(directory)
+      setClaudeConfig({ directory, claudeJson, source: 'settings' })
+    }
+
+    beforeEach(() => signedIn(null))
+
+    it('drops a bucket’s skills once another account signs in', () => {
+      const root = join(tmpDir, 'skills')
+      writeSkillDir(join(root, 'synced', 'org-a_acct-a'), 'docs', '---\nname: docs\n---\nB')
+      const roots: SkillRoot[] = [{ dir: root, sourceType: 'global' }]
+      signedIn({ organizationUuid: 'org-a', accountUuid: 'acct-a' })
+      scanSkills(db, roots)
+
+      signedIn({ organizationUuid: 'org-b', accountUuid: 'acct-b' })
+      scanSkills(db, roots)
+
+      expect(allSkills()).toEqual([])
+    })
+
+    it('indexes only the signed-in account’s bucket', () => {
+      const root = join(tmpDir, 'skills')
+      const mine = writeSkillDir(
+        join(root, 'synced', 'org-a_acct-a'),
+        'docs',
+        '---\nname: docs\n---\nB'
+      )
+      writeSkillDir(join(root, 'synced', 'org-b_acct-b'), 'docs', '---\nname: docs\n---\nB')
+      signedIn({ organizationUuid: 'ORG-A', accountUuid: 'acct-a' })
+
+      scanSkills(db, [{ dir: root, sourceType: 'global' }])
+
+      expect(allSkills()).toMatchObject([{ name: 'anthropic-skills:docs', source_path: mine }])
+    })
+
     it('indexes a bucket’s skills under the name Claude Code calls them by', () => {
       const root = join(tmpDir, 'skills')
       const docs = writeSkillDir(

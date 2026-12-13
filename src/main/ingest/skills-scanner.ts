@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import { assertConfigRootAvailable } from '../config-root'
 import type { ProjectFolder, ScanIssue, ScanTaskResult } from '../../shared/ipc'
-import { dirname, join, relative, sep } from 'path'
+import { basename, dirname, join, relative, sep } from 'path'
 import { writeSkillScan, type SkillScanRow } from '../db/queries'
 import {
   claudeConfig,
@@ -19,6 +19,7 @@ import {
 } from './project-discovery'
 import { createGitRepos, type GitRepos } from './git-repos'
 import { isHiddenProject } from '../../shared/project-path'
+import { isLoadedSyncBucket, signedInSyncBucket } from './sync-buckets'
 
 export interface SkillRoot {
   dir: string
@@ -170,6 +171,7 @@ export function scanSkills(
     partial = true
     issues.set(`link_unapproved\0${path}`, { code: 'link_unapproved', path, target })
   }
+  const signedInBucket = signedInSyncBucket()
   const rowsBySourceType = new Map<SkillRoot['sourceType'], SkillScanRow[]>()
   const rootDirsBySourceType = new Map<SkillRoot['sourceType'], string[]>()
   // sweepOnly: a root added only so rows left behind by a deleted folder get removed.
@@ -249,7 +251,15 @@ export function scanSkills(
       partial = true
       if (root.projectRoot) unavailableProjects.add(root.projectRoot)
     }
-    const directory = readAllowedDirectory(root.dir)
+    // A synced folder still on disk is read by the synced walk, unless it is another account's
+    // bucket: then, like a deleted folder, it only sweeps the rows it left.
+    const ignoredBucket =
+      root.sweepOnly === true &&
+      basename(dirname(root.dir)).toLowerCase() === SYNCED_DIR_NAME &&
+      !isLoadedSyncBucket(basename(root.dir), signedInBucket)
+    const directory: ReturnType<typeof readAllowedDirectory> = ignoredBucket
+      ? { status: 'missing', entries: [] }
+      : readAllowedDirectory(root.dir)
     if (root.sweepOnly === true && directory.status !== 'missing') continue
     if (directory.status === 'unavailable') {
       markUnavailable()
@@ -307,6 +317,8 @@ export function scanSkills(
             continue
           }
           // No SKILL.md of its own: a claude.ai sync bucket, whose skills sit one level deeper.
+          // Another account's bucket stays out, so its rows are swept like a deleted folder's.
+          if (!isLoadedSyncBucket(syncedEntryName, signedInBucket)) continue
           const bucketDir = join(syncedDir, syncedEntryName)
           const bucket = readAllowedDirectory(bucketDir)
           if (bucket.status === 'missing') continue

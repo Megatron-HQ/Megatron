@@ -5,7 +5,14 @@ import { join, resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as permissions from '../permissions'
 import { applySchema } from '../db/schema'
-import { grantPath, resetGrantedPaths, revokePath } from '../permissions'
+import {
+  defaultConfigRoot,
+  grantPath,
+  resetGrantedPaths,
+  revokePath,
+  setClaudeConfig
+} from '../permissions'
+import { homedir } from 'os'
 import { scanPluginRegistry } from './plugin-registry'
 import { mcpEndpointKey } from './mcp-server-config'
 import { createProjectIdentity } from '../project-identity'
@@ -340,6 +347,33 @@ afterEach(() => {
 // installed_plugins.json; Claude Code calls their skills `<plugin>:<skill>` (#84).
 describe('synced plugin skills', () => {
   const bucket = 'bd042169-d0c1_03e479cf'
+
+  function signedIn(account: Record<string, unknown> | null): void {
+    const directory = join(tmpDir, 'claude-config')
+    mkdirSync(directory, { recursive: true })
+    const claudeJson = join(directory, '.claude.json')
+    writeFileSync(claudeJson, JSON.stringify(account === null ? {} : { oauthAccount: account }))
+    setClaudeConfig({ directory, claudeJson, source: 'settings' })
+  }
+
+  beforeEach(() => signedIn(null))
+  afterEach(() => setClaudeConfig(defaultConfigRoot(homedir())))
+
+  it('indexes only the signed-in account’s synced plugins', () => {
+    writeInstalledPlugins({ version: 2, plugins: {} })
+    for (const owner of ['org-a_acct-a', 'org-b_acct-b']) {
+      const dirPath = join(pluginsDir, 'synced', owner, 'cowork~g2', 'skills', 'create')
+      mkdirSync(dirPath, { recursive: true })
+      writeFileSync(join(dirPath, 'SKILL.md'), '---\nname: create\n---\nBody')
+    }
+    signedIn({ organizationUuid: 'org-a', accountUuid: 'acct-a' })
+
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+
+    expect(pluginSkills().map((row) => row.source_path)).toEqual([
+      join(pluginsDir, 'synced', 'org-a_acct-a', 'cowork~g2', 'skills', 'create')
+    ])
+  })
 
   function writeSyncedPluginSkill(plugin: string, skill: string): string {
     const dirPath = join(pluginsDir, 'synced', bucket, `${plugin}~g2`, 'skills', skill)
