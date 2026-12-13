@@ -555,9 +555,12 @@ interface SkillTargetRow {
 }
 
 // byPath resolves a use by the folder it recorded (#82) before any name rule applies.
+// ownersByCalledName: for a name no skill row carries (a sibling repo's `<dir>:<name>`), the rows
+// whose folders that name's uses recorded, so its cost can resolve too.
 interface SkillTargets {
   byName: Map<string, SkillTargetRow[]>
   byPath: Map<string, SkillTargetRow>
+  ownersByCalledName: Map<string, Map<number, SkillTargetRow>>
 }
 
 function loadSkillTargets(db: Database.Database): SkillTargets {
@@ -570,7 +573,23 @@ function loadSkillTargets(db: Database.Database): SkillTargets {
     byName.set(row.name, [...(byName.get(row.name) ?? []), row])
     byPath.set(normalizeProjectPath(row.source_path), row)
   }
-  return { byName, byPath }
+  return { byName, byPath, ownersByCalledName: new Map() }
+}
+
+function withCalledNameOwners(
+  targets: SkillTargets,
+  uses: { skill_name: string; skill_path: string | null }[]
+): SkillTargets {
+  const ownersByCalledName = new Map<string, Map<number, SkillTargetRow>>()
+  for (const use of uses) {
+    if (use.skill_path === null) continue
+    const owner = targets.byPath.get(normalizeProjectPath(use.skill_path))
+    if (owner === undefined) continue
+    const owners = ownersByCalledName.get(use.skill_name) ?? new Map<number, SkillTargetRow>()
+    owners.set(owner.id, owner)
+    ownersByCalledName.set(use.skill_name, owners)
+  }
+  return { ...targets, ownersByCalledName }
 }
 
 function preferredSkillTargets(named: SkillTargetRow[]): SkillTargetRow[] {
@@ -1330,7 +1349,14 @@ function getSkillCostAttribution(
       const matching = preferredSkillTargets(named).filter((candidate) =>
         costTargetMatchesLineage(candidate, row.sessionIds, lineageCwdsByTerminal, skillTargets)
       )
-      const skill = matching.length === 1 ? matching[0] : null
+      const recordedOwners =
+        row.skill_name === null ? undefined : skillTargets.ownersByCalledName.get(row.skill_name)
+      const skill =
+        matching.length === 1
+          ? matching[0]
+          : named.length === 0 && recordedOwners?.size === 1
+            ? [...recordedOwners.values()][0]
+            : null
       return {
         skillName: row.skill_name,
         skillId: skill?.id ?? null,
@@ -1413,7 +1439,7 @@ export function getSkillStats(
     cwds.add(member.cwd)
     lineageCwdsByTerminal.set(head.session_id, cwds)
   }
-  const skillTargets = loadSkillTargets(db)
+  const skillTargets = withCalledNameOwners(loadSkillTargets(db), rows)
   const costCoverage = db
     .prepare(
       `SELECT

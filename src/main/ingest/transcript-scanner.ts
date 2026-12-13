@@ -20,6 +20,7 @@ import {
 } from './cost-parser'
 import { rebuildCostLineages } from './cost-lineage'
 import { rebuildSessionSkillCosts } from './skill-cost-allocation'
+import { bareSkillName, calledSkillNames } from './skill-names'
 
 export interface TranscriptSession {
   session_id: string
@@ -76,8 +77,8 @@ const TITLE_MAX_CHARS = 200
 // 8→9: normalize timestamps, reject invalid counters, keep sidechain users out of main-chain
 // attribution; 9→10: filename session identity, cost-state startTime, per-session turn
 // membership (fork lineage), session titles; 10→11: MCP tool calls;
-// 11→12: the folder each skill use ran from (#82).
-const TRANSCRIPT_PARSER_VERSION = 12
+// 11→12: the folder each skill use ran from (#82); 12→13: attribution repeats a real call (#83).
+const TRANSCRIPT_PARSER_VERSION = 13
 
 function truncatePrecedingText(text: string | null): string | null {
   return text === null ? null : text.slice(0, PRECEDING_TEXT_MAX_CHARS)
@@ -365,13 +366,15 @@ function buildChildrenByParentUuid(
   return childrenByParentUuid
 }
 
+// `inheritedSkills`: bare names of the skills a subagent's parent session ran, whose attribution
+// the subagent inherits rather than invokes.
 function extractInvocations(
   records: Record<string, unknown>[],
-  agentId: string | null = null
+  agentId: string | null = null,
+  inheritedSkills: ReadonlySet<string> = new Set()
 ): TranscriptInvocation[] {
   const candidates: InvocationCandidate[] = []
   const attributedSkillKeys = new Set<string>()
-  const structuredSkillKeys = new Set<string>()
   let precedingMessage: string | null = null
   let userTurn = 0
   let order = 0
@@ -384,12 +387,8 @@ function extractInvocations(
     invocation: TranscriptInvocation,
     source: InvocationCandidate['source']
   ): void => {
-    const skillKey = `${userTurn}\u0000${invocation.skill_name}`
-    if (source === 'attribution') {
-      attributedSkillKeys.add(skillKey)
-    } else {
-      structuredSkillKeys.add(skillKey)
-    }
+    if (source === 'attribution')
+      attributedSkillKeys.add(`${userTurn}\u0000${invocation.skill_name}`)
     candidates.push({ invocation, source, turn: userTurn, order: order++ })
   }
 
@@ -527,11 +526,19 @@ function extractInvocations(
     }
   }
 
+  // An attribution repeats a real call of its skill: by its bare name, in any later turn, or from
+  // the parent session. Only a skill with no real call anywhere counts by attribution alone (#83).
+  const calledSkills = new Set([
+    ...inheritedSkills,
+    ...candidates
+      .filter((candidate) => candidate.source === 'structured')
+      .map((candidate) => bareSkillName(candidate.invocation.skill_name))
+  ])
   return candidates
     .filter(
       (candidate) =>
         candidate.source !== 'attribution' ||
-        !structuredSkillKeys.has(`${candidate.turn}\u0000${candidate.invocation.skill_name}`)
+        !calledSkills.has(bareSkillName(candidate.invocation.skill_name))
     )
     .sort((a, b) => a.order - b.order)
     .map((candidate) => candidate.invocation)
@@ -642,9 +649,12 @@ interface SubagentParse {
   mcpCalls: McpToolCall[]
 }
 
+// `parentCalls` (bare name → called name) are the skills the parent session ran: the subagent
+// inherits their attribution rather than invoking them.
 function parseSubagent(
   filePath: string,
-  limits = DEFAULT_TRANSCRIPT_LIMITS
+  limits = DEFAULT_TRANSCRIPT_LIMITS,
+  parentCalls: ReadonlyMap<string, string> = new Map()
 ): SubagentParse | TranscriptReadFailure {
   if (!isPathAllowed(filePath)) return 'source_unavailable'
   const agentId = basename(filePath, '.jsonl')
@@ -653,8 +663,8 @@ function parseSubagent(
   // <project>/<session>/subagents/<agent>.jsonl belongs to the <session>.jsonl beside it.
   return keyedTo(
     basename(dirname(dirname(filePath))),
-    extractInvocations(records, agentId),
-    extractTurnUsage(records, agentId),
+    extractInvocations(records, agentId, new Set(parentCalls.keys())),
+    extractTurnUsage(records, agentId, parentCalls),
     extractMcpCalls(records, agentId)
   )
 }
@@ -973,9 +983,12 @@ export function scanTranscripts(
         // Read in full with nothing to index, e.g. a title-only stub: not a session, and not a
         // reason to distrust the rest of the scan.
         if (parsed.session === null) continue
+        const parentCalls = calledSkillNames(
+          parsed.invocations.map((invocation) => invocation.skill_name)
+        )
         const subagentReads = subagentFilePaths.map((path) => ({
           path,
-          parsed: parseSubagent(path, limits)
+          parsed: parseSubagent(path, limits, parentCalls)
         }))
         const failedSubagent = subagentReads.find((read) => typeof read.parsed === 'string')
         if (failedSubagent !== undefined) {

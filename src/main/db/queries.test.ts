@@ -2847,6 +2847,32 @@ describe('getSkillStats', () => {
     ).run(sessionId, model, outputTokens)
   }
 
+  it('resolves a qualified-name cost to the skill whose folder its uses recorded', () => {
+    const backend = insertSkill('test-driven-development', {
+      source_type: 'project',
+      project_root: '/work/backend',
+      source_path: '/work/backend/.claude/skills/test-driven-development'
+    })
+    insertSession('parent', '2026-09-09T16:00:00.000Z')
+    insertCost({ sessionId: 'parent', totalCostUsd: 1 })
+    db.prepare(
+      `INSERT INTO skill_invocations (source_uuid, session_id, skill_name, invoked_at,
+         trigger_type, skill_path)
+       VALUES ('u1', 'parent', 'backend:test-driven-development', '2026-09-09T16:00:00.000Z',
+         'autonomous', '/work/backend/.claude/skills/test-driven-development')`
+    ).run()
+    db.prepare(
+      `INSERT INTO timed_skill_cost (session_id, skill_name, allocated_at, est_cost_usd)
+       VALUES ('parent', 'backend:test-driven-development', '2026-09-09T16:00:00.000Z', 1)`
+    ).run()
+
+    expect(getSkillStats(db, identity, NOW).last24h.attribution.rows[0]).toMatchObject({
+      skillName: 'backend:test-driven-development',
+      skillId: backend,
+      resolution: 'installed'
+    })
+  })
+
   it('counts skill invocations without a usable cost total in each selected window', () => {
     insertSession('recent-unpriced', '2026-09-09T16:00:00.000Z')
     insertSession('older-unpriced', '2026-09-07T16:00:00.000Z')

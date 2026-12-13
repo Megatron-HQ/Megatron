@@ -80,9 +80,15 @@ Three detection paths:
    produces that child. Verified across all local transcripts: 21 skill commands, 71 built-ins, 0
    false positives. Proximity instead of `parentUuid` misclassifies `/clear` whenever an unrelated
    record sits between. Always `user_invoked`.
-3. **Automatic attribution.** Newer transcripts record a model-selected skill as root-level
-   `attributionSkill` on an `assistant` record with no `Skill` block. Classified from the surrounding
-   user turn; a slash-command or `Skill` record for the same skill and turn wins.
+3. **Automatic attribution.** Root-level `attributionSkill` on an `assistant` record names the skill
+   whose instructions are active, by its **bare** name (`chrome-browser` for a call of
+   `anthropic-skills:chrome-browser`), on every record while it runs, across later user turns, and in
+   the subagents it starts. Against real transcripts (2026-12-13) it never appeared without a real
+   call, so it counts only for a skill with no `Skill` or slash-command record anywhere in the session
+   or its parent, compared by bare name, once per user turn. A turn's `active_skill` (cost
+   attribution) resolves the bare name to the name the skill was last called by, so one skill's cost
+   is never split across two names. Accepted: a skill the model really re-runs without a new call is
+   counted once.
 
 `preceding_user_text` keeps the text classification used. It recovers most `NULL` `args_text`
 rows: the model omits `args` entirely when it self-triggers, which caused every observed `NULL`.

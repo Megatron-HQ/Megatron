@@ -300,6 +300,109 @@ describe('parseTranscript', () => {
     })
   })
 
+  // attributionSkill names the skill whose instructions are active, by its bare name, on every
+  // assistant record while it runs. It is an invocation only when no real call of that skill
+  // exists (#83).
+  describe('attributionSkill beside real calls (#83)', () => {
+    function namespacedCall(skill: string, uuid = 'uuid-call'): Record<string, unknown> {
+      return skillInvocationLine({
+        uuid,
+        message: {
+          content: [{ type: 'tool_use', id: `toolu-${uuid}`, name: 'Skill', input: { skill } }]
+        }
+      })
+    }
+
+    function attributed(skill: string, uuid: string, timestamp: string): Record<string, unknown> {
+      return assistantUsageLine({
+        uuid,
+        timestamp,
+        requestId: `request-${uuid}`,
+        attributionSkill: skill,
+        message: {
+          id: `message-${uuid}`,
+          model: 'claude-sonnet-5-20260901',
+          usage: { input_tokens: 10, output_tokens: 20 },
+          content: [{ type: 'text', text: 'working' }]
+        }
+      })
+    }
+
+    it('does not count an attribution that repeats a namespaced call by its bare name', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('anthropic-skills:chrome-browser'),
+        attributed('chrome-browser', 'a1', '2024-01-01T00:01:05.000Z')
+      ])
+
+      expect(parseTranscript(filePath).invocations.map((row) => row.skill_name)).toEqual([
+        'anthropic-skills:chrome-browser'
+      ])
+    })
+
+    it('does not count an attribution carried into a later user turn', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('grill-me'),
+        metaLine({
+          uuid: 'uuid-next',
+          timestamp: '2024-01-01T00:05:00.000Z',
+          message: { content: 'next' }
+        }),
+        attributed('grill-me', 'a1', '2024-01-01T00:05:05.000Z')
+      ])
+
+      expect(parseTranscript(filePath).invocations).toHaveLength(1)
+    })
+
+    it('files a turn’s bare attribution under the name the skill was called by', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('anthropic-skills:chrome-browser'),
+        attributed('chrome-browser', 'a1', '2024-01-01T00:01:05.000Z')
+      ])
+
+      expect(parseTranscript(filePath).turns.map((turn) => turn.active_skill)).toEqual([
+        'anthropic-skills:chrome-browser'
+      ])
+    })
+
+    it('does not count a subagent attribution inherited from its parent’s call', () => {
+      const projectDir = join(tmpDir, 'projects', 'project-a')
+      writeTranscriptFile(projectDir, 'sess-1', [metaLine(), namespacedCall('code-review')])
+      writeSubagentTranscriptFile(projectDir, 'sess-1', 'agent-a1', [
+        { ...attributed('code-review', 'sub-1', '2024-01-01T00:02:00.000Z'), isSidechain: true }
+      ])
+      const db = new Database(':memory:')
+      applySchema(db)
+
+      scanTranscripts(db, join(tmpDir, 'projects'))
+
+      expect(db.prepare('SELECT skill_name, agent_id FROM skill_invocations').all()).toEqual([
+        { skill_name: 'code-review', agent_id: null }
+      ])
+    })
+
+    it('files a subagent turn under the name its parent called the skill by', () => {
+      const projectDir = join(tmpDir, 'projects', 'project-a')
+      writeTranscriptFile(projectDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('anthropic-skills:chrome-browser')
+      ])
+      writeSubagentTranscriptFile(projectDir, 'sess-1', 'agent-a1', [
+        { ...attributed('chrome-browser', 'sub-1', '2024-01-01T00:02:00.000Z'), isSidechain: true }
+      ])
+      const db = new Database(':memory:')
+      applySchema(db)
+
+      scanTranscripts(db, join(tmpDir, 'projects'))
+
+      expect(db.prepare('SELECT active_skill FROM turn_usage').all()).toEqual([
+        { active_skill: 'anthropic-skills:chrome-browser' }
+      ])
+    })
+  })
+
   it('captures each automatic attributionSkill once per triggering user turn', () => {
     const automaticHumanizer = {
       type: 'assistant',

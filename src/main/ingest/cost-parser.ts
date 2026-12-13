@@ -1,3 +1,5 @@
+import { bareSkillName } from './skill-names'
+
 // Pure, dependency-free extraction of Claude Code's `cost-state` line and per-turn usage shape
 // from an already-parsed transcript record array. No `fs`, no `permissions` — callers supply the
 // records, exactly like `extractInvocations` in transcript-scanner.ts. This is what lets the
@@ -232,11 +234,15 @@ function lastSkillToolUse(message: Record<string, unknown>): string | null {
   return skill
 }
 
+// `parentCalls` (bare name → called name) lets a subagent's inherited attribution resolve to the
+// name its parent called the skill by.
 export function extractTurnUsage(
   records: Record<string, unknown>[],
-  agentId: string | null = null
+  agentId: string | null = null,
+  parentCalls: ReadonlyMap<string, string> = new Map()
 ): TurnUsageRow[] {
   const rows: TurnUsageRow[] = []
+  const calledNames = new Map(parentCalls)
   const rowsByLogicalKey = new Map<string, TurnUsageRow>()
   let turnIndex = 0
   let activeSkill: string | null = null
@@ -254,17 +260,24 @@ export function extractTurnUsage(
     if (agentId === null && record.isSidechain === true) continue
     if (userRecordStartsNewTurn(record)) {
       activeSkill = verifiedSlashSkill(record, parentsWithBaseMarker)
+      if (activeSkill !== null) calledNames.set(bareSkillName(activeSkill), activeSkill)
       continue
     }
     if (record.type !== 'assistant' || (agentId === null && record.isSidechain !== false)) continue
 
     const message = isRecord(record.message) ? record.message : null
+    const invokedSkill = message === null ? null : lastSkillToolUse(message)
+    if (invokedSkill !== null) calledNames.set(bareSkillName(invokedSkill), invokedSkill)
+    // attributionSkill carries the bare name; cost belongs under the name the skill was called by
+    // (#83), so one skill's spend is never split across two names.
     const attributedSkill =
       typeof record.attributionSkill === 'string' && record.attributionSkill.trim() !== ''
         ? record.attributionSkill.trim()
         : null
-    const invokedSkill = message === null ? null : lastSkillToolUse(message)
-    const resolvedSkill = attributedSkill ?? invokedSkill
+    const resolvedSkill =
+      attributedSkill === null
+        ? invokedSkill
+        : (calledNames.get(bareSkillName(attributedSkill)) ?? attributedSkill)
     if (resolvedSkill !== null) activeSkill = resolvedSkill
 
     const sourceUuid = record.uuid
