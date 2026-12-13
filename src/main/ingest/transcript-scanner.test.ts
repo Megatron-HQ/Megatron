@@ -1644,10 +1644,82 @@ describe('scanTranscripts', () => {
       metaLine({ sessionId: 'sess-good' })
     ])
 
-    scanTranscripts(db, projectsDir)
+    // Read in full, it holds nothing to index: rescanning can never change that, so it is not a
+    // partial read (#81).
+    expect(scanTranscripts(db, projectsDir)).toEqual({ status: 'complete' })
 
     expect(getSession('sess-broken')).toBeUndefined()
     expect(getSession('sess-good')).toBeTruthy()
+  })
+
+  it('keeps the scan complete beside a title-only stub transcript', () => {
+    const projectDir = join(projectsDir, 'project-a')
+    writeTranscriptFile(projectDir, 'sess-stub', [
+      { type: 'ai-title', aiTitle: 'Feedback', sessionId: 'sess-stub' },
+      { type: 'agent-name', agentName: 'Feedback', sessionId: 'sess-stub' }
+    ])
+    writeTranscriptFile(projectDir, 'sess-1', [metaLine(), skillInvocationLine()])
+
+    expect(scanTranscripts(db, projectsDir)).toEqual({ status: 'complete' })
+    expect(getSession('sess-stub')).toBeUndefined()
+    expect(allInvocations()).toHaveLength(1)
+  })
+
+  it('still removes a deleted session when a stub transcript sits beside it', () => {
+    const projectDir = join(projectsDir, 'project-a')
+    const gone = writeTranscriptFile(projectDir, 'sess-gone', [
+      metaLine({ sessionId: 'sess-gone' })
+    ])
+    scanTranscripts(db, projectsDir)
+    rmSync(gone)
+    writeTranscriptFile(projectDir, 'sess-stub', [
+      { type: 'ai-title', aiTitle: 'Feedback', sessionId: 'sess-stub' }
+    ])
+
+    scanTranscripts(db, projectsDir)
+
+    expect(getSession('sess-gone')).toBeUndefined()
+  })
+
+  it('names a transcript over the work limit in a scan_limit issue', () => {
+    const projectDir = join(projectsDir, 'project-a')
+    const large = writeTranscriptFile(projectDir, 'sess-large', [
+      metaLine({ sessionId: 'sess-large' }),
+      skillInvocationLine({ sessionId: 'sess-large' }),
+      assistantUsageLine({ sessionId: 'sess-large' })
+    ])
+
+    const result = scanTranscripts(db, projectsDir, { maxRecords: 2, maxRetainedBytes: 1e9 })
+
+    expect(result).toEqual({
+      status: 'partial',
+      issues: [{ code: 'scan_limit', path: large }]
+    })
+  })
+
+  it('names a transcript it could not stat in a source_unavailable issue', () => {
+    const main = writeTranscriptFile(join(projectsDir, 'project-a'), 'sess-1', [metaLine()])
+    const stat = permissions.allowedStatSync
+    vi.spyOn(permissions, 'allowedStatSync').mockImplementation((path) =>
+      path === main ? null : stat(path)
+    )
+
+    expect(scanTranscripts(db, projectsDir)).toEqual({
+      status: 'partial',
+      issues: [{ code: 'source_unavailable', path: main }]
+    })
+  })
+
+  it('names a transcript with corrupt cost metadata in a source_invalid issue', () => {
+    const file = writeTranscriptFile(join(projectsDir, 'project-a'), 'sess-1', [
+      metaLine(),
+      costStateLine({ totalCostUSD: -1 })
+    ])
+
+    expect(scanTranscripts(db, projectsDir)).toEqual({
+      status: 'partial',
+      issues: [{ code: 'source_invalid', path: file }]
+    })
   })
 
   it('re-reads the file when its size changes even if mtime is unchanged', () => {

@@ -189,8 +189,10 @@ delete it, and nothing syncs off device.
   tool input, or result content; MCP attribution is resolved when read, never stored. While the
   index holds a row its reading wins; a pruned row keeps what was archived. No prompt or response
   content.
-  Failed or partial usage sources are not copied; archive writes and the recomputed token shares
-  commit in one transaction. Plugin sightings are the exception: they are recorded from whatever
+  A failed or partial prompt history is not copied. A partial transcript scan is: the index holds
+  each session's last good reading and every copy is an idempotent upsert, so its rows are copied
+  but no transcript coverage is recorded for the span. Otherwise one unreadable transcript froze the
+  archive on every scan. Archive writes and the recomputed token shares commit in one transaction. Plugin sightings are the exception: they are recorded from whatever
   plugin rows the index holds, because a late sighting only delays the stale signal
   (`docs/usage-analytics.md`, Stale skills).
 - **Idempotent identity.** A prompt is identified by session, project, timestamp, and slash

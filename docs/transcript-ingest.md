@@ -94,7 +94,12 @@ Accepted, not engineered around:
 
 - A changed session's main transcript and every subagent file must read and parse completely before
   any of its cached metadata, invocations, costs, or turns are replaced. An incomplete or unavailable
-  read leaves the previous rows and freshness markers intact and makes the scan partial.
+  read leaves the previous rows and freshness markers intact and makes the scan partial, with a scan
+  issue naming the file (`source_unavailable`, `scan_limit`, or `source_invalid`).
+- A transcript read in full that holds nothing to index is empty, not unreadable: Claude Code writes
+  title-only stubs (`ai-title` and `agent-name` records, no `cwd`; seen 2026-12-04). It gets no
+  session row and leaves the scan complete, since rescanning can never change it. Treating it as
+  unreadable kept every later scan partial and froze the usage archive.
 - Corrupt recorded costs reject that session's snapshot rather than overwrite valid prior costs.
 - When a rescan or retention cleanup removes a canonical turn or invocation, a replay of it (parsed
   this scan, or read from an unchanged transcript) takes its place. Only matching replays are

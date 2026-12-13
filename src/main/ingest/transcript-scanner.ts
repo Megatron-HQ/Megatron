@@ -8,7 +8,7 @@ import {
   readAllowedDirectory,
   visitAllowedUtf8LinesSync
 } from '../permissions'
-import type { ScanTaskResult, TriggerType } from '../../shared/ipc'
+import type { ScanIssue, ScanTaskResult, TriggerType } from '../../shared/ipc'
 import {
   extractCostState,
   InvalidCostStateError,
@@ -79,8 +79,17 @@ function truncatePrecedingText(text: string | null): string | null {
   return text === null ? null : text.slice(0, PRECEDING_TEXT_MAX_CHARS)
 }
 
+// Why a transcript could not be read. A file read in full that simply holds nothing to index (a
+// title-only stub, a session with no cwd) is not a failure: rescanning can never change it.
+export type TranscriptReadFailure = Extract<
+  ScanIssue['code'],
+  'source_unavailable' | 'scan_limit' | 'source_invalid'
+>
+
 export interface TranscriptParse {
   session: TranscriptSession | null
+  // Set only when the file could not be read or trusted; then `session` is null too.
+  failure: TranscriptReadFailure | null
   invocations: TranscriptInvocation[]
   turns: TurnUsageRow[]
   mcpCalls: McpToolCall[]
@@ -166,7 +175,7 @@ class TranscriptLimitError extends Error {}
 function parseLines(
   filePath: string,
   limits = DEFAULT_TRANSCRIPT_LIMITS
-): Record<string, unknown>[] | null {
+): Record<string, unknown>[] | TranscriptReadFailure {
   const records: Record<string, unknown>[] = []
   let retainedBytes = 0
   try {
@@ -187,9 +196,9 @@ function parseLines(
         return
       }
     })
-    return status === 'ok' ? records : null
+    return status === 'ok' ? records : 'source_unavailable'
   } catch (error) {
-    if (error instanceof TranscriptLimitError) return null
+    if (error instanceof TranscriptLimitError) return 'scan_limit'
     throw error
   }
 }
@@ -529,28 +538,29 @@ function extractMcpCalls(
   return calls
 }
 
+function unreadTranscript(failure: TranscriptReadFailure): TranscriptParse {
+  return { session: null, failure, invocations: [], turns: [], mcpCalls: [], cost: null }
+}
+
 export function parseTranscript(
   filePath: string,
   limits = DEFAULT_TRANSCRIPT_LIMITS
 ): TranscriptParse {
-  if (!isPathAllowed(filePath)) {
-    return { session: null, invocations: [], turns: [], mcpCalls: [], cost: null }
-  }
+  if (!isPathAllowed(filePath)) return unreadTranscript('source_unavailable')
 
   const records = parseLines(filePath, limits)
-  if (records === null) {
-    return { session: null, invocations: [], turns: [], mcpCalls: [], cost: null }
-  }
+  if (typeof records === 'string') return unreadTranscript(records)
   let cost: SessionCost | null
   try {
     cost = extractCostState(records)
   } catch (error) {
     if (!(error instanceof InvalidCostStateError)) throw error
-    return { session: null, invocations: [], turns: [], mcpCalls: [], cost: null }
+    return unreadTranscript('source_invalid')
   }
   const session = extractSession(records, basename(filePath, '.jsonl'))
   return {
     session,
+    failure: null,
     ...keyedTo(
       session?.session_id ?? null,
       extractInvocations(records),
@@ -584,11 +594,14 @@ interface SubagentParse {
   mcpCalls: McpToolCall[]
 }
 
-function parseSubagent(filePath: string): SubagentParse | null {
-  if (!isPathAllowed(filePath)) return null
+function parseSubagent(
+  filePath: string,
+  limits = DEFAULT_TRANSCRIPT_LIMITS
+): SubagentParse | TranscriptReadFailure {
+  if (!isPathAllowed(filePath)) return 'source_unavailable'
   const agentId = basename(filePath, '.jsonl')
-  const records = parseLines(filePath)
-  if (records === null) return null
+  const records = parseLines(filePath, limits)
+  if (typeof records === 'string') return records
   // <project>/<session>/subagents/<agent>.jsonl belongs to the <session>.jsonl beside it.
   return keyedTo(
     basename(dirname(dirname(filePath))),
@@ -602,7 +615,8 @@ function parseSubagent(filePath: string): SubagentParse | null {
 // session's own sessionId and cwd, so upserting a "session" from this file would overwrite the
 // parent's real sessions_meta row with the subagent's own started_at/message_count.
 export function parseSubagentInvocations(filePath: string): TranscriptInvocation[] {
-  return parseSubagent(filePath)?.invocations ?? []
+  const parsed = parseSubagent(filePath)
+  return typeof parsed === 'string' ? [] : parsed.invocations
 }
 
 interface TranscriptSource {
@@ -620,6 +634,16 @@ interface ReplayedRows<Row> {
   rowsOf: (parse: SubagentParse) => Row[]
 }
 
+// An unchanged source was indexed before, so it must still read as a session: null otherwise.
+function readReplaySource(source: TranscriptSource): SubagentParse | null {
+  if (source.subagent) {
+    const parsed = parseSubagent(source.filePath)
+    return typeof parsed === 'string' ? null : parsed
+  }
+  const parsed = parseTranscript(source.filePath)
+  return parsed.session === null ? null : parsed
+}
+
 function reconcileReplayedRows<Row>(
   previous: Row[],
   parsed: Row[],
@@ -634,10 +658,8 @@ function reconcileReplayedRows<Row>(
   restore(parsed)
   for (const source of unchanged) {
     if (missing.size === 0) break
-    const replay = source.subagent
-      ? parseSubagent(source.filePath)
-      : parseTranscript(source.filePath)
-    if (replay === null || ('session' in replay && replay.session === null)) {
+    const replay = readReplaySource(source)
+    if (replay === null) {
       throw new Error(`Unable to reconcile replayed ${rows.label} from ${source.filePath}`)
     }
     restore(rows.rowsOf(replay))
@@ -675,10 +697,8 @@ function reconcileReplayedTurns(
   restoreMatchingTurns(parsedTurns)
   for (const source of unchangedSources) {
     if (missingTurns.length === 0) break
-    const parsed = source.subagent
-      ? parseSubagent(source.filePath)
-      : parseTranscript(source.filePath)
-    if (parsed === null || ('session' in parsed && parsed.session === null)) {
+    const parsed = readReplaySource(source)
+    if (parsed === null) {
       // Roll back the enclosing scan rather than commit an index with missing replay evidence.
       throw new Error(`Unable to reconcile replayed turns from ${source.filePath}`)
     }
@@ -688,7 +708,8 @@ function reconcileReplayedTurns(
 
 export function scanTranscripts(
   db: Database.Database,
-  projectsDir: string = claudeConfig().projects
+  projectsDir: string = claudeConfig().projects,
+  limits: TranscriptLimits = DEFAULT_TRANSCRIPT_LIMITS
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const upsertSession = db.prepare(`
@@ -790,9 +811,15 @@ export function scanTranscripts(
      FROM sessions_meta WHERE session_id = ?`
   )
 
-  const runScan = db.transaction(() => {
+  const runScan = db.transaction((): ScanTaskResult => {
     const seenSessionIds = new Set<string>()
     let scanIsAuthoritative = true
+    // Every incomplete read names its file, so Scan details can say what to fix (#81).
+    const issues = new Map<string, ScanIssue>()
+    const markIncomplete = (code: TranscriptReadFailure, path: string): void => {
+      scanIsAuthoritative = false
+      issues.set(`${code}\0${path}`, { code, path })
+    }
     const previousTurns: TurnUsageRow[] = []
     const parsedTurns: TurnUsageRow[] = []
     const previousInvocations: TranscriptInvocation[] = []
@@ -802,21 +829,22 @@ export function scanTranscripts(
     const unchangedSources: TranscriptSource[] = []
 
     const projectsDirectory = readAllowedDirectory(projectsDir)
-    if (projectsDirectory.status === 'unavailable') return { status: 'partial' as const }
+    if (projectsDirectory.status === 'unavailable')
+      return { status: 'partial', issues: [{ code: 'source_unavailable', path: projectsDir }] }
 
     for (const projectDirName of projectsDirectory.entries) {
       const projectDirPath = join(projectsDir, projectDirName)
 
       const projectStat = allowedStatSync(projectDirPath)
       if (projectStat === null) {
-        scanIsAuthoritative = false
+        markIncomplete('source_unavailable', projectDirPath)
         continue
       }
       if (!projectStat.isDirectory()) continue
 
       const projectDirectory = readAllowedDirectory(projectDirPath)
       if (projectDirectory.status === 'unavailable') {
-        scanIsAuthoritative = false
+        markIncomplete('source_unavailable', projectDirPath)
         continue
       }
 
@@ -827,7 +855,7 @@ export function scanTranscripts(
 
         const fileStat = allowedStatSync(filePath)
         if (fileStat === null) {
-          scanIsAuthoritative = false
+          markIncomplete('source_unavailable', filePath)
           continue
         }
         const basenameSessionId = fileName.slice(0, -'.jsonl'.length)
@@ -842,20 +870,25 @@ export function scanTranscripts(
           subagentsDirectory.status === 'unavailable' ||
           (subagentsStat?.isDirectory() && subagentsDirectory.status !== 'ok')
         ) {
-          scanIsAuthoritative = false
+          markIncomplete('source_unavailable', subagentsDir)
           continue
         }
         const subagentFilePaths = subagentsDirectory.entries
           .filter((name) => name.endsWith('.jsonl'))
           .map((name) => join(subagentsDir, name))
-        const subagentStats = subagentFilePaths
-          .map((path) => allowedStatSync(path))
-          .filter((stat): stat is NonNullable<typeof stat> => stat !== null)
-        const subagentMtimes = subagentStats.map((stat) => stat.mtimeMs)
-        if (subagentStats.length !== subagentFilePaths.length) {
-          scanIsAuthoritative = false
+        const subagentStatsByPath = subagentFilePaths.map((path) => ({
+          path,
+          stat: allowedStatSync(path)
+        }))
+        const unstatable = subagentStatsByPath.find((entry) => entry.stat === null)
+        if (unstatable !== undefined) {
+          markIncomplete('source_unavailable', unstatable.path)
           continue
         }
+        const subagentStats = subagentStatsByPath
+          .map((entry) => entry.stat)
+          .filter((stat): stat is NonNullable<typeof stat> => stat !== null)
+        const subagentMtimes = subagentStats.map((stat) => stat.mtimeMs)
 
         const mtimeMs = Math.round(Math.max(fileStat.mtimeMs, ...subagentMtimes))
         const sourceSizeBytes =
@@ -882,16 +915,24 @@ export function scanTranscripts(
           continue
         }
 
-        const parsed = parseTranscript(filePath)
-        if (parsed.session === null) {
-          scanIsAuthoritative = false
+        const parsed = parseTranscript(filePath, limits)
+        if (parsed.failure !== null) {
+          markIncomplete(parsed.failure, filePath)
           continue
         }
-        const subagents = subagentFilePaths.map(parseSubagent)
-        if (subagents.some((subagent) => subagent === null)) {
-          scanIsAuthoritative = false
+        // Read in full with nothing to index, e.g. a title-only stub: not a session, and not a
+        // reason to distrust the rest of the scan.
+        if (parsed.session === null) continue
+        const subagentReads = subagentFilePaths.map((path) => ({
+          path,
+          parsed: parseSubagent(path, limits)
+        }))
+        const failedSubagent = subagentReads.find((read) => typeof read.parsed === 'string')
+        if (failedSubagent !== undefined) {
+          markIncomplete(failedSubagent.parsed as TranscriptReadFailure, failedSubagent.path)
           continue
         }
+        const subagents = subagentReads.map((read) => read.parsed as SubagentParse)
 
         seenSessionIds.add(parsed.session.session_id)
         previousTurns.push(...(getSessionTurns.all(parsed.session.session_id) as TurnUsageRow[]))
@@ -942,7 +983,6 @@ export function scanTranscripts(
           parsedMcpCalls.push(call)
         }
         for (const subagent of subagents) {
-          if (subagent === null) continue
           for (const call of subagent.mcpCalls) {
             insertMcpCall.run(call)
             parsedMcpCalls.push(call)
@@ -972,7 +1012,7 @@ export function scanTranscripts(
       reconcileReplayedTurns(db, previousTurns, parsedTurns, unchangedSources, insertTurn)
       rebuildCostLineages(db)
       rebuildSessionSkillCosts(db)
-      return { status: 'partial' as const }
+      return { status: 'partial', issues: [...issues.values()] }
     }
 
     // session_cost is deleted before sessions_meta: its FK to sessions_meta has no cascade, so a
@@ -1027,7 +1067,7 @@ export function scanTranscripts(
     rebuildCostLineages(db)
     rebuildSessionSkillCosts(db)
     assertConfigRootAvailable()
-    return { status: 'complete' as const }
+    return { status: 'complete' }
   })
 
   return runScan()

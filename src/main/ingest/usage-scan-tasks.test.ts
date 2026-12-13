@@ -49,9 +49,9 @@ describe('usage scan stages', () => {
     })
   })
 
-  it('does not copy an incomplete source or claim coverage for it', () => {
+  it('does not copy incomplete prompt history or claim coverage for it', () => {
     const sources = createUsageScanTasks({
-      scanTranscripts: () => ({ status: 'partial' }),
+      scanTranscripts: () => ({ status: 'complete' }),
       scanPromptHistory: () => ({ status: 'partial' }),
       getArchive: () => archive
     })
@@ -62,5 +62,32 @@ describe('usage scan stages', () => {
     expect(archive.prepare('SELECT COUNT(*) AS count FROM history_coverage').get()).toEqual({
       count: 0
     })
+  })
+
+  // One unreadable transcript froze the archive for days (#81): the rows the index holds are the
+  // last good reading of every session, so they are copied, but coverage is not extended.
+  it('copies an incomplete transcript scan without claiming transcript coverage', () => {
+    index.exec(`
+      INSERT INTO sessions_meta (session_id, cwd, started_at, message_count, source_mtime_ms)
+        VALUES ('session', '/repo', '2026-11-03T12:00:00.000Z', 1, 1);
+      INSERT INTO skill_invocations (source_uuid, session_id, skill_name, invoked_at, trigger_type)
+        VALUES ('use-1', 'session', 'grill-me', '2026-11-03T12:01:00.000Z', 'autonomous');
+    `)
+    const sources = createUsageScanTasks({
+      scanTranscripts: () => ({ status: 'partial' }),
+      scanPromptHistory: () => ({ status: 'complete' }),
+      getArchive: () => archive
+    })
+
+    expect(runAllScans(index, sources).sources).toContainEqual({
+      name: 'archiveTokens',
+      status: 'complete'
+    })
+    expect(
+      archive.prepare('SELECT source_uuid, skill_name FROM history_skill_invocations').all()
+    ).toEqual([{ source_uuid: 'use-1', skill_name: 'grill-me' }])
+    expect(
+      archive.prepare('SELECT COUNT(*) AS count FROM history_transcript_coverage').get()
+    ).toEqual({ count: 0 })
   })
 })

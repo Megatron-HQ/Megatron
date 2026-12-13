@@ -295,6 +295,8 @@ export interface ScanIssue {
     | 'project_missing'
     | 'settings_invalid'
     | 'source_unavailable'
+    // Read, but holding values Megatron can't trust (a corrupt cost counter); cached data kept.
+    | 'source_invalid'
     | 'scan_limit'
     | 'link_unapproved'
   path: string

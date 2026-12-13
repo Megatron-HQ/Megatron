@@ -18,8 +18,11 @@ export function createUsageScanTasks(dependencies: {
   }
 
   function archiveTokens(database: Database.Database): ScanTaskResult {
-    if (!transcriptsComplete) return { status: 'partial' }
-    archiveUsageHistory(database, dependencies.getArchive(), { prompts: false, transcripts: true })
+    archiveUsageHistory(database, dependencies.getArchive(), {
+      prompts: false,
+      transcripts: true,
+      transcriptsComplete
+    })
     return { status: 'complete' }
   }
 
