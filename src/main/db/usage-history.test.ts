@@ -804,8 +804,9 @@ describe('archived skill invocations and MCP calls', () => {
     index
       .prepare(
         `INSERT INTO skill_invocations (source_uuid, session_id, skill_name, args_text, invoked_at,
-           trigger_type, agent_id, preceding_user_text)
-         VALUES (?, ?, 'deploy', 'token=abc', ?, 'user_invoked', 'agent-1', 'deploy with my key')`
+           trigger_type, agent_id, preceding_user_text, skill_path)
+         VALUES (?, ?, 'deploy', 'token=abc', ?, 'user_invoked', 'agent-1', 'deploy with my key',
+           '/repo/.claude/skills/deploy')`
       )
       .run(uuid, owner, at(3))
   }
@@ -871,6 +872,20 @@ describe('archived skill invocations and MCP calls', () => {
           }
         }),
         line({
+          type: 'user',
+          uuid: 'skill-base',
+          isMeta: true,
+          sourceToolUseID: 'skill-block',
+          message: {
+            content: [
+              {
+                type: 'text',
+                text: 'Base directory for this skill: /repo/.claude/skills/deploy\n\nSECRET-BODY'
+              }
+            ]
+          }
+        }),
+        line({
           type: 'assistant',
           uuid: 'mcp-line',
           message: {
@@ -902,7 +917,13 @@ describe('archived skill invocations and MCP calls', () => {
     sync()
 
     expect(archivedInvocations()).toMatchObject([
-      { source_uuid: 'skill-line', session_id: 'real', project: '/repo', skill_name: 'deploy' }
+      {
+        source_uuid: 'skill-line',
+        session_id: 'real',
+        project: '/repo',
+        skill_name: 'deploy',
+        skill_path: '/repo/.claude/skills/deploy'
+      }
     ])
     expect(archivedCalls()).toMatchObject([
       {
@@ -930,7 +951,8 @@ describe('archived skill invocations and MCP calls', () => {
         skill_name: 'deploy',
         invoked_at: at(3),
         trigger_type: 'user_invoked',
-        agent_id: 'agent-1'
+        agent_id: 'agent-1',
+        skill_path: '/repo/.claude/skills/deploy'
       }
     ])
   })

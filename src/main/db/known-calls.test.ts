@@ -106,7 +106,8 @@ describe('without an attached archive', () => {
         args_text: 'prod',
         preceding_user_text: 'ship it',
         git_branch: 'main',
-        transcript_pruned: 0
+        transcript_pruned: 0,
+        skill_path: null
       }
     ])
   })

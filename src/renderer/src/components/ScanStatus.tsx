@@ -6,6 +6,7 @@ import { isMissingProjectOnlyScan } from '../../../shared/scan-banner'
 const SOURCE_LABELS: Record<string, string> = {
   scanSkills: 'Skills',
   scanPluginRegistry: 'Plugins',
+  scanClaudeSkillUsage: 'Claude Code skill counter',
   scanTranscripts: 'Transcripts',
   scanPromptHistory: 'Prompt history',
   archiveTokens: 'Token history',
@@ -20,6 +21,7 @@ const ISSUE_MESSAGES: Record<ScanIssue['code'], string> = {
   project_missing: MISSING_PROJECT_SCAN_MESSAGE,
   settings_invalid: 'Settings could not be parsed or contain invalid values.',
   source_unavailable: 'The source could not be read. Check file access and try rescanning.',
+  source_invalid: 'The source holds values Megatron can’t trust. Its cached data was preserved.',
   scan_limit: 'The source exceeds the scan limit. Its cached data was preserved.',
   link_unapproved:
     'This skill links to a folder outside your approved folders. Grant that folder to include it.'

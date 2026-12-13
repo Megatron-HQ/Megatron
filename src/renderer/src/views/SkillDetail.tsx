@@ -26,7 +26,7 @@ import { hasDisableModelInvocationFrontmatter, parseExtraFrontmatterFields } fro
 import { groupInvocationEntries } from '@/lib/invocation-grouping'
 import { getSkillDisplayName } from '@/lib/source-name'
 import { useProjectLabel } from '@/lib/use-project-label'
-import { usesSinceTitle } from '@/lib/usage-since'
+import { describeSkillUses } from '@/lib/skill-uses'
 import { ProjectName } from '@/components/ProjectName'
 import { projectRootForSkill } from '@/lib/source-filter'
 import { TRIGGER_META } from '@/lib/trigger-meta'
@@ -150,6 +150,7 @@ export function SkillDetail({
 
   const hookEvents = parseHookEvents(skill.hook_events).join(', ')
   const userInvocableOnly = skill.model_invocable === 0
+  const uses = describeSkillUses(skill, usesSince)
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -231,13 +232,7 @@ export function SkillDetail({
             </div>
 
             <div className="grid grid-cols-5 border-y border-border">
-              <StatCell
-                label="Uses"
-                value={
-                  skill.total_invocations === 0 ? 'Never' : skill.total_invocations.toLocaleString()
-                }
-                title={usesSinceTitle(usesSince)}
-              />
+              <StatCell label="Uses" value={uses.label} title={uses.title} />
               <StatCell
                 label="Listing tokens"
                 // A user-invocable-only skill's description is kept out of the listing, so its
@@ -252,13 +247,13 @@ export function SkillDetail({
               <StatCell label="Body tokens" value={skill.est_body_tokens.toLocaleString()} />
               <StatCell
                 label="Last used"
-                value={
-                  skill.last_invoked_at ? new Date(skill.last_invoked_at).toLocaleDateString() : '—'
-                }
+                value={uses.lastUsedAt ? new Date(uses.lastUsedAt).toLocaleDateString() : '—'}
                 title={
-                  skill.last_invoked_at
-                    ? new Date(skill.last_invoked_at).toLocaleString()
-                    : undefined
+                  uses.lastUsedAt === null
+                    ? undefined
+                    : uses.source === 'claude-code'
+                      ? `${new Date(uses.lastUsedAt).toLocaleString()}, from Claude Code's own counter`
+                      : new Date(uses.lastUsedAt).toLocaleString()
                 }
               />
               {skill.modified_at ? (

@@ -27,6 +27,13 @@ against real transcripts:
 - A `Skill` call is a `message.content[]` block with `type: "tool_use"`, `name: "Skill"`,
   `input.skill`, and `input.args`. Its `caller.type` is `"direct"` on every observed call, so nothing
   on the block distinguishes a user-explicit invocation from a model-triggered one.
+- The skill then loads as a later `isMeta` user record whose text begins
+  `Base directory for this skill: <folder>` and whose `sourceToolUseID` is the call's `tool_use` id
+  (a slash command's is its direct child). That folder is which skill actually ran, so it is kept as
+  `skill_invocations.skill_path` and attribution matches it before any name rule; only that line is
+  read, never the skill body after it. `input.skill` is not enough on its own: a session started in a
+  parent folder records two sibling repos' same-named skills as `<dir>:<name>` (verified
+  2026-12-13, Claude Code 2.1.3xx).
 - An MCP call is a `tool_use` block named `mcp__<server prefix>__<tool>` with a `toolu_` id. Its
   result is a later user record's `tool_result` block with that `tool_use_id`, `content` a string
   or an array of `text` and `image` blocks, and `is_error`. A call the user's permission rules or
@@ -73,9 +80,15 @@ Three detection paths:
    produces that child. Verified across all local transcripts: 21 skill commands, 71 built-ins, 0
    false positives. Proximity instead of `parentUuid` misclassifies `/clear` whenever an unrelated
    record sits between. Always `user_invoked`.
-3. **Automatic attribution.** Newer transcripts record a model-selected skill as root-level
-   `attributionSkill` on an `assistant` record with no `Skill` block. Classified from the surrounding
-   user turn; a slash-command or `Skill` record for the same skill and turn wins.
+3. **Automatic attribution.** Root-level `attributionSkill` on an `assistant` record names the skill
+   whose instructions are active, by its **bare** name (`chrome-browser` for a call of
+   `anthropic-skills:chrome-browser`), on every record while it runs, across later user turns, and in
+   the subagents it starts. Against real transcripts (2026-12-13) it never appeared without a real
+   call, so it counts only for a skill with no `Skill` or slash-command record anywhere in the session
+   or its parent, compared by bare name, once per user turn. A turn's `active_skill` (cost
+   attribution) resolves the bare name to the name the skill was last called by, so one skill's cost
+   is never split across two names. Accepted: a skill the model really re-runs without a new call is
+   counted once.
 
 `preceding_user_text` keeps the text classification used. It recovers most `NULL` `args_text`
 rows: the model omits `args` entirely when it self-triggers, which caused every observed `NULL`.
@@ -94,7 +107,12 @@ Accepted, not engineered around:
 
 - A changed session's main transcript and every subagent file must read and parse completely before
   any of its cached metadata, invocations, costs, or turns are replaced. An incomplete or unavailable
-  read leaves the previous rows and freshness markers intact and makes the scan partial.
+  read leaves the previous rows and freshness markers intact and makes the scan partial, with a scan
+  issue naming the file (`source_unavailable`, `scan_limit`, or `source_invalid`).
+- A transcript read in full that holds nothing to index is empty, not unreadable: Claude Code writes
+  title-only stubs (`ai-title` and `agent-name` records, no `cwd`; seen 2026-12-04). It gets no
+  session row and leaves the scan complete, since rescanning can never change it. Treating it as
+  unreadable kept every later scan partial and froze the usage archive.
 - Corrupt recorded costs reject that session's snapshot rather than overwrite valid prior costs.
 - When a rescan or retention cleanup removes a canonical turn or invocation, a replay of it (parsed
   this scan, or read from an unchanged transcript) takes its place. Only matching replays are

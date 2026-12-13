@@ -8,7 +8,7 @@ import {
   readAllowedDirectory,
   visitAllowedUtf8LinesSync
 } from '../permissions'
-import type { ScanTaskResult, TriggerType } from '../../shared/ipc'
+import type { ScanIssue, ScanTaskResult, TriggerType } from '../../shared/ipc'
 import {
   extractCostState,
   InvalidCostStateError,
@@ -20,6 +20,7 @@ import {
 } from './cost-parser'
 import { rebuildCostLineages } from './cost-lineage'
 import { rebuildSessionSkillCosts } from './skill-cost-allocation'
+import { bareSkillName, calledSkillNames } from './skill-names'
 
 export interface TranscriptSession {
   session_id: string
@@ -40,6 +41,9 @@ export interface TranscriptInvocation {
   trigger_type: TriggerType
   agent_id: string | null
   preceding_user_text: string | null
+  // The folder Claude Code ran the skill from, from its "Base directory for this skill" record;
+  // null when the transcript names none (an attribution, or an older Claude Code).
+  skill_path: string | null
 }
 
 export interface McpToolCall {
@@ -72,15 +76,25 @@ const TITLE_MAX_CHARS = 200
 // 7→8: reject incomplete reads and reconcile replayed turns after owner changes;
 // 8→9: normalize timestamps, reject invalid counters, keep sidechain users out of main-chain
 // attribution; 9→10: filename session identity, cost-state startTime, per-session turn
-// membership (fork lineage), session titles; 10→11: MCP tool calls.
-const TRANSCRIPT_PARSER_VERSION = 11
+// membership (fork lineage), session titles; 10→11: MCP tool calls;
+// 11→12: the folder each skill use ran from (#82); 12→13: attribution repeats a real call (#83).
+const TRANSCRIPT_PARSER_VERSION = 13
 
 function truncatePrecedingText(text: string | null): string | null {
   return text === null ? null : text.slice(0, PRECEDING_TEXT_MAX_CHARS)
 }
 
+// Why a transcript could not be read. A file read in full that simply holds nothing to index (a
+// title-only stub, a session with no cwd) is not a failure: rescanning can never change it.
+export type TranscriptReadFailure = Extract<
+  ScanIssue['code'],
+  'source_unavailable' | 'scan_limit' | 'source_invalid'
+>
+
 export interface TranscriptParse {
   session: TranscriptSession | null
+  // Set only when the file could not be read or trusted; then `session` is null too.
+  failure: TranscriptReadFailure | null
   invocations: TranscriptInvocation[]
   turns: TurnUsageRow[]
   mcpCalls: McpToolCall[]
@@ -139,6 +153,10 @@ function compactRecord(record: Record<string, unknown>): Record<string, unknown>
     if (block.type === 'tool_use' && isMcpToolName(block.name))
       return [{ type: 'tool_use', id: block.id, name: block.name }]
     if (block.type === 'text' && typeof block.text === 'string') {
+      // A skill's whole body follows its base-directory line: only that line is kept.
+      const skillPath = skillPathIn(block.text)
+      if (skillPath !== null)
+        return [{ type: 'text', text: `${BASE_DIRECTORY_MARKER} ${skillPath}` }]
       return [
         block.text.includes(BASE_DIRECTORY_MARKER)
           ? { type: 'text', text: BASE_DIRECTORY_MARKER }
@@ -166,7 +184,7 @@ class TranscriptLimitError extends Error {}
 function parseLines(
   filePath: string,
   limits = DEFAULT_TRANSCRIPT_LIMITS
-): Record<string, unknown>[] | null {
+): Record<string, unknown>[] | TranscriptReadFailure {
   const records: Record<string, unknown>[] = []
   let retainedBytes = 0
   try {
@@ -187,9 +205,9 @@ function parseLines(
         return
       }
     })
-    return status === 'ok' ? records : null
+    return status === 'ok' ? records : 'source_unavailable'
   } catch (error) {
-    if (error instanceof TranscriptLimitError) return null
+    if (error instanceof TranscriptLimitError) return 'scan_limit'
     throw error
   }
 }
@@ -263,6 +281,38 @@ function classifyTrigger(precedingMessage: string | null, skillName: string): Tr
 const COMMAND_NAME_PATTERN = /<command-name>\/([^<\s]+)<\/command-name>/
 const COMMAND_ARGS_PATTERN = /<command-args>([^<]*)<\/command-args>/
 const BASE_DIRECTORY_MARKER = 'Base directory for this skill:'
+const BASE_DIRECTORY_PATTERN = /Base directory for this skill:[ \t]*([^\r\n]+)/
+
+function skillPathIn(text: string): string | null {
+  const path = BASE_DIRECTORY_PATTERN.exec(text)?.[1].trim()
+  return path ? path : null
+}
+
+// The folder a base-directory record names, from a string body or its text blocks.
+function recordedSkillPath(record: Record<string, unknown> | undefined): string | null {
+  const message = record?.message
+  if (!isRecord(message)) return null
+  const content = message.content
+  if (typeof content === 'string') return skillPathIn(content)
+  if (!Array.isArray(content)) return null
+  for (const block of content) {
+    if (!isRecord(block) || typeof block.text !== 'string') continue
+    const path = skillPathIn(block.text)
+    if (path !== null) return path
+  }
+  return null
+}
+
+// A Skill call's base-directory record names the call it answers in `sourceToolUseID`.
+function skillPathsByToolUseId(records: Record<string, unknown>[]): Map<string, string> {
+  const paths = new Map<string, string>()
+  for (const record of records) {
+    if (typeof record.sourceToolUseID !== 'string') continue
+    const path = recordedSkillPath(record)
+    if (path !== null) paths.set(record.sourceToolUseID, path)
+  }
+  return paths
+}
 
 // A real chat turn's content is either a plain string, or an array of blocks the human actually
 // authored (text, image). Two other record shapes are also role:user and array-shaped, but
@@ -316,30 +366,29 @@ function buildChildrenByParentUuid(
   return childrenByParentUuid
 }
 
+// `inheritedSkills`: bare names of the skills a subagent's parent session ran, whose attribution
+// the subagent inherits rather than invokes.
 function extractInvocations(
   records: Record<string, unknown>[],
-  agentId: string | null = null
+  agentId: string | null = null,
+  inheritedSkills: ReadonlySet<string> = new Set()
 ): TranscriptInvocation[] {
   const candidates: InvocationCandidate[] = []
   const attributedSkillKeys = new Set<string>()
-  const structuredSkillKeys = new Set<string>()
   let precedingMessage: string | null = null
   let userTurn = 0
   let order = 0
   const childrenByParentUuid = buildChildrenByParentUuid(
     records.filter((record) => agentId !== null || record.isSidechain !== true)
   )
+  const skillPaths = skillPathsByToolUseId(records)
 
   const addCandidate = (
     invocation: TranscriptInvocation,
     source: InvocationCandidate['source']
   ): void => {
-    const skillKey = `${userTurn}\u0000${invocation.skill_name}`
-    if (source === 'attribution') {
-      attributedSkillKeys.add(skillKey)
-    } else {
-      structuredSkillKeys.add(skillKey)
-    }
+    if (source === 'attribution')
+      attributedSkillKeys.add(`${userTurn}\u0000${invocation.skill_name}`)
     candidates.push({ invocation, source, turn: userTurn, order: order++ })
   }
 
@@ -362,12 +411,16 @@ function extractInvocations(
         const sessionId = record.sessionId
         const invokedAt = normalizeTranscriptTimestamp(record.timestamp)
 
+        const markerChild =
+          typeof sourceUuid === 'string'
+            ? (childrenByParentUuid.get(sourceUuid) ?? []).find(hasBaseDirectoryMarker)
+            : undefined
         if (
           commandMatch !== null &&
           typeof sourceUuid === 'string' &&
           typeof sessionId === 'string' &&
           typeof invokedAt === 'string' &&
-          (childrenByParentUuid.get(sourceUuid) ?? []).some(hasBaseDirectoryMarker)
+          markerChild !== undefined
         ) {
           const argsMatch = COMMAND_ARGS_PATTERN.exec(content)
           const argsText = argsMatch !== null && argsMatch[1] !== '' ? argsMatch[1] : null
@@ -383,7 +436,8 @@ function extractInvocations(
               invoked_at: invokedAt,
               trigger_type: agentId !== null ? 'subagent' : 'user_invoked',
               agent_id: agentId,
-              preceding_user_text: truncatePrecedingText(slashCommandText)
+              preceding_user_text: truncatePrecedingText(slashCommandText),
+              skill_path: recordedSkillPath(markerChild)
             },
             'structured'
           )
@@ -417,7 +471,8 @@ function extractInvocations(
             trigger_type:
               agentId !== null ? 'subagent' : classifyTrigger(precedingMessage, attributedSkill),
             agent_id: agentId,
-            preceding_user_text: truncatePrecedingText(precedingMessage)
+            preceding_user_text: truncatePrecedingText(precedingMessage),
+            skill_path: null
           },
           'attribution'
         )
@@ -463,18 +518,27 @@ function extractInvocations(
           trigger_type:
             agentId !== null ? 'subagent' : classifyTrigger(precedingMessage, skillName),
           agent_id: agentId,
-          preceding_user_text: truncatePrecedingText(precedingMessage)
+          preceding_user_text: truncatePrecedingText(precedingMessage),
+          skill_path: typeof block.id === 'string' ? (skillPaths.get(block.id) ?? null) : null
         },
         'structured'
       )
     }
   }
 
+  // An attribution repeats a real call of its skill: by its bare name, in any later turn, or from
+  // the parent session. Only a skill with no real call anywhere counts by attribution alone (#83).
+  const calledSkills = new Set([
+    ...inheritedSkills,
+    ...candidates
+      .filter((candidate) => candidate.source === 'structured')
+      .map((candidate) => bareSkillName(candidate.invocation.skill_name))
+  ])
   return candidates
     .filter(
       (candidate) =>
         candidate.source !== 'attribution' ||
-        !structuredSkillKeys.has(`${candidate.turn}\u0000${candidate.invocation.skill_name}`)
+        !calledSkills.has(bareSkillName(candidate.invocation.skill_name))
     )
     .sort((a, b) => a.order - b.order)
     .map((candidate) => candidate.invocation)
@@ -529,28 +593,29 @@ function extractMcpCalls(
   return calls
 }
 
+function unreadTranscript(failure: TranscriptReadFailure): TranscriptParse {
+  return { session: null, failure, invocations: [], turns: [], mcpCalls: [], cost: null }
+}
+
 export function parseTranscript(
   filePath: string,
   limits = DEFAULT_TRANSCRIPT_LIMITS
 ): TranscriptParse {
-  if (!isPathAllowed(filePath)) {
-    return { session: null, invocations: [], turns: [], mcpCalls: [], cost: null }
-  }
+  if (!isPathAllowed(filePath)) return unreadTranscript('source_unavailable')
 
   const records = parseLines(filePath, limits)
-  if (records === null) {
-    return { session: null, invocations: [], turns: [], mcpCalls: [], cost: null }
-  }
+  if (typeof records === 'string') return unreadTranscript(records)
   let cost: SessionCost | null
   try {
     cost = extractCostState(records)
   } catch (error) {
     if (!(error instanceof InvalidCostStateError)) throw error
-    return { session: null, invocations: [], turns: [], mcpCalls: [], cost: null }
+    return unreadTranscript('source_invalid')
   }
   const session = extractSession(records, basename(filePath, '.jsonl'))
   return {
     session,
+    failure: null,
     ...keyedTo(
       session?.session_id ?? null,
       extractInvocations(records),
@@ -584,16 +649,22 @@ interface SubagentParse {
   mcpCalls: McpToolCall[]
 }
 
-function parseSubagent(filePath: string): SubagentParse | null {
-  if (!isPathAllowed(filePath)) return null
+// `parentCalls` (bare name → called name) are the skills the parent session ran: the subagent
+// inherits their attribution rather than invoking them.
+function parseSubagent(
+  filePath: string,
+  limits = DEFAULT_TRANSCRIPT_LIMITS,
+  parentCalls: ReadonlyMap<string, string> = new Map()
+): SubagentParse | TranscriptReadFailure {
+  if (!isPathAllowed(filePath)) return 'source_unavailable'
   const agentId = basename(filePath, '.jsonl')
-  const records = parseLines(filePath)
-  if (records === null) return null
+  const records = parseLines(filePath, limits)
+  if (typeof records === 'string') return records
   // <project>/<session>/subagents/<agent>.jsonl belongs to the <session>.jsonl beside it.
   return keyedTo(
     basename(dirname(dirname(filePath))),
-    extractInvocations(records, agentId),
-    extractTurnUsage(records, agentId),
+    extractInvocations(records, agentId, new Set(parentCalls.keys())),
+    extractTurnUsage(records, agentId, parentCalls),
     extractMcpCalls(records, agentId)
   )
 }
@@ -602,7 +673,8 @@ function parseSubagent(filePath: string): SubagentParse | null {
 // session's own sessionId and cwd, so upserting a "session" from this file would overwrite the
 // parent's real sessions_meta row with the subagent's own started_at/message_count.
 export function parseSubagentInvocations(filePath: string): TranscriptInvocation[] {
-  return parseSubagent(filePath)?.invocations ?? []
+  const parsed = parseSubagent(filePath)
+  return typeof parsed === 'string' ? [] : parsed.invocations
 }
 
 interface TranscriptSource {
@@ -620,6 +692,16 @@ interface ReplayedRows<Row> {
   rowsOf: (parse: SubagentParse) => Row[]
 }
 
+// An unchanged source was indexed before, so it must still read as a session: null otherwise.
+function readReplaySource(source: TranscriptSource): SubagentParse | null {
+  if (source.subagent) {
+    const parsed = parseSubagent(source.filePath)
+    return typeof parsed === 'string' ? null : parsed
+  }
+  const parsed = parseTranscript(source.filePath)
+  return parsed.session === null ? null : parsed
+}
+
 function reconcileReplayedRows<Row>(
   previous: Row[],
   parsed: Row[],
@@ -634,10 +716,8 @@ function reconcileReplayedRows<Row>(
   restore(parsed)
   for (const source of unchanged) {
     if (missing.size === 0) break
-    const replay = source.subagent
-      ? parseSubagent(source.filePath)
-      : parseTranscript(source.filePath)
-    if (replay === null || ('session' in replay && replay.session === null)) {
+    const replay = readReplaySource(source)
+    if (replay === null) {
       throw new Error(`Unable to reconcile replayed ${rows.label} from ${source.filePath}`)
     }
     restore(rows.rowsOf(replay))
@@ -675,10 +755,8 @@ function reconcileReplayedTurns(
   restoreMatchingTurns(parsedTurns)
   for (const source of unchangedSources) {
     if (missingTurns.length === 0) break
-    const parsed = source.subagent
-      ? parseSubagent(source.filePath)
-      : parseTranscript(source.filePath)
-    if (parsed === null || ('session' in parsed && parsed.session === null)) {
+    const parsed = readReplaySource(source)
+    if (parsed === null) {
       // Roll back the enclosing scan rather than commit an index with missing replay evidence.
       throw new Error(`Unable to reconcile replayed turns from ${source.filePath}`)
     }
@@ -688,7 +766,8 @@ function reconcileReplayedTurns(
 
 export function scanTranscripts(
   db: Database.Database,
-  projectsDir: string = claudeConfig().projects
+  projectsDir: string = claudeConfig().projects,
+  limits: TranscriptLimits = DEFAULT_TRANSCRIPT_LIMITS
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const upsertSession = db.prepare(`
@@ -712,8 +791,10 @@ export function scanTranscripts(
 
   const insertInvocation = db.prepare(`
     INSERT OR IGNORE INTO skill_invocations
-      (source_uuid, session_id, skill_name, args_text, invoked_at, trigger_type, agent_id, preceding_user_text)
-    VALUES (@source_uuid, @session_id, @skill_name, @args_text, @invoked_at, @trigger_type, @agent_id, @preceding_user_text)
+      (source_uuid, session_id, skill_name, args_text, invoked_at, trigger_type, agent_id,
+       preceding_user_text, skill_path)
+    VALUES (@source_uuid, @session_id, @skill_name, @args_text, @invoked_at, @trigger_type,
+       @agent_id, @preceding_user_text, @skill_path)
   `)
 
   const deleteSessionInvocations = db.prepare('DELETE FROM skill_invocations WHERE session_id = ?')
@@ -790,9 +871,15 @@ export function scanTranscripts(
      FROM sessions_meta WHERE session_id = ?`
   )
 
-  const runScan = db.transaction(() => {
+  const runScan = db.transaction((): ScanTaskResult => {
     const seenSessionIds = new Set<string>()
     let scanIsAuthoritative = true
+    // Every incomplete read names its file, so Scan details can say what to fix (#81).
+    const issues = new Map<string, ScanIssue>()
+    const markIncomplete = (code: TranscriptReadFailure, path: string): void => {
+      scanIsAuthoritative = false
+      issues.set(`${code}\0${path}`, { code, path })
+    }
     const previousTurns: TurnUsageRow[] = []
     const parsedTurns: TurnUsageRow[] = []
     const previousInvocations: TranscriptInvocation[] = []
@@ -802,21 +889,22 @@ export function scanTranscripts(
     const unchangedSources: TranscriptSource[] = []
 
     const projectsDirectory = readAllowedDirectory(projectsDir)
-    if (projectsDirectory.status === 'unavailable') return { status: 'partial' as const }
+    if (projectsDirectory.status === 'unavailable')
+      return { status: 'partial', issues: [{ code: 'source_unavailable', path: projectsDir }] }
 
     for (const projectDirName of projectsDirectory.entries) {
       const projectDirPath = join(projectsDir, projectDirName)
 
       const projectStat = allowedStatSync(projectDirPath)
       if (projectStat === null) {
-        scanIsAuthoritative = false
+        markIncomplete('source_unavailable', projectDirPath)
         continue
       }
       if (!projectStat.isDirectory()) continue
 
       const projectDirectory = readAllowedDirectory(projectDirPath)
       if (projectDirectory.status === 'unavailable') {
-        scanIsAuthoritative = false
+        markIncomplete('source_unavailable', projectDirPath)
         continue
       }
 
@@ -827,7 +915,7 @@ export function scanTranscripts(
 
         const fileStat = allowedStatSync(filePath)
         if (fileStat === null) {
-          scanIsAuthoritative = false
+          markIncomplete('source_unavailable', filePath)
           continue
         }
         const basenameSessionId = fileName.slice(0, -'.jsonl'.length)
@@ -842,20 +930,25 @@ export function scanTranscripts(
           subagentsDirectory.status === 'unavailable' ||
           (subagentsStat?.isDirectory() && subagentsDirectory.status !== 'ok')
         ) {
-          scanIsAuthoritative = false
+          markIncomplete('source_unavailable', subagentsDir)
           continue
         }
         const subagentFilePaths = subagentsDirectory.entries
           .filter((name) => name.endsWith('.jsonl'))
           .map((name) => join(subagentsDir, name))
-        const subagentStats = subagentFilePaths
-          .map((path) => allowedStatSync(path))
-          .filter((stat): stat is NonNullable<typeof stat> => stat !== null)
-        const subagentMtimes = subagentStats.map((stat) => stat.mtimeMs)
-        if (subagentStats.length !== subagentFilePaths.length) {
-          scanIsAuthoritative = false
+        const subagentStatsByPath = subagentFilePaths.map((path) => ({
+          path,
+          stat: allowedStatSync(path)
+        }))
+        const unstatable = subagentStatsByPath.find((entry) => entry.stat === null)
+        if (unstatable !== undefined) {
+          markIncomplete('source_unavailable', unstatable.path)
           continue
         }
+        const subagentStats = subagentStatsByPath
+          .map((entry) => entry.stat)
+          .filter((stat): stat is NonNullable<typeof stat> => stat !== null)
+        const subagentMtimes = subagentStats.map((stat) => stat.mtimeMs)
 
         const mtimeMs = Math.round(Math.max(fileStat.mtimeMs, ...subagentMtimes))
         const sourceSizeBytes =
@@ -882,16 +975,27 @@ export function scanTranscripts(
           continue
         }
 
-        const parsed = parseTranscript(filePath)
-        if (parsed.session === null) {
-          scanIsAuthoritative = false
+        const parsed = parseTranscript(filePath, limits)
+        if (parsed.failure !== null) {
+          markIncomplete(parsed.failure, filePath)
           continue
         }
-        const subagents = subagentFilePaths.map(parseSubagent)
-        if (subagents.some((subagent) => subagent === null)) {
-          scanIsAuthoritative = false
+        // Read in full with nothing to index, e.g. a title-only stub: not a session, and not a
+        // reason to distrust the rest of the scan.
+        if (parsed.session === null) continue
+        const parentCalls = calledSkillNames(
+          parsed.invocations.map((invocation) => invocation.skill_name)
+        )
+        const subagentReads = subagentFilePaths.map((path) => ({
+          path,
+          parsed: parseSubagent(path, limits, parentCalls)
+        }))
+        const failedSubagent = subagentReads.find((read) => typeof read.parsed === 'string')
+        if (failedSubagent !== undefined) {
+          markIncomplete(failedSubagent.parsed as TranscriptReadFailure, failedSubagent.path)
           continue
         }
+        const subagents = subagentReads.map((read) => read.parsed as SubagentParse)
 
         seenSessionIds.add(parsed.session.session_id)
         previousTurns.push(...(getSessionTurns.all(parsed.session.session_id) as TurnUsageRow[]))
@@ -942,7 +1046,6 @@ export function scanTranscripts(
           parsedMcpCalls.push(call)
         }
         for (const subagent of subagents) {
-          if (subagent === null) continue
           for (const call of subagent.mcpCalls) {
             insertMcpCall.run(call)
             parsedMcpCalls.push(call)
@@ -972,7 +1075,7 @@ export function scanTranscripts(
       reconcileReplayedTurns(db, previousTurns, parsedTurns, unchangedSources, insertTurn)
       rebuildCostLineages(db)
       rebuildSessionSkillCosts(db)
-      return { status: 'partial' as const }
+      return { status: 'partial', issues: [...issues.values()] }
     }
 
     // session_cost is deleted before sessions_meta: its FK to sessions_meta has no cascade, so a
@@ -1027,7 +1130,7 @@ export function scanTranscripts(
     rebuildCostLineages(db)
     rebuildSessionSkillCosts(db)
     assertConfigRootAvailable()
-    return { status: 'complete' as const }
+    return { status: 'complete' }
   })
 
   return runScan()

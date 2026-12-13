@@ -95,18 +95,21 @@ function transcriptCoverageStart(index: Database.Database, now: Date): string {
 function archiveTranscriptCalls(
   index: Database.Database,
   archive: Database.Database,
-  now: Date
+  now: Date,
+  claimCoverage: boolean
 ): void {
   const insertInvocation = archive.prepare(`INSERT INTO history_skill_invocations
-    (source_uuid, session_id, project, skill_name, invoked_at, trigger_type, agent_id)
-    VALUES (@source_uuid, @session_id, @project, @skill_name, @invoked_at, @trigger_type, @agent_id)
+    (source_uuid, session_id, project, skill_name, invoked_at, trigger_type, agent_id, skill_path)
+    VALUES (@source_uuid, @session_id, @project, @skill_name, @invoked_at, @trigger_type, @agent_id,
+      @skill_path)
     ON CONFLICT DO UPDATE SET session_id = excluded.session_id, project = excluded.project,
       skill_name = excluded.skill_name, invoked_at = excluded.invoked_at,
-      trigger_type = excluded.trigger_type, agent_id = excluded.agent_id`)
+      trigger_type = excluded.trigger_type, agent_id = excluded.agent_id,
+      skill_path = COALESCE(excluded.skill_path, skill_path)`)
   for (const row of index
     .prepare(
       `SELECT si.source_uuid, si.session_id, sm.cwd AS project, si.skill_name, si.invoked_at,
-         si.trigger_type, si.agent_id
+         si.trigger_type, si.agent_id, si.skill_path
        FROM skill_invocations si JOIN sessions_meta sm ON sm.session_id = si.session_id`
     )
     .iterate() as Iterable<{ invoked_at: string }>) {
@@ -135,6 +138,7 @@ function archiveTranscriptCalls(
     if (Number.isFinite(Date.parse(row.invoked_at))) insertCall.run(row)
   }
 
+  if (!claimCoverage) return
   recordCoverage(
     archive,
     'history_transcript_coverage',
@@ -290,10 +294,13 @@ function rebuildTokenShares(archive: Database.Database): void {
   }
 }
 
+// `transcriptsComplete: false` copies what the index holds after a partial transcript scan (its
+// rows are each session's last good reading, and every copy is an idempotent upsert) without
+// claiming the span as observed: one unreadable file must not freeze the archive (#81).
 export function archiveUsageHistory(
   index: Database.Database,
   archive: Database.Database,
-  sources: { prompts: boolean; transcripts: boolean },
+  sources: { prompts: boolean; transcripts: boolean; transcriptsComplete?: boolean },
   now: Date = new Date()
 ): void {
   archive.transaction(() => {
@@ -302,7 +309,7 @@ export function archiveUsageHistory(
     if (sources.transcripts) {
       copyTokenSources(index, archive)
       rebuildTokenShares(archive)
-      archiveTranscriptCalls(index, archive, now)
+      archiveTranscriptCalls(index, archive, now, sources.transcriptsComplete ?? true)
     }
     assertConfigRootAvailable()
   })()

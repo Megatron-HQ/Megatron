@@ -226,9 +226,181 @@ describe('parseTranscript', () => {
         invoked_at: '2024-01-01T00:01:00.000Z',
         trigger_type: 'autonomous',
         agent_id: null,
-        preceding_user_text: 'hello'
+        preceding_user_text: 'hello',
+        skill_path: null
       }
     ])
+  })
+
+  describe('recorded skill folder (#82)', () => {
+    const backendSkill = 'C:\\NovaChatAI\\fanvue-backend\\.claude\\skills\\test-driven-development'
+
+    function skillCall(toolUseId: string, skill: string): Record<string, unknown> {
+      return skillInvocationLine({
+        message: { content: [{ type: 'tool_use', id: toolUseId, name: 'Skill', input: { skill } }] }
+      })
+    }
+
+    function baseDirectoryLine(toolUseId: string, directory: string): Record<string, unknown> {
+      return {
+        type: 'user',
+        sessionId: 'sess-1',
+        uuid: `base-${toolUseId}`,
+        isSidechain: false,
+        isMeta: true,
+        sourceToolUseID: toolUseId,
+        timestamp: '2024-01-01T00:01:01.000Z',
+        message: {
+          content: [
+            { type: 'text', text: `Base directory for this skill: ${directory}\n\n# TDD\nBody` }
+          ]
+        }
+      }
+    }
+
+    it('records the folder a Skill call ran from, matched by its tool_use id', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine({ cwd: 'C:\\NovaChatAI' }),
+        skillCall('toolu_1', 'fanvue-backend:test-driven-development'),
+        baseDirectoryLine('toolu_other', 'C:\\elsewhere\\.claude\\skills\\other'),
+        baseDirectoryLine('toolu_1', backendSkill)
+      ])
+
+      expect(parseTranscript(filePath).invocations).toMatchObject([
+        { skill_name: 'fanvue-backend:test-driven-development', skill_path: backendSkill }
+      ])
+    })
+
+    it('leaves the folder unknown when no base-directory record names the call', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        skillCall('toolu_1', 'my-skill')
+      ])
+
+      expect(parseTranscript(filePath).invocations).toMatchObject([
+        { skill_name: 'my-skill', skill_path: null }
+      ])
+    })
+
+    it('stores the recorded folder on the indexed invocation', () => {
+      const projectsDir = join(tmpDir, 'projects')
+      writeTranscriptFile(join(projectsDir, 'project-a'), 'sess-1', [
+        metaLine(),
+        skillCall('toolu_1', 'fanvue-backend:test-driven-development'),
+        baseDirectoryLine('toolu_1', backendSkill)
+      ])
+      const db = new Database(':memory:')
+      applySchema(db)
+
+      scanTranscripts(db, projectsDir)
+
+      expect(db.prepare('SELECT skill_name, skill_path FROM skill_invocations').all()).toEqual([
+        { skill_name: 'fanvue-backend:test-driven-development', skill_path: backendSkill }
+      ])
+    })
+  })
+
+  // attributionSkill names the skill whose instructions are active, by its bare name, on every
+  // assistant record while it runs. It is an invocation only when no real call of that skill
+  // exists (#83).
+  describe('attributionSkill beside real calls (#83)', () => {
+    function namespacedCall(skill: string, uuid = 'uuid-call'): Record<string, unknown> {
+      return skillInvocationLine({
+        uuid,
+        message: {
+          content: [{ type: 'tool_use', id: `toolu-${uuid}`, name: 'Skill', input: { skill } }]
+        }
+      })
+    }
+
+    function attributed(skill: string, uuid: string, timestamp: string): Record<string, unknown> {
+      return assistantUsageLine({
+        uuid,
+        timestamp,
+        requestId: `request-${uuid}`,
+        attributionSkill: skill,
+        message: {
+          id: `message-${uuid}`,
+          model: 'claude-sonnet-5-20260901',
+          usage: { input_tokens: 10, output_tokens: 20 },
+          content: [{ type: 'text', text: 'working' }]
+        }
+      })
+    }
+
+    it('does not count an attribution that repeats a namespaced call by its bare name', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('anthropic-skills:chrome-browser'),
+        attributed('chrome-browser', 'a1', '2024-01-01T00:01:05.000Z')
+      ])
+
+      expect(parseTranscript(filePath).invocations.map((row) => row.skill_name)).toEqual([
+        'anthropic-skills:chrome-browser'
+      ])
+    })
+
+    it('does not count an attribution carried into a later user turn', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('grill-me'),
+        metaLine({
+          uuid: 'uuid-next',
+          timestamp: '2024-01-01T00:05:00.000Z',
+          message: { content: 'next' }
+        }),
+        attributed('grill-me', 'a1', '2024-01-01T00:05:05.000Z')
+      ])
+
+      expect(parseTranscript(filePath).invocations).toHaveLength(1)
+    })
+
+    it('files a turn’s bare attribution under the name the skill was called by', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('anthropic-skills:chrome-browser'),
+        attributed('chrome-browser', 'a1', '2024-01-01T00:01:05.000Z')
+      ])
+
+      expect(parseTranscript(filePath).turns.map((turn) => turn.active_skill)).toEqual([
+        'anthropic-skills:chrome-browser'
+      ])
+    })
+
+    it('does not count a subagent attribution inherited from its parent’s call', () => {
+      const projectDir = join(tmpDir, 'projects', 'project-a')
+      writeTranscriptFile(projectDir, 'sess-1', [metaLine(), namespacedCall('code-review')])
+      writeSubagentTranscriptFile(projectDir, 'sess-1', 'agent-a1', [
+        { ...attributed('code-review', 'sub-1', '2024-01-01T00:02:00.000Z'), isSidechain: true }
+      ])
+      const db = new Database(':memory:')
+      applySchema(db)
+
+      scanTranscripts(db, join(tmpDir, 'projects'))
+
+      expect(db.prepare('SELECT skill_name, agent_id FROM skill_invocations').all()).toEqual([
+        { skill_name: 'code-review', agent_id: null }
+      ])
+    })
+
+    it('files a subagent turn under the name its parent called the skill by', () => {
+      const projectDir = join(tmpDir, 'projects', 'project-a')
+      writeTranscriptFile(projectDir, 'sess-1', [
+        metaLine(),
+        namespacedCall('anthropic-skills:chrome-browser')
+      ])
+      writeSubagentTranscriptFile(projectDir, 'sess-1', 'agent-a1', [
+        { ...attributed('chrome-browser', 'sub-1', '2024-01-01T00:02:00.000Z'), isSidechain: true }
+      ])
+      const db = new Database(':memory:')
+      applySchema(db)
+
+      scanTranscripts(db, join(tmpDir, 'projects'))
+
+      expect(db.prepare('SELECT active_skill FROM turn_usage').all()).toEqual([
+        { active_skill: 'anthropic-skills:chrome-browser' }
+      ])
+    })
   })
 
   it('captures each automatic attributionSkill once per triggering user turn', () => {
@@ -270,7 +442,8 @@ describe('parseTranscript', () => {
         invoked_at: '2024-01-01T00:01:00.000Z',
         trigger_type: 'autonomous',
         agent_id: null,
-        preceding_user_text: 'Make this text sound more natural and research the claim.'
+        preceding_user_text: 'Make this text sound more natural and research the claim.',
+        skill_path: null
       },
       {
         source_uuid: 'uuid-agent-reach',
@@ -280,7 +453,8 @@ describe('parseTranscript', () => {
         invoked_at: '2024-01-01T00:01:02.000Z',
         trigger_type: 'autonomous',
         agent_id: null,
-        preceding_user_text: 'Make this text sound more natural and research the claim.'
+        preceding_user_text: 'Make this text sound more natural and research the claim.',
+        skill_path: null
       }
     ])
   })
@@ -654,7 +828,8 @@ describe('parseTranscript', () => {
           invoked_at: '2024-01-01T00:01:00.000Z',
           trigger_type: 'user_invoked',
           agent_id: null,
-          preceding_user_text: '/domain-modeling'
+          preceding_user_text: '/domain-modeling',
+          skill_path: '/Users/x/.claude/skills/foo'
         }
       ])
     })
@@ -1644,10 +1819,82 @@ describe('scanTranscripts', () => {
       metaLine({ sessionId: 'sess-good' })
     ])
 
-    scanTranscripts(db, projectsDir)
+    // Read in full, it holds nothing to index: rescanning can never change that, so it is not a
+    // partial read (#81).
+    expect(scanTranscripts(db, projectsDir)).toEqual({ status: 'complete' })
 
     expect(getSession('sess-broken')).toBeUndefined()
     expect(getSession('sess-good')).toBeTruthy()
+  })
+
+  it('keeps the scan complete beside a title-only stub transcript', () => {
+    const projectDir = join(projectsDir, 'project-a')
+    writeTranscriptFile(projectDir, 'sess-stub', [
+      { type: 'ai-title', aiTitle: 'Feedback', sessionId: 'sess-stub' },
+      { type: 'agent-name', agentName: 'Feedback', sessionId: 'sess-stub' }
+    ])
+    writeTranscriptFile(projectDir, 'sess-1', [metaLine(), skillInvocationLine()])
+
+    expect(scanTranscripts(db, projectsDir)).toEqual({ status: 'complete' })
+    expect(getSession('sess-stub')).toBeUndefined()
+    expect(allInvocations()).toHaveLength(1)
+  })
+
+  it('still removes a deleted session when a stub transcript sits beside it', () => {
+    const projectDir = join(projectsDir, 'project-a')
+    const gone = writeTranscriptFile(projectDir, 'sess-gone', [
+      metaLine({ sessionId: 'sess-gone' })
+    ])
+    scanTranscripts(db, projectsDir)
+    rmSync(gone)
+    writeTranscriptFile(projectDir, 'sess-stub', [
+      { type: 'ai-title', aiTitle: 'Feedback', sessionId: 'sess-stub' }
+    ])
+
+    scanTranscripts(db, projectsDir)
+
+    expect(getSession('sess-gone')).toBeUndefined()
+  })
+
+  it('names a transcript over the work limit in a scan_limit issue', () => {
+    const projectDir = join(projectsDir, 'project-a')
+    const large = writeTranscriptFile(projectDir, 'sess-large', [
+      metaLine({ sessionId: 'sess-large' }),
+      skillInvocationLine({ sessionId: 'sess-large' }),
+      assistantUsageLine({ sessionId: 'sess-large' })
+    ])
+
+    const result = scanTranscripts(db, projectsDir, { maxRecords: 2, maxRetainedBytes: 1e9 })
+
+    expect(result).toEqual({
+      status: 'partial',
+      issues: [{ code: 'scan_limit', path: large }]
+    })
+  })
+
+  it('names a transcript it could not stat in a source_unavailable issue', () => {
+    const main = writeTranscriptFile(join(projectsDir, 'project-a'), 'sess-1', [metaLine()])
+    const stat = permissions.allowedStatSync
+    vi.spyOn(permissions, 'allowedStatSync').mockImplementation((path) =>
+      path === main ? null : stat(path)
+    )
+
+    expect(scanTranscripts(db, projectsDir)).toEqual({
+      status: 'partial',
+      issues: [{ code: 'source_unavailable', path: main }]
+    })
+  })
+
+  it('names a transcript with corrupt cost metadata in a source_invalid issue', () => {
+    const file = writeTranscriptFile(join(projectsDir, 'project-a'), 'sess-1', [
+      metaLine(),
+      costStateLine({ totalCostUSD: -1 })
+    ])
+
+    expect(scanTranscripts(db, projectsDir)).toEqual({
+      status: 'partial',
+      issues: [{ code: 'source_invalid', path: file }]
+    })
   })
 
   it('re-reads the file when its size changes even if mtime is unchanged', () => {

@@ -9,6 +9,7 @@ import type { ProjectFolder } from '../../shared/ipc'
 import { readProjectIdentity, type ProjectIdentitySnapshot } from '../../shared/project-identity'
 import { scanPluginRegistry } from './plugin-registry'
 import { scanMcpDeclarations } from './mcp-declarations'
+import { scanClaudeSkillUsage } from './claude-skill-usage'
 import { createGitRepos } from './git-repos'
 import { scanTranscripts as runTranscriptScan } from './transcript-scanner'
 import { scanPromptHistory as runPromptScan } from './prompt-history-scanner'
@@ -65,6 +66,8 @@ try {
         run: (db: Database.Database) =>
           runSkillScan(db, undefined, undefined, previousProjects, repos, hiddenProjects)
       },
+      // Full Scans only: Claude Code rewrites .claude.json constantly, so it is never watched (#67).
+      { name: 'scanClaudeSkillUsage', run: (db: Database.Database) => scanClaudeSkillUsage(db) },
       {
         name: 'scanPluginRegistry',
         run: (db: Database.Database) =>

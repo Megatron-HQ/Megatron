@@ -149,8 +149,11 @@ export function findStaleSkillIds(
     }
     if (existedSince === null || existedSince >= start) continue
     if (!hadOpportunity(roots, activity)) continue
-    if (skill.last_invoked_at === null || Date.parse(skill.last_invoked_at) < start)
-      stale.add(skill.id)
+    // Claude Code's own counter (#85) can see a use whose transcript Megatron never read.
+    const lastUses = [skill.last_invoked_at, skill.claude_last_used_at]
+      .filter((at): at is string => at !== null)
+      .map((at) => Date.parse(at))
+    if (!lastUses.some((at) => at >= start)) stale.add(skill.id)
   }
   return stale
 }

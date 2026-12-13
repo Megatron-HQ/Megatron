@@ -55,12 +55,22 @@ pruning). A failed read keeps the last good rows. Long-range history is the usag
 staleness, the context budget, and every Usage aggregate are queries at read time. A stored
 counter would need upkeep on every insert and delete, and could drift.
 
-**Skill name collisions.** Two same-named skills are always two rows (`source_path` is the
-identity). Attribution follows Claude Code's precedence (`docs/skill-scanner.md`):
+**Claude Code's own counter is a fallback, never a sum.** `claude_skill_usage` mirrors
+`.claude.json` `skillUsage` (lifetime `usageCount`, `lastUsedAt`) each full Scan; Claude Code keeps it
+after it prunes transcripts, so it covers uses from before Megatron's history. It is keyed by name
+alone, so it speaks only for a skill row whose name no other row carries, and the UI shows it only
+where Megatron has no use of its own, labeled as Claude Code's. It is never added to Megatron's
+count: Claude Code dedupes uses inside a 60-second window and counts uses Megatron may also hold.
 
-- A project skill shadowed by a same-named global skill can never fire: its count is forced to `0`
-  and `shadowed_by_skill_id` points at the global row. Known ceiling: if the project skill predates
-  the global one, its real past invocations still attribute to the global row.
+**Skill name collisions.** Two same-named skills are always two rows (`source_path` is the
+identity). A use whose recorded folder (`skill_path`, `docs/transcript-ingest.md`) is a row's
+`source_path` belongs to that row alone, compared with separators, trailing separators and Windows
+case normalized. Only a use with no matching folder falls back to Claude Code's precedence
+(`docs/skill-scanner.md`):
+
+- A project skill shadowed by a same-named global skill can't fire now: no name-matched use counts
+  for it, and `shadowed_by_skill_id` points at the global row. Uses its own folder recorded, from
+  before the global one existed, still count for it.
 - A claude.ai-synced global copy is the lowest priority: any same-named non-synced skill shadows
   it, and it never shadows a non-synced project skill.
 - A non-shadowed project skill counts only sessions whose `cwd` is under its own `project_root`,
@@ -189,8 +199,10 @@ delete it, and nothing syncs off device.
   tool input, or result content; MCP attribution is resolved when read, never stored. While the
   index holds a row its reading wins; a pruned row keeps what was archived. No prompt or response
   content.
-  Failed or partial usage sources are not copied; archive writes and the recomputed token shares
-  commit in one transaction. Plugin sightings are the exception: they are recorded from whatever
+  A failed or partial prompt history is not copied. A partial transcript scan is: the index holds
+  each session's last good reading and every copy is an idempotent upsert, so its rows are copied
+  but no transcript coverage is recorded for the span. Otherwise one unreadable transcript froze the
+  archive on every scan. Archive writes and the recomputed token shares commit in one transaction. Plugin sightings are the exception: they are recorded from whatever
   plugin rows the index holds, because a late sighting only delays the stale signal
   (`docs/usage-analytics.md`, Stale skills).
 - **Idempotent identity.** A prompt is identified by session, project, timestamp, and slash

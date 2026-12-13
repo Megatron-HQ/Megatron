@@ -103,6 +103,22 @@ describe('usage archive compatibility', () => {
     current.close()
   })
 
+  it('adds the recorded skill folder to a shipped archive as an optional column', () => {
+    const path = join(root, 'usage-history.db')
+    const shipped = new Database(path)
+    shipped.exec(SHIPPED_ARCHIVE_DDL)
+    shipped.close()
+
+    const upgraded = openUsageArchive(path)
+    expect(shapeOf(upgraded).history_skill_invocations).toContainEqual({
+      name: 'skill_path',
+      type: 'TEXT',
+      notnull: 0,
+      pk: 0
+    })
+    upgraded.close()
+  })
+
   it('brings a shipped archive up to the current shape without losing rows', () => {
     const path = join(root, 'usage-history.db')
     const shipped = new Database(path)

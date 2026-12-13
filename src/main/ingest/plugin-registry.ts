@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { assertConfigRootAvailable } from '../config-root'
 import type { ScanIssue, ScanTaskResult } from '../../shared/ipc'
 import { dirname, join } from 'path'
+import { isLoadedSyncBucket, signedInSyncBucket } from './sync-buckets'
 import { writeSkillScan, writeSkillScanAuthoritative, type SkillScanRow } from '../db/queries'
 import {
   claudeConfig,
@@ -217,6 +218,66 @@ function buildPluginSkillRow(
     // docs/skill-scanner.md), and their rows have no project_root to scope it.
     model_invocable: parsed.disableModelInvocation ? 0 : 1
   }
+}
+
+// claude.ai syncs Cowork plugins into plugins/synced/<bucket>/<plugin>~g<n>/ (a folder per
+// account), outside installed_plugins.json. Claude Code calls their skills `<plugin>:<skill>`;
+// they are read-only and `claude plugin` doesn't manage them, so they get skill rows but no
+// registry row (docs/skill-scanner.md).
+const SYNCED_PLUGIN_MARKETPLACE = 'synced'
+const SYNCED_PLUGIN_GENERATION_SEPARATOR = '~'
+
+interface SyncedPluginSkills {
+  rows: SkillScanRow[]
+  roots: string[]
+  complete: boolean
+}
+
+function readSyncedPluginSkills(pluginsDir: string): SyncedPluginSkills {
+  const result: SyncedPluginSkills = { rows: [], roots: [], complete: true }
+  const signedInBucket = signedInSyncBucket()
+  const syncedDir = join(pluginsDir, 'synced')
+  const buckets = readAllowedDirectory(syncedDir)
+  if (buckets.status === 'unavailable') result.complete = false
+  for (const bucketName of buckets.entries) {
+    if (bucketName.startsWith('.') || !isLoadedSyncBucket(bucketName, signedInBucket)) continue
+    const bucketDir = join(syncedDir, bucketName)
+    const plugins = readAllowedDirectory(bucketDir)
+    if (plugins.status === 'unavailable') result.complete = false
+    for (const pluginEntry of plugins.entries) {
+      if (pluginEntry.startsWith('.')) continue
+      // A manifest or `.meta.json` file reads as a missing skills folder and is skipped.
+      const skillsDir = join(bucketDir, pluginEntry, 'skills')
+      const skills = readAllowedDirectory(skillsDir)
+      if (skills.status === 'unavailable') result.complete = false
+      if (skills.status !== 'ok') continue
+      const pluginName = pluginEntry.split(SYNCED_PLUGIN_GENERATION_SEPARATOR)[0]
+      let containerComplete = true
+      for (const skillEntry of skills.entries) {
+        const dirPath = join(skillsDir, skillEntry)
+        const read = readAllowedFile(join(dirPath, 'SKILL.md'))
+        if (read.status === 'missing') continue
+        if (read.status !== 'ok' || read.contents === null) {
+          containerComplete = false
+          continue
+        }
+        result.rows.push(
+          buildPluginSkillRow(
+            dirPath,
+            undefined,
+            pluginName,
+            SYNCED_PLUGIN_MARKETPLACE,
+            null,
+            null,
+            read.contents
+          )
+        )
+      }
+      if (containerComplete) result.roots.push(skillsDir)
+      else result.complete = false
+    }
+  }
+  return result
 }
 
 export function scanPluginRegistry(
@@ -556,6 +617,11 @@ export function scanPluginRegistry(
         }
       }
     }
+
+    const synced = readSyncedPluginSkills(pluginsDir)
+    skillRows.push(...synced.rows)
+    readableSkillRoots.push(...synced.roots)
+    if (!synced.complete) pluginSkillScanIsAuthoritative = false
 
     const existingRegistry = db
       .prepare('SELECT name, marketplace, scope, install_path, project_path FROM plugin_registry')

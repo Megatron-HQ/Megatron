@@ -214,6 +214,11 @@ export interface SkillRow {
   model_invocable: number
   total_invocations: number
   last_invoked_at: string | null
+  // Claude Code's own lifetime counter for this skill's name (.claude.json skillUsage), null when
+  // it has none or another skill row shares the name. It outlives transcript pruning, so the UI
+  // shows it where total_invocations is 0; it is never added to Megatron's own count.
+  claude_usage_count: number | null
+  claude_last_used_at: string | null
   // Non-null only for a project skill that's permanently shadowed by a global skill of the
   // same name (global always wins — see queries.ts). Points at the global skill's id.
   shadowed_by_skill_id: number | null
@@ -295,6 +300,8 @@ export interface ScanIssue {
     | 'project_missing'
     | 'settings_invalid'
     | 'source_unavailable'
+    // Read, but holding values Megatron can't trust (a corrupt cost counter); cached data kept.
+    | 'source_invalid'
     | 'scan_limit'
     | 'link_unapproved'
   path: string
