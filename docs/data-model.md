@@ -55,6 +55,13 @@ pruning). A failed read keeps the last good rows. Long-range history is the usag
 staleness, the context budget, and every Usage aggregate are queries at read time. A stored
 counter would need upkeep on every insert and delete, and could drift.
 
+**Claude Code's own counter is a fallback, never a sum.** `claude_skill_usage` mirrors
+`.claude.json` `skillUsage` (lifetime `usageCount`, `lastUsedAt`) each full Scan; Claude Code keeps it
+after it prunes transcripts, so it covers uses from before Megatron's history. It is keyed by name
+alone, so it speaks only for a skill row whose name no other row carries, and the UI shows it only
+where Megatron has no use of its own, labeled as Claude Code's. It is never added to Megatron's
+count: Claude Code dedupes uses inside a 60-second window and counts uses Megatron may also hold.
+
 **Skill name collisions.** Two same-named skills are always two rows (`source_path` is the
 identity). A use whose recorded folder (`skill_path`, `docs/transcript-ingest.md`) is a row's
 `source_path` belongs to that row alone, compared with separators, trailing separators and Windows

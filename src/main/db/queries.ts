@@ -173,6 +173,7 @@ function skillsWithUsageSelect(db: Database.Database): string {
     s.last_scanned_at, s.est_listing_tokens, s.est_body_tokens, s.project_root,
     s.metadata_json, s.modified_at,
     s.is_synced, s.hook_events, s.disabled_reason, s.model_invocable, s.shadowed_by_skill_id,
+    cu.usage_count AS claude_usage_count, cu.last_used_at AS claude_last_used_at,
     COALESCE(SUM(CASE WHEN lf.severity = 'error' THEN 1 ELSE 0 END), 0) AS error_count,
     COALESCE(SUM(CASE WHEN lf.severity = 'warning' THEN 1 ELSE 0 END), 0) AS warning_count,
     CASE
@@ -184,6 +185,10 @@ function skillsWithUsageSelect(db: Database.Database): string {
     (SELECT MAX(si.invoked_at) FROM si_all si WHERE ${OWNED_BY_LISTED_SKILL}) AS last_invoked_at
   FROM s
   LEFT JOIN lint_findings lf ON s.id = lf.skill_id
+  -- Claude Code's counter is keyed by name alone, so it speaks only for a row whose name no other
+  -- row carries (#85).
+  LEFT JOIN claude_skill_usage cu ON cu.skill_name = s.name
+    AND NOT EXISTS (SELECT 1 FROM skills other WHERE other.name = s.name AND other.id != s.id)
   GROUP BY s.id
 `
 }

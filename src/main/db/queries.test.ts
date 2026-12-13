@@ -1379,6 +1379,51 @@ describe('getSkillUsageDetail', () => {
   })
 })
 
+// Claude Code's own lifetime counter (.claude.json skillUsage) outlives every transcript (#85). It
+// is keyed by name alone, so it only speaks for a row no other row shares that name with.
+describe("Claude Code's skill counter", () => {
+  function counted(name: string, count: number, lastUsedAt: string | null): void {
+    db.prepare(
+      'INSERT INTO claude_skill_usage (skill_name, usage_count, last_used_at) VALUES (?, ?, ?)'
+    ).run(name, count, lastUsedAt)
+  }
+
+  function counterOf(id: number): unknown {
+    const row = listSkills(db, identity).find((skill) => skill.id === id)!
+    return { count: row.claude_usage_count, lastUsedAt: row.claude_last_used_at }
+  }
+
+  it('reports the counter for the one skill that carries its name', () => {
+    const humanizer = insertSkill('humanizer')
+    counted('humanizer', 10, '2026-10-15T03:44:35.539Z')
+
+    expect(counterOf(humanizer)).toEqual({ count: 10, lastUsedAt: '2026-10-15T03:44:35.539Z' })
+    expect(getSkillById(db, identity, humanizer)).toMatchObject({ claude_usage_count: 10 })
+  })
+
+  it('reports nothing when no counter names the skill', () => {
+    const humanizer = insertSkill('humanizer')
+
+    expect(counterOf(humanizer)).toEqual({ count: null, lastUsedAt: null })
+  })
+
+  it('reports nothing for a name two skill rows share', () => {
+    const first = insertSkill('deploy', {
+      source_type: 'project',
+      project_root: '/a',
+      source_path: '/a/.claude/skills/deploy'
+    })
+    insertSkill('deploy', {
+      source_type: 'project',
+      project_root: '/b',
+      source_path: '/b/.claude/skills/deploy'
+    })
+    counted('deploy', 4, null)
+
+    expect(counterOf(first)).toEqual({ count: null, lastUsedAt: null })
+  })
+})
+
 // Claude Code records which folder each use ran from (#82). That beats every name rule: a session
 // started in a parent folder records sibling repos' same-named skills as `<dir>:<name>`.
 describe('skill usage attributed by recorded folder', () => {

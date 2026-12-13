@@ -236,6 +236,17 @@ describe('findStaleSkillIds', () => {
     expect(staleSkills()).toEqual([])
   })
 
+  it("does not flag a skill Claude Code's own counter saw used inside the window", () => {
+    activeHistory()
+    addSkill({ name: 'old-skill' })
+    index
+      .prepare(
+        "INSERT INTO claude_skill_usage (skill_name, usage_count, last_used_at) VALUES ('old-skill', 3, ?)"
+      )
+      .run(DURING)
+    expect(staleSkills()).toEqual([])
+  })
+
   it('counts an invocation at exactly the window start as inside the window', () => {
     activeHistory()
     addSkill({ name: 'at-start' })

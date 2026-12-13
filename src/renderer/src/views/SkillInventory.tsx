@@ -51,6 +51,7 @@ import {
 import { SYNCED_ICON } from '@/lib/source-icon'
 import { useProjectLabel } from '@/lib/use-project-label'
 import { usesSinceTitle } from '@/lib/usage-since'
+import { describeSkillUses } from '@/lib/skill-uses'
 import type { ProjectLabelResolver } from '@/lib/project-tree'
 import { ProjectName } from '@/components/ProjectName'
 import {
@@ -234,21 +235,34 @@ const tokensColumn = columnHelper.accessor('est_listing_tokens', {
   )
 })
 
-const usesColumn = columnHelper.accessor('total_invocations', {
-  header: 'Uses',
-  sortFn: 'number',
-  cell: (info) => {
-    const value = info.getValue()
-    return (
-      <span className="block text-right font-mono text-xs tabular-nums text-muted-foreground">
-        {value === 0 ? 'Never' : value.toLocaleString()}
-      </span>
-    )
-  }
-})
+// Sorts by the count shown: Megatron's own, else Claude Code's counter (#85), so a skill used only
+// before Megatron's history began doesn't sort with the ones never used at all.
+const usesColumn = (
+  usesSince: string | null
+): ColumnDef<typeof features, InventorySkillRow, number> =>
+  columnHelper.accessor((skill) => describeSkillUses(skill, usesSince).count, {
+    id: 'total_invocations',
+    header: 'Uses',
+    sortFn: 'number',
+    cell: (info) => {
+      const uses = describeSkillUses(info.row.original, usesSince)
+      return (
+        <span
+          className={cn(
+            'block text-right font-mono text-xs tabular-nums text-muted-foreground',
+            uses.source === 'claude-code' && 'italic'
+          )}
+          title={uses.source === 'megatron' ? undefined : uses.title}
+        >
+          {uses.label}
+        </span>
+      )
+    }
+  })
 
 const allColumns = (
-  resolveProjectLabel: ProjectLabelResolver
+  resolveProjectLabel: ProjectLabelResolver,
+  usesSince: string | null
 ): ColumnDef<typeof features, InventorySkillRow, unknown>[] =>
   columnHelper.columns([
     nameColumn,
@@ -256,7 +270,7 @@ const allColumns = (
     sourceColumn(resolveProjectLabel),
     descriptionColumn,
     tokensColumn,
-    usesColumn
+    usesColumn(usesSince)
   ])
 
 const repositoryColumn = (
@@ -279,7 +293,8 @@ const repositoryColumn = (
 function buildColumns(
   showSource: boolean,
   showRepository: boolean,
-  resolveProjectLabel: ProjectLabelResolver
+  resolveProjectLabel: ProjectLabelResolver,
+  usesSince: string | null
 ): ColumnDef<typeof features, InventorySkillRow, unknown>[] {
   if (showRepository)
     return columnHelper.columns([
@@ -288,9 +303,9 @@ function buildColumns(
       repositoryColumn(resolveProjectLabel),
       descriptionColumn,
       tokensColumn,
-      usesColumn
+      usesColumn(usesSince)
     ])
-  const columns = allColumns(resolveProjectLabel)
+  const columns = allColumns(resolveProjectLabel, usesSince)
   return showSource ? columns : columns.filter((column) => column.id !== 'source')
 }
 
@@ -334,8 +349,8 @@ export function SkillInventory({
   const showRepository = filter.kind === 'project' && !filter.exact
   const showSource = shouldShowSourceColumn(filter) && !showRepository
   const columns = useMemo(
-    () => buildColumns(showSource, showRepository, resolveProjectLabel),
-    [showSource, showRepository, resolveProjectLabel]
+    () => buildColumns(showSource, showRepository, resolveProjectLabel, usesSince),
+    [showSource, showRepository, resolveProjectLabel, usesSince]
   )
 
   const table = useTable({

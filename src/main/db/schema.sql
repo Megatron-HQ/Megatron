@@ -193,6 +193,16 @@ CREATE TABLE IF NOT EXISTS mcp_endpoint_duplicates (
   PRIMARY KEY (install_path, server_name, scope, project_path, name)
 );
 
+-- Claude Code's own lifetime per-skill counter, mirrored from .claude.json `skillUsage` each Scan
+-- (#85). Keyed by the name Claude Code called the skill by; it outlives transcript pruning, so it
+-- stands in where Megatron's own record of a skill is empty. Claude Code dedupes it in a 60-second
+-- window (docs/transcript-ingest.md), so it is never added to Megatron's own counts.
+CREATE TABLE IF NOT EXISTS claude_skill_usage (
+  skill_name TEXT PRIMARY KEY,
+  usage_count INTEGER NOT NULL,
+  last_used_at TEXT                   -- ISO 8601; NULL when Claude Code recorded no time
+);
+
 CREATE TABLE IF NOT EXISTS prompt_history (
   session_id TEXT NOT NULL,          -- history.jsonl sessionId; NO FK — spans pruned sessions
   project TEXT NOT NULL,             -- raw cwd string, matches sessions_meta.cwd

@@ -42,6 +42,8 @@ describe('verified plugin cache', () => {
     model_invocable: 1,
     total_invocations: 0,
     last_invoked_at: null,
+    claude_usage_count: null,
+    claude_last_used_at: null,
     shadowed_by_skill_id: null,
     lint_status: 'clean',
     error_count: 0,

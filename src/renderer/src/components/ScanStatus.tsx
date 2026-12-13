@@ -6,6 +6,7 @@ import { isMissingProjectOnlyScan } from '../../../shared/scan-banner'
 const SOURCE_LABELS: Record<string, string> = {
   scanSkills: 'Skills',
   scanPluginRegistry: 'Plugins',
+  scanClaudeSkillUsage: 'Claude Code skill counter',
   scanTranscripts: 'Transcripts',
   scanPromptHistory: 'Prompt history',
   archiveTokens: 'Token history',
