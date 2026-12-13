@@ -56,11 +56,14 @@ staleness, the context budget, and every Usage aggregate are queries at read tim
 counter would need upkeep on every insert and delete, and could drift.
 
 **Skill name collisions.** Two same-named skills are always two rows (`source_path` is the
-identity). Attribution follows Claude Code's precedence (`docs/skill-scanner.md`):
+identity). A use whose recorded folder (`skill_path`, `docs/transcript-ingest.md`) is a row's
+`source_path` belongs to that row alone, compared with separators, trailing separators and Windows
+case normalized. Only a use with no matching folder falls back to Claude Code's precedence
+(`docs/skill-scanner.md`):
 
-- A project skill shadowed by a same-named global skill can never fire: its count is forced to `0`
-  and `shadowed_by_skill_id` points at the global row. Known ceiling: if the project skill predates
-  the global one, its real past invocations still attribute to the global row.
+- A project skill shadowed by a same-named global skill can't fire now: no name-matched use counts
+  for it, and `shadowed_by_skill_id` points at the global row. Uses its own folder recorded, from
+  before the global one existed, still count for it.
 - A claude.ai-synced global copy is the lowest priority: any same-named non-synced skill shadows
   it, and it never shadows a non-synced project skill.
 - A non-shadowed project skill counts only sessions whose `cwd` is under its own `project_root`,

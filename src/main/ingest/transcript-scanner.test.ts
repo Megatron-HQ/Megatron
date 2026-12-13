@@ -226,9 +226,78 @@ describe('parseTranscript', () => {
         invoked_at: '2024-01-01T00:01:00.000Z',
         trigger_type: 'autonomous',
         agent_id: null,
-        preceding_user_text: 'hello'
+        preceding_user_text: 'hello',
+        skill_path: null
       }
     ])
+  })
+
+  describe('recorded skill folder (#82)', () => {
+    const backendSkill = 'C:\\NovaChatAI\\fanvue-backend\\.claude\\skills\\test-driven-development'
+
+    function skillCall(toolUseId: string, skill: string): Record<string, unknown> {
+      return skillInvocationLine({
+        message: { content: [{ type: 'tool_use', id: toolUseId, name: 'Skill', input: { skill } }] }
+      })
+    }
+
+    function baseDirectoryLine(toolUseId: string, directory: string): Record<string, unknown> {
+      return {
+        type: 'user',
+        sessionId: 'sess-1',
+        uuid: `base-${toolUseId}`,
+        isSidechain: false,
+        isMeta: true,
+        sourceToolUseID: toolUseId,
+        timestamp: '2024-01-01T00:01:01.000Z',
+        message: {
+          content: [
+            { type: 'text', text: `Base directory for this skill: ${directory}\n\n# TDD\nBody` }
+          ]
+        }
+      }
+    }
+
+    it('records the folder a Skill call ran from, matched by its tool_use id', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine({ cwd: 'C:\\NovaChatAI' }),
+        skillCall('toolu_1', 'fanvue-backend:test-driven-development'),
+        baseDirectoryLine('toolu_other', 'C:\\elsewhere\\.claude\\skills\\other'),
+        baseDirectoryLine('toolu_1', backendSkill)
+      ])
+
+      expect(parseTranscript(filePath).invocations).toMatchObject([
+        { skill_name: 'fanvue-backend:test-driven-development', skill_path: backendSkill }
+      ])
+    })
+
+    it('leaves the folder unknown when no base-directory record names the call', () => {
+      const filePath = writeTranscriptFile(tmpDir, 'sess-1', [
+        metaLine(),
+        skillCall('toolu_1', 'my-skill')
+      ])
+
+      expect(parseTranscript(filePath).invocations).toMatchObject([
+        { skill_name: 'my-skill', skill_path: null }
+      ])
+    })
+
+    it('stores the recorded folder on the indexed invocation', () => {
+      const projectsDir = join(tmpDir, 'projects')
+      writeTranscriptFile(join(projectsDir, 'project-a'), 'sess-1', [
+        metaLine(),
+        skillCall('toolu_1', 'fanvue-backend:test-driven-development'),
+        baseDirectoryLine('toolu_1', backendSkill)
+      ])
+      const db = new Database(':memory:')
+      applySchema(db)
+
+      scanTranscripts(db, projectsDir)
+
+      expect(db.prepare('SELECT skill_name, skill_path FROM skill_invocations').all()).toEqual([
+        { skill_name: 'fanvue-backend:test-driven-development', skill_path: backendSkill }
+      ])
+    })
   })
 
   it('captures each automatic attributionSkill once per triggering user turn', () => {
@@ -270,7 +339,8 @@ describe('parseTranscript', () => {
         invoked_at: '2024-01-01T00:01:00.000Z',
         trigger_type: 'autonomous',
         agent_id: null,
-        preceding_user_text: 'Make this text sound more natural and research the claim.'
+        preceding_user_text: 'Make this text sound more natural and research the claim.',
+        skill_path: null
       },
       {
         source_uuid: 'uuid-agent-reach',
@@ -280,7 +350,8 @@ describe('parseTranscript', () => {
         invoked_at: '2024-01-01T00:01:02.000Z',
         trigger_type: 'autonomous',
         agent_id: null,
-        preceding_user_text: 'Make this text sound more natural and research the claim.'
+        preceding_user_text: 'Make this text sound more natural and research the claim.',
+        skill_path: null
       }
     ])
   })
@@ -654,7 +725,8 @@ describe('parseTranscript', () => {
           invoked_at: '2024-01-01T00:01:00.000Z',
           trigger_type: 'user_invoked',
           agent_id: null,
-          preceding_user_text: '/domain-modeling'
+          preceding_user_text: '/domain-modeling',
+          skill_path: '/Users/x/.claude/skills/foo'
         }
       ])
     })

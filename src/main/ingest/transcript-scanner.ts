@@ -40,6 +40,9 @@ export interface TranscriptInvocation {
   trigger_type: TriggerType
   agent_id: string | null
   preceding_user_text: string | null
+  // The folder Claude Code ran the skill from, from its "Base directory for this skill" record;
+  // null when the transcript names none (an attribution, or an older Claude Code).
+  skill_path: string | null
 }
 
 export interface McpToolCall {
@@ -72,8 +75,9 @@ const TITLE_MAX_CHARS = 200
 // 7→8: reject incomplete reads and reconcile replayed turns after owner changes;
 // 8→9: normalize timestamps, reject invalid counters, keep sidechain users out of main-chain
 // attribution; 9→10: filename session identity, cost-state startTime, per-session turn
-// membership (fork lineage), session titles; 10→11: MCP tool calls.
-const TRANSCRIPT_PARSER_VERSION = 11
+// membership (fork lineage), session titles; 10→11: MCP tool calls;
+// 11→12: the folder each skill use ran from (#82).
+const TRANSCRIPT_PARSER_VERSION = 12
 
 function truncatePrecedingText(text: string | null): string | null {
   return text === null ? null : text.slice(0, PRECEDING_TEXT_MAX_CHARS)
@@ -148,6 +152,10 @@ function compactRecord(record: Record<string, unknown>): Record<string, unknown>
     if (block.type === 'tool_use' && isMcpToolName(block.name))
       return [{ type: 'tool_use', id: block.id, name: block.name }]
     if (block.type === 'text' && typeof block.text === 'string') {
+      // A skill's whole body follows its base-directory line: only that line is kept.
+      const skillPath = skillPathIn(block.text)
+      if (skillPath !== null)
+        return [{ type: 'text', text: `${BASE_DIRECTORY_MARKER} ${skillPath}` }]
       return [
         block.text.includes(BASE_DIRECTORY_MARKER)
           ? { type: 'text', text: BASE_DIRECTORY_MARKER }
@@ -272,6 +280,38 @@ function classifyTrigger(precedingMessage: string | null, skillName: string): Tr
 const COMMAND_NAME_PATTERN = /<command-name>\/([^<\s]+)<\/command-name>/
 const COMMAND_ARGS_PATTERN = /<command-args>([^<]*)<\/command-args>/
 const BASE_DIRECTORY_MARKER = 'Base directory for this skill:'
+const BASE_DIRECTORY_PATTERN = /Base directory for this skill:[ \t]*([^\r\n]+)/
+
+function skillPathIn(text: string): string | null {
+  const path = BASE_DIRECTORY_PATTERN.exec(text)?.[1].trim()
+  return path ? path : null
+}
+
+// The folder a base-directory record names, from a string body or its text blocks.
+function recordedSkillPath(record: Record<string, unknown> | undefined): string | null {
+  const message = record?.message
+  if (!isRecord(message)) return null
+  const content = message.content
+  if (typeof content === 'string') return skillPathIn(content)
+  if (!Array.isArray(content)) return null
+  for (const block of content) {
+    if (!isRecord(block) || typeof block.text !== 'string') continue
+    const path = skillPathIn(block.text)
+    if (path !== null) return path
+  }
+  return null
+}
+
+// A Skill call's base-directory record names the call it answers in `sourceToolUseID`.
+function skillPathsByToolUseId(records: Record<string, unknown>[]): Map<string, string> {
+  const paths = new Map<string, string>()
+  for (const record of records) {
+    if (typeof record.sourceToolUseID !== 'string') continue
+    const path = recordedSkillPath(record)
+    if (path !== null) paths.set(record.sourceToolUseID, path)
+  }
+  return paths
+}
 
 // A real chat turn's content is either a plain string, or an array of blocks the human actually
 // authored (text, image). Two other record shapes are also role:user and array-shaped, but
@@ -338,6 +378,7 @@ function extractInvocations(
   const childrenByParentUuid = buildChildrenByParentUuid(
     records.filter((record) => agentId !== null || record.isSidechain !== true)
   )
+  const skillPaths = skillPathsByToolUseId(records)
 
   const addCandidate = (
     invocation: TranscriptInvocation,
@@ -371,12 +412,16 @@ function extractInvocations(
         const sessionId = record.sessionId
         const invokedAt = normalizeTranscriptTimestamp(record.timestamp)
 
+        const markerChild =
+          typeof sourceUuid === 'string'
+            ? (childrenByParentUuid.get(sourceUuid) ?? []).find(hasBaseDirectoryMarker)
+            : undefined
         if (
           commandMatch !== null &&
           typeof sourceUuid === 'string' &&
           typeof sessionId === 'string' &&
           typeof invokedAt === 'string' &&
-          (childrenByParentUuid.get(sourceUuid) ?? []).some(hasBaseDirectoryMarker)
+          markerChild !== undefined
         ) {
           const argsMatch = COMMAND_ARGS_PATTERN.exec(content)
           const argsText = argsMatch !== null && argsMatch[1] !== '' ? argsMatch[1] : null
@@ -392,7 +437,8 @@ function extractInvocations(
               invoked_at: invokedAt,
               trigger_type: agentId !== null ? 'subagent' : 'user_invoked',
               agent_id: agentId,
-              preceding_user_text: truncatePrecedingText(slashCommandText)
+              preceding_user_text: truncatePrecedingText(slashCommandText),
+              skill_path: recordedSkillPath(markerChild)
             },
             'structured'
           )
@@ -426,7 +472,8 @@ function extractInvocations(
             trigger_type:
               agentId !== null ? 'subagent' : classifyTrigger(precedingMessage, attributedSkill),
             agent_id: agentId,
-            preceding_user_text: truncatePrecedingText(precedingMessage)
+            preceding_user_text: truncatePrecedingText(precedingMessage),
+            skill_path: null
           },
           'attribution'
         )
@@ -472,7 +519,8 @@ function extractInvocations(
           trigger_type:
             agentId !== null ? 'subagent' : classifyTrigger(precedingMessage, skillName),
           agent_id: agentId,
-          preceding_user_text: truncatePrecedingText(precedingMessage)
+          preceding_user_text: truncatePrecedingText(precedingMessage),
+          skill_path: typeof block.id === 'string' ? (skillPaths.get(block.id) ?? null) : null
         },
         'structured'
       )
@@ -733,8 +781,10 @@ export function scanTranscripts(
 
   const insertInvocation = db.prepare(`
     INSERT OR IGNORE INTO skill_invocations
-      (source_uuid, session_id, skill_name, args_text, invoked_at, trigger_type, agent_id, preceding_user_text)
-    VALUES (@source_uuid, @session_id, @skill_name, @args_text, @invoked_at, @trigger_type, @agent_id, @preceding_user_text)
+      (source_uuid, session_id, skill_name, args_text, invoked_at, trigger_type, agent_id,
+       preceding_user_text, skill_path)
+    VALUES (@source_uuid, @session_id, @skill_name, @args_text, @invoked_at, @trigger_type,
+       @agent_id, @preceding_user_text, @skill_path)
   `)
 
   const deleteSessionInvocations = db.prepare('DELETE FROM skill_invocations WHERE session_id = ?')

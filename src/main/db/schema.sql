@@ -66,8 +66,11 @@ CREATE TABLE IF NOT EXISTS skill_invocations (
     trigger_type IN ('user_invoked', 'autonomous', 'subagent')
   ),
   agent_id TEXT,                      -- subagent filename stem; NULL for main-session invocations
-  preceding_user_text TEXT            -- nearest preceding user message; heuristic, nullable —
+  preceding_user_text TEXT,           -- nearest preceding user message; heuristic, nullable —
                                        -- see docs/transcript-ingest.md
+  skill_path TEXT                     -- the folder Claude Code ran the skill from ("Base directory
+                                       -- for this skill"); NULL when the transcript names none.
+                                       -- Attribution matches it to skills.source_path first
 );
 
 -- The table has no non-unique index otherwise (only the source_uuid autoindex), so every

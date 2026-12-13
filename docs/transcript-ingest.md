@@ -27,6 +27,13 @@ against real transcripts:
 - A `Skill` call is a `message.content[]` block with `type: "tool_use"`, `name: "Skill"`,
   `input.skill`, and `input.args`. Its `caller.type` is `"direct"` on every observed call, so nothing
   on the block distinguishes a user-explicit invocation from a model-triggered one.
+- The skill then loads as a later `isMeta` user record whose text begins
+  `Base directory for this skill: <folder>` and whose `sourceToolUseID` is the call's `tool_use` id
+  (a slash command's is its direct child). That folder is which skill actually ran, so it is kept as
+  `skill_invocations.skill_path` and attribution matches it before any name rule; only that line is
+  read, never the skill body after it. `input.skill` is not enough on its own: a session started in a
+  parent folder records two sibling repos' same-named skills as `<dir>:<name>` (verified
+  2026-12-13, Claude Code 2.1.3xx).
 - An MCP call is a `tool_use` block named `mcp__<server prefix>__<tool>` with a `toolu_` id. Its
   result is a later user record's `tool_result` block with that `tool_use_id`, `content` a string
   or an array of `text` and `image` blocks, and `is_error`. A call the user's permission rules or

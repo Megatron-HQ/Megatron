@@ -99,15 +99,17 @@ function archiveTranscriptCalls(
   claimCoverage: boolean
 ): void {
   const insertInvocation = archive.prepare(`INSERT INTO history_skill_invocations
-    (source_uuid, session_id, project, skill_name, invoked_at, trigger_type, agent_id)
-    VALUES (@source_uuid, @session_id, @project, @skill_name, @invoked_at, @trigger_type, @agent_id)
+    (source_uuid, session_id, project, skill_name, invoked_at, trigger_type, agent_id, skill_path)
+    VALUES (@source_uuid, @session_id, @project, @skill_name, @invoked_at, @trigger_type, @agent_id,
+      @skill_path)
     ON CONFLICT DO UPDATE SET session_id = excluded.session_id, project = excluded.project,
       skill_name = excluded.skill_name, invoked_at = excluded.invoked_at,
-      trigger_type = excluded.trigger_type, agent_id = excluded.agent_id`)
+      trigger_type = excluded.trigger_type, agent_id = excluded.agent_id,
+      skill_path = COALESCE(excluded.skill_path, skill_path)`)
   for (const row of index
     .prepare(
       `SELECT si.source_uuid, si.session_id, sm.cwd AS project, si.skill_name, si.invoked_at,
-         si.trigger_type, si.agent_id
+         si.trigger_type, si.agent_id, si.skill_path
        FROM skill_invocations si JOIN sessions_meta sm ON sm.session_id = si.session_id`
     )
     .iterate() as Iterable<{ invoked_at: string }>) {

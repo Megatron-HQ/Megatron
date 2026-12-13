@@ -40,7 +40,7 @@ export function attachUsageArchive(db: Database.Database, archivePath: string): 
 const INDEX_INVOCATIONS = `
   SELECT si.source_uuid, si.session_id, si.skill_name, si.invoked_at, si.trigger_type,
     si.agent_id, sm.cwd AS cwd, si.id AS index_id, si.args_text, si.preceding_user_text,
-    sm.git_branch, 0 AS transcript_pruned
+    sm.git_branch, 0 AS transcript_pruned, si.skill_path
   FROM skill_invocations si JOIN sessions_meta sm ON sm.session_id = si.session_id`
 
 // skill_name and invoked_at come straight from the archive row so a filter on them can use its
@@ -50,7 +50,8 @@ const ARCHIVED_INVOCATIONS = `
     COALESCE(si.trigger_type, a.trigger_type) AS trigger_type,
     CASE WHEN si.id IS NULL THEN a.agent_id ELSE si.agent_id END AS agent_id,
     COALESCE(sm.cwd, a.project) AS cwd, si.id AS index_id, si.args_text, si.preceding_user_text,
-    sm.git_branch, CASE WHEN si.id IS NULL THEN 1 ELSE 0 END AS transcript_pruned
+    sm.git_branch, CASE WHEN si.id IS NULL THEN 1 ELSE 0 END AS transcript_pruned,
+    COALESCE(si.skill_path, a.skill_path) AS skill_path
   FROM ${ARCHIVE_SCHEMA}.history_skill_invocations a
   LEFT JOIN skill_invocations si ON si.source_uuid = a.source_uuid
   LEFT JOIN sessions_meta sm ON sm.session_id = si.session_id`
@@ -58,7 +59,8 @@ const ARCHIVED_INVOCATIONS = `
 // A parenthesized subquery: every Skill Invocation Megatron knows of, each once. Columns:
 // source_uuid, session_id, skill_name, invoked_at, trigger_type, agent_id, cwd (the session's),
 // index_id, args_text, preceding_user_text, git_branch, transcript_pruned (1 when only the
-// archive holds it, so its args, prompt and branch are gone with the transcript).
+// archive holds it, so its args, prompt and branch are gone with the transcript), skill_path (the
+// folder Claude Code ran it from, when recorded).
 export function knownSkillInvocationsSql(db: Database.Database): string {
   if (!hasUsageArchive(db)) return `(${INDEX_INVOCATIONS})`
   return `(${ARCHIVED_INVOCATIONS}

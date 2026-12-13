@@ -88,9 +88,23 @@ export function openUsageArchive(path: string): Database.Database {
         start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL
       );
     `)
+    addColumnIfMissing(database, 'history_skill_invocations', 'skill_path', 'TEXT')
     return database
   } catch (error) {
     database.close()
     throw error
   }
+}
+
+// Additive-only shape (docs/data-model.md): a column joins a shipped table through a guarded ALTER,
+// never by editing its CREATE TABLE, which does nothing for an existing file.
+function addColumnIfMissing(
+  database: Database.Database,
+  table: string,
+  column: string,
+  type: string
+): void {
+  const columns = database.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+  if (columns.some((existing) => existing.name === column)) return
+  database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
 }

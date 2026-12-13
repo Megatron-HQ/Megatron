@@ -92,6 +92,45 @@ function projectSkillScopeSql(root: string, name: string, synced: string): strin
 const SKILL_PROJECT_PATH_SCOPE = projectSkillScopeSql('s.project_root', 's.name', 's.is_synced')
 const PARAMETERIZED_PROJECT_PATH_SCOPE = projectSkillScopeSql('@root', '@skillName', '@synced')
 
+// The skill row whose folder a use recorded (#82), else NULL. A recorded folder is what Claude
+// Code actually ran, so it outranks every name rule below, shadowing included.
+function skillPathOwnerSql(pathExpression: string): string {
+  return `(SELECT owner.id FROM skills owner
+    WHERE ${normalizedProjectPathSql('owner.source_path')} = ${normalizedProjectPathSql(pathExpression)}
+    LIMIT 1)`
+}
+
+// Every known use with owner_id, the skill row its recorded folder names (NULL when none does).
+function ownedSkillInvocationsSql(db: Database.Database): string {
+  return `(SELECT k.*, ${skillPathOwnerSql('k.skill_path')} AS owner_id
+    FROM ${knownSkillInvocationsSql(db)} k)`
+}
+
+// A use belongs to a skill row when its recorded folder is that row's, or, with no folder that
+// matches any row, by the name rules: never for a shadowed row, and for a project row only from
+// sessions under its own root.
+const OWNED_BY_LISTED_SKILL = `(si.owner_id = s.id OR (si.owner_id IS NULL
+  AND s.shadowed_by_skill_id IS NULL AND si.skill_name = s.name
+  AND (s.source_type != 'project' OR ${SKILL_PROJECT_PATH_SCOPE})))`
+
+function ownedBySkillClause(scoped: boolean): string {
+  return `(si.owner_id = @skillId OR (si.owner_id IS NULL AND @shadowed = 0
+    AND si.skill_name = @skillName ${scoped ? `AND ${PARAMETERIZED_PROJECT_PATH_SCOPE}` : ''}))`
+}
+
+function skillOwnershipParams(skill: SkillRow): Record<string, string | number> {
+  const params: Record<string, string | number> = {
+    skillId: skill.id,
+    shadowed: skill.shadowed_by_skill_id === null ? 0 : 1,
+    skillName: skill.name
+  }
+  if (skill.source_type === 'project' && skill.project_root !== null) {
+    params.root = skill.project_root
+    params.synced = skill.is_synced
+  }
+  return params
+}
+
 // Live aggregate, not a stored count — skill_invocations is append-only and joined by
 // skill_name (no FK, per the locked no-FK decision), so this can never fall out of sync. Reads
 // every known invocation, the archived ones whose transcripts are pruned included (#51).
@@ -107,7 +146,6 @@ const PARAMETERIZED_PROJECT_PATH_SCOPE = projectSkillScopeSql('@root', '@skillNa
 // skills stay unscoped by name: global wins everywhere, and plugin skills are namespaced
 // (`plugin-name:skill-name`) so they structurally cannot collide with anything.
 function skillsWithUsageSelect(db: Database.Database): string {
-  const known = knownSkillInvocationsSql(db)
   return `
   WITH s AS (
     SELECT
@@ -128,7 +166,8 @@ function skillsWithUsageSelect(db: Database.Database): string {
         )
       ) AS shadowed_by_skill_id
     FROM skills
-  )
+  ),
+  si_all AS MATERIALIZED ${ownedSkillInvocationsSql(db)}
   SELECT
     s.id, s.name, s.source_type, s.source_path, s.plugin_name, s.description,
     s.last_scanned_at, s.est_listing_tokens, s.est_body_tokens, s.project_root,
@@ -141,24 +180,8 @@ function skillsWithUsageSelect(db: Database.Database): string {
       WHEN COUNT(CASE WHEN lf.severity = 'warning' THEN 1 END) > 0 THEN 'warning'
       ELSE 'clean'
     END AS lint_status,
-    CASE
-      WHEN s.shadowed_by_skill_id IS NOT NULL THEN 0
-      WHEN s.source_type = 'project' THEN (
-        SELECT COUNT(*) FROM ${known} si
-        WHERE si.skill_name = s.name
-          AND ${SKILL_PROJECT_PATH_SCOPE}
-      )
-      ELSE (SELECT COUNT(*) FROM ${known} si WHERE si.skill_name = s.name)
-    END AS total_invocations,
-    CASE
-      WHEN s.shadowed_by_skill_id IS NOT NULL THEN NULL
-      WHEN s.source_type = 'project' THEN (
-        SELECT MAX(si.invoked_at) FROM ${known} si
-        WHERE si.skill_name = s.name
-          AND ${SKILL_PROJECT_PATH_SCOPE}
-      )
-      ELSE (SELECT MAX(si.invoked_at) FROM ${known} si WHERE si.skill_name = s.name)
-    END AS last_invoked_at
+    (SELECT COUNT(*) FROM si_all si WHERE ${OWNED_BY_LISTED_SKILL}) AS total_invocations,
+    (SELECT MAX(si.invoked_at) FROM si_all si WHERE ${OWNED_BY_LISTED_SKILL}) AS last_invoked_at
   FROM s
   LEFT JOIN lint_findings lf ON s.id = lf.skill_id
   GROUP BY s.id
@@ -434,25 +457,18 @@ export function getSkillUsageDetail(
   identity: ProjectIdentity,
   skill: SkillRow
 ): SkillUsageDetail {
-  // A shadowed project skill can never actually have fired (see the precedence note on
-  // skillsWithUsageSelect above) — its detail view should agree with its forced-0 count
-  // rather than show whatever a bare name join happens to find.
-  if (skill.shadowed_by_skill_id !== null) {
-    return { byTriggerType: [], byProject: [], recentTriggers: [] }
-  }
-
+  // Agrees with the listed count (skillsWithUsageSelect): a shadowed project skill shows only the
+  // uses its own folder recorded.
   withProjectIdentity(db, identity)
   const scoped = skill.source_type === 'project' && skill.project_root !== null
-  const scopeClause = scoped ? `AND ${PARAMETERIZED_PROJECT_PATH_SCOPE}` : ''
-  const params = scoped
-    ? { skillName: skill.name, root: skill.project_root, synced: skill.is_synced }
-    : { skillName: skill.name }
+  const owned = ownedBySkillClause(scoped)
+  const params = skillOwnershipParams(skill)
 
   const byTriggerType = db
     .prepare(
       `SELECT si.trigger_type, COUNT(*) AS count
-       FROM ${knownSkillInvocationsSql(db)} si
-       WHERE si.skill_name = @skillName ${scopeClause}
+       FROM ${ownedSkillInvocationsSql(db)} si
+       WHERE ${owned}
        GROUP BY si.trigger_type`
     )
     .all(params) as TriggerTypeCount[]
@@ -460,8 +476,8 @@ export function getSkillUsageDetail(
   const byProject = db
     .prepare(
       `SELECT si.cwd AS cwd, COUNT(*) AS count
-       FROM ${knownSkillInvocationsSql(db)} si
-       WHERE si.skill_name = @skillName ${scopeClause}
+       FROM ${ownedSkillInvocationsSql(db)} si
+       WHERE ${owned}
        GROUP BY si.cwd`
     )
     .all(params) as ProjectCount[]
@@ -496,20 +512,13 @@ export function getSkillInvocationLog(
   limit = INVOCATION_PAGE_SIZE,
   offset = 0
 ): SkillInvocationEntry[] {
-  if (skill.shadowed_by_skill_id !== null) return []
-
   withProjectIdentity(db, identity)
   const scoped = skill.source_type === 'project' && skill.project_root !== null
-  const scopeClause = scoped ? `AND ${PARAMETERIZED_PROJECT_PATH_SCOPE}` : ''
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > MAX_INVOCATION_OFFSET)
     throw new RangeError('Invalid history offset')
   const limitClause = 'LIMIT @limit OFFSET @offset'
 
-  const params: Record<string, string | number> = { skillName: skill.name }
-  if (scoped) {
-    params.root = skill.project_root as string
-    params.synced = skill.is_synced
-  }
+  const params = skillOwnershipParams(skill)
   params.limit = Math.min(limit, INVOCATION_PAGE_SIZE)
   params.offset = offset
 
@@ -528,8 +537,8 @@ export function getSkillInvocationLog(
               si.git_branch,
               si.agent_id,
               si.transcript_pruned
-       FROM ${knownSkillInvocationsSql(db)} si
-       WHERE si.skill_name = @skillName ${scopeClause}
+       FROM ${ownedSkillInvocationsSql(db)} si
+       WHERE ${ownedBySkillClause(scoped)}
        ORDER BY si.invoked_at DESC, si.index_id DESC
        ${limitClause}`
     )
@@ -540,17 +549,28 @@ interface SkillTargetRow {
   id: number
   name: string
   source_type: SourceType
+  source_path: string
   project_root: string | null
   is_synced: number
 }
 
-function loadSkillTargets(db: Database.Database): Map<string, SkillTargetRow[]> {
-  const targets = new Map<string, SkillTargetRow[]>()
+// byPath resolves a use by the folder it recorded (#82) before any name rule applies.
+interface SkillTargets {
+  byName: Map<string, SkillTargetRow[]>
+  byPath: Map<string, SkillTargetRow>
+}
+
+function loadSkillTargets(db: Database.Database): SkillTargets {
+  const byName = new Map<string, SkillTargetRow[]>()
+  const byPath = new Map<string, SkillTargetRow>()
   const rows = db
-    .prepare('SELECT id, name, source_type, project_root, is_synced FROM skills')
+    .prepare('SELECT id, name, source_type, source_path, project_root, is_synced FROM skills')
     .all() as SkillTargetRow[]
-  for (const row of rows) targets.set(row.name, [...(targets.get(row.name) ?? []), row])
-  return targets
+  for (const row of rows) {
+    byName.set(row.name, [...(byName.get(row.name) ?? []), row])
+    byPath.set(normalizeProjectPath(row.source_path), row)
+  }
+  return { byName, byPath }
 }
 
 function preferredSkillTargets(named: SkillTargetRow[]): SkillTargetRow[] {
@@ -574,7 +594,7 @@ function costTargetMatchesLineage(
   target: SkillTargetRow,
   sessionIds: Set<string>,
   lineageCwdsByTerminal: Map<string, Set<string>>,
-  targets: Map<string, SkillTargetRow[]>
+  targets: SkillTargets
 ): boolean {
   if (target.source_type !== 'project') return true
   const projectRoot = target.project_root
@@ -596,9 +616,14 @@ function costTargetMatchesLineage(
 function resolveSkillTarget(
   skillName: string,
   cwd: string,
-  targets: Map<string, SkillTargetRow[]>
+  targets: SkillTargets,
+  skillPath: string | null = null
 ): SkillTargetRow | null {
-  const matching = preferredSkillTargets(targets.get(skillName) ?? []).filter((row) => {
+  if (skillPath !== null) {
+    const owner = targets.byPath.get(normalizeProjectPath(skillPath))
+    if (owner !== undefined) return owner
+  }
+  const matching = preferredSkillTargets(targets.byName.get(skillName) ?? []).filter((row) => {
     if (row.source_type !== 'project') return true
     if (row.project_root === null) return false
     return isWithinProject(cwd, row.project_root)
@@ -639,7 +664,7 @@ export function getSkillInvocationSlice(
                 CASE WHEN si.args_text IS NOT NULL AND si.args_text != ''
                      THEN '/' || si.skill_name || ' ' || si.args_text
                      ELSE '/' || si.skill_name END) END AS preceding_user_text,
-              si.cwd, si.git_branch, si.transcript_pruned
+              si.cwd, si.git_branch, si.transcript_pruned, si.skill_path
        FROM ${knownSkillInvocationsSql(db)} si
        WHERE si.invoked_at >= @startAt AND si.invoked_at < @endAt ${skillClause}
        ORDER BY si.invoked_at DESC, si.index_id DESC LIMIT @limit OFFSET @offset`
@@ -650,10 +675,10 @@ export function getSkillInvocationSlice(
       skillName: input.skillName,
       limit: INVOCATION_PAGE_SIZE,
       offset: input.offset ?? 0
-    }) as Array<SkillInvocationEntry & { skill_name: string }>
+    }) as Array<SkillInvocationEntry & { skill_name: string; skill_path: string | null }>
   const targets = loadSkillTargets(db)
   return rows.map((row) => {
-    const target = resolveSkillTarget(row.skill_name, row.cwd, targets)
+    const target = resolveSkillTarget(row.skill_name, row.cwd, targets, row.skill_path)
     return {
       preceding_user_text: row.preceding_user_text,
       invoked_at: row.invoked_at,
@@ -1057,6 +1082,7 @@ interface SkillStatsInvocationRow {
   invoked_at: string
   trigger_type: TriggerTypeCount['trigger_type']
   cwd: string
+  skill_path: string | null
 }
 
 // A priced lineage head (cost_lineage / lineage_cost), at the lineage's exact spend.
@@ -1137,7 +1163,7 @@ export function buildSkillTrend(
 function reduceSkillStatsWindow(
   rows: SkillStatsInvocationRow[],
   costsBySession: Map<string, SkillStatsCostRow>,
-  skillTargets: Map<string, SkillTargetRow[]>,
+  skillTargets: SkillTargets,
   now: Date,
   window: '24h' | '7d' | '30d',
   days: number,
@@ -1169,7 +1195,7 @@ function reduceSkillStatsWindow(
       let hasUnresolvedInvocation = false
       for (const row of inWindow) {
         if (row.skill_name !== skillName) continue
-        const target = resolveSkillTarget(skillName, row.cwd, skillTargets)
+        const target = resolveSkillTarget(skillName, row.cwd, skillTargets, row.skill_path)
         if (target === null) hasUnresolvedInvocation = true
         else targets.set(target.id, target)
       }
@@ -1183,7 +1209,7 @@ function reduceSkillStatsWindow(
         resolution:
           uniqueTarget !== null
             ? ('installed' as const)
-            : skillTargets.has(skillName)
+            : skillTargets.byName.has(skillName)
               ? ('ambiguous' as const)
               : ('missing' as const)
       }
@@ -1248,7 +1274,7 @@ function reduceSkillStatsWindow(
 
 function getSkillCostAttribution(
   db: Database.Database,
-  skillTargets: Map<string, SkillTargetRow[]>,
+  skillTargets: SkillTargets,
   lineageCwdsByTerminal: Map<string, Set<string>>,
   cutoff: string,
   asOf: string,
@@ -1300,7 +1326,7 @@ function getSkillCostAttribution(
 
   const rows = rounded
     .map(({ row, cents }) => {
-      const named = row.skill_name === null ? [] : (skillTargets.get(row.skill_name) ?? [])
+      const named = row.skill_name === null ? [] : (skillTargets.byName.get(row.skill_name) ?? [])
       const matching = preferredSkillTargets(named).filter((candidate) =>
         costTargetMatchesLineage(candidate, row.sessionIds, lineageCwdsByTerminal, skillTargets)
       )
@@ -1355,7 +1381,7 @@ export function getSkillStats(
   withProjectIdentity(db, identity)
   const rows = db
     .prepare(
-      `SELECT si.session_id, si.skill_name, si.invoked_at, si.trigger_type, si.cwd
+      `SELECT si.session_id, si.skill_name, si.invoked_at, si.trigger_type, si.cwd, si.skill_path
        FROM ${knownSkillInvocationsSql(db)} si
        WHERE si.invoked_at >= ?`
     )

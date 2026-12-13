@@ -155,12 +155,14 @@ function insertInvocation(overrides: {
   trigger_type?: string
   agent_id?: string | null
   preceding_user_text?: string | null
+  skill_path?: string | null
 }): void {
   db.prepare(
     `INSERT INTO skill_invocations
-       (source_uuid, session_id, skill_name, args_text, invoked_at, trigger_type, agent_id, preceding_user_text)
-     VALUES (@source_uuid, @session_id, @skill_name, @args_text, @invoked_at, @trigger_type, @agent_id, @preceding_user_text)`
+       (source_uuid, session_id, skill_name, args_text, invoked_at, trigger_type, agent_id, preceding_user_text, skill_path)
+     VALUES (@source_uuid, @session_id, @skill_name, @args_text, @invoked_at, @trigger_type, @agent_id, @preceding_user_text, @skill_path)`
   ).run({
+    skill_path: overrides.skill_path ?? null,
     source_uuid: overrides.source_uuid,
     session_id: overrides.session_id,
     skill_name: overrides.skill_name,
@@ -1377,6 +1379,121 @@ describe('getSkillUsageDetail', () => {
   })
 })
 
+// Claude Code records which folder each use ran from (#82). That beats every name rule: a session
+// started in a parent folder records sibling repos' same-named skills as `<dir>:<name>`.
+describe('skill usage attributed by recorded folder', () => {
+  const backendPath = 'C:\\NovaChatAI\\fanvue-backend\\.claude\\skills\\test-driven-development'
+  let backend: number
+  let dashboard: number
+
+  beforeEach(() => {
+    backend = insertSkill('test-driven-development', {
+      source_type: 'project',
+      project_root: 'C:\\NovaChatAI\\fanvue-backend',
+      source_path: backendPath
+    })
+    dashboard = insertSkill('test-driven-development', {
+      source_type: 'project',
+      project_root: 'C:\\NovaChatAI\\fanvue-dashboard',
+      source_path: 'C:\\NovaChatAI\\fanvue-dashboard\\.claude\\skills\\test-driven-development'
+    })
+    insertSession('parent', 'C:\\NovaChatAI')
+  })
+
+  function usesOf(id: number): number {
+    return listSkills(db, identity).find((row) => row.id === id)!.total_invocations
+  }
+
+  it('credits a qualified use from a parent-folder session to the skill whose folder ran', () => {
+    insertInvocation({
+      source_uuid: 'u1',
+      session_id: 'parent',
+      skill_name: 'fanvue-backend:test-driven-development',
+      invoked_at: '2026-11-17T00:21:51.196Z',
+      // Separators and drive-letter case as another tool might spell them.
+      skill_path: 'c:/NovaChatAI/fanvue-backend/.claude/skills/test-driven-development/'
+    })
+
+    expect(listSkills(db, identity).find((row) => row.id === backend)).toMatchObject({
+      total_invocations: 1,
+      last_invoked_at: '2026-11-17T00:21:51.196Z'
+    })
+    expect(usesOf(dashboard)).toBe(0)
+  })
+
+  it('does not credit a same-named skill by name when the recorded folder is another skill’s', () => {
+    insertSession('in-dashboard', 'C:\\NovaChatAI\\fanvue-dashboard')
+    insertInvocation({
+      source_uuid: 'u1',
+      session_id: 'in-dashboard',
+      skill_name: 'test-driven-development',
+      skill_path: backendPath
+    })
+
+    expect(usesOf(backend)).toBe(1)
+    expect(usesOf(dashboard)).toBe(0)
+  })
+
+  it('falls back to name rules when the recorded folder is no indexed skill', () => {
+    insertSession('in-dashboard', 'C:\\NovaChatAI\\fanvue-dashboard')
+    insertInvocation({
+      source_uuid: 'u1',
+      session_id: 'in-dashboard',
+      skill_name: 'test-driven-development',
+      skill_path: 'C:\\ungranted\\.claude\\skills\\test-driven-development'
+    })
+
+    expect(usesOf(dashboard)).toBe(1)
+  })
+
+  it('credits a shadowed project skill with uses its own folder recorded', () => {
+    const global = insertSkill('test-driven-development', {
+      source_path: 'C:\\Users\\me\\.claude\\skills\\test-driven-development'
+    })
+    insertInvocation({
+      source_uuid: 'u1',
+      session_id: 'parent',
+      skill_name: 'x',
+      skill_path: backendPath
+    })
+
+    expect(usesOf(backend)).toBe(1)
+    expect(usesOf(global)).toBe(0)
+  })
+
+  it('lists the use in the history and detail of the skill whose folder ran', () => {
+    insertInvocation({
+      source_uuid: 'u1',
+      session_id: 'parent',
+      skill_name: 'fanvue-backend:test-driven-development',
+      skill_path: backendPath
+    })
+    const row = getSkillById(db, identity, backend)!
+
+    expect(getSkillInvocationLog(db, identity, row)).toHaveLength(1)
+    expect(getSkillUsageDetail(db, identity, row).byProject).toEqual([
+      { cwd: 'C:\\NovaChatAI', count: 1 }
+    ])
+  })
+
+  it('resolves a Usage invocation to the skill whose folder ran', () => {
+    insertInvocation({
+      source_uuid: 'u1',
+      session_id: 'parent',
+      skill_name: 'fanvue-backend:test-driven-development',
+      invoked_at: '2026-11-17T00:21:51.196Z',
+      skill_path: backendPath
+    })
+
+    expect(
+      getSkillInvocationSlice(db, identity, {
+        startAt: '2026-11-17T00:00:00.000Z',
+        endAt: '2026-11-18T00:00:00.000Z'
+      })
+    ).toMatchObject([{ skillId: backend, sourceType: 'project' }])
+  })
+})
+
 describe('skill usage past transcript pruning', () => {
   let archiveDirectory: string
   let archive: Database.Database
@@ -1407,6 +1524,25 @@ describe('skill usage past transcript pruning', () => {
       )
       .run(uuid, `session-${uuid}`, project, invokedAt, trigger)
   }
+
+  it('credits a pruned use to the skill whose folder it recorded', () => {
+    const backend = insertSkill('deploy', {
+      source_type: 'project',
+      project_root: '/work/backend',
+      source_path: '/work/backend/.claude/skills/deploy'
+    })
+    archive
+      .prepare(
+        `INSERT INTO history_skill_invocations (source_uuid, session_id, project, skill_name,
+           invoked_at, trigger_type, agent_id, skill_path)
+         VALUES ('old', 's', '/work', 'backend:deploy', '2026-06-01T00:00:00.000Z',
+           'autonomous', NULL, '/work/backend/.claude/skills/deploy')`
+      )
+      .run()
+    expect(listSkills(db, identity).find((row) => row.id === backend)).toMatchObject({
+      total_invocations: 1
+    })
+  })
 
   it('counts a use whose transcript Claude Code pruned, and dates Last used by it', () => {
     insertSkill('deploy')
