@@ -656,6 +656,15 @@ function App(): React.JSX.Element {
     )
   }
 
+  // A sidebar menu item has no row of its own to carry an error state the way Settings' Hide
+  // buttons do, so a refusal from main (a folder that left the catalog since) becomes a toast.
+  function handleHideProjectFromSidebar(path: string): void {
+    handleHideFolder(path).catch((error: unknown) => {
+      console.error('Hiding a project folder failed', error)
+      showPluginActionToast(`Couldn't hide ${resolveProjectLabel(path)}. Try again after a rescan.`)
+    })
+  }
+
   async function handleShowFolder(path: string): Promise<void> {
     queryClient.setQueryData(['hiddenProjects'], await window.api.showProject(path))
   }
@@ -751,6 +760,7 @@ function App(): React.JSX.Element {
         home={home}
         expandedProjects={skillExpandedProjects}
         setExpandedProjects={setSkillExpandedProjects}
+        onHideProject={handleHideProjectFromSidebar}
       />
     ) : target === 'plugins' ? (
       <PluginSidebar
@@ -763,6 +773,7 @@ function App(): React.JSX.Element {
         filter={pluginFilter}
         onFilterChange={pickIn(target, handlePluginFilterChange)}
         onFilterSnap={setPluginFilter}
+        onHideProject={handleHideProjectFromSidebar}
       />
     ) : target === 'mcp' ? (
       <McpSidebar
@@ -775,6 +786,7 @@ function App(): React.JSX.Element {
         filter={mcpFilter}
         onFilterChange={pickIn(target, handleMcpFilterChange)}
         onFilterSnap={setMcpFilter}
+        onHideProject={handleHideProjectFromSidebar}
       />
     ) : (
       <UsageSidebar panel={usagePanel} onPanelChange={pickIn(target, setUsagePanel)} />

@@ -26,6 +26,7 @@ interface SidebarProps {
   home: string
   expandedProjects: Set<string>
   setExpandedProjects: Dispatch<SetStateAction<Set<string>>>
+  onHideProject?: (path: string) => void
 }
 
 interface PluginSidebarItem {
@@ -45,7 +46,8 @@ export function Sidebar({
   projectCatalog,
   home,
   expandedProjects,
-  setExpandedProjects
+  setExpandedProjects,
+  onHideProject
 }: SidebarProps): React.JSX.Element {
   const [pluginExpanded, setPluginExpanded] = useState(false)
   const { containerRef, highlightRect, onItemHover, onMouseLeave, transition } =
@@ -179,6 +181,7 @@ export function Sidebar({
             }
             onItemHover={onItemHover}
             emptyLabel="without skills"
+            onHide={onHideProject}
           />
 
           <div className="flex flex-col">

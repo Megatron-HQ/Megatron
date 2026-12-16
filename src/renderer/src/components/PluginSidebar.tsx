@@ -22,7 +22,8 @@ export function PluginSidebar({
   projectCatalog,
   home,
   expandedProjects,
-  setExpandedProjects
+  setExpandedProjects,
+  onHideProject
 }: {
   plugins: PluginRow[]
   filter: PluginFilter
@@ -34,6 +35,7 @@ export function PluginSidebar({
   home: string
   expandedProjects: Set<string>
   setExpandedProjects: Dispatch<SetStateAction<Set<string>>>
+  onHideProject?: (path: string) => void
 }): React.JSX.Element {
   const rows = useMemo(() => createPluginRows(plugins), [plugins])
   const projects = useMemo(
@@ -110,6 +112,7 @@ export function PluginSidebar({
             }
             onItemHover={onItemHover}
             emptyLabel="without plugins"
+            onHide={onHideProject}
             unknown={{
               count: unknownCount,
               selected: filter.kind === 'unknown',

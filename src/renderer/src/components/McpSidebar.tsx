@@ -49,7 +49,8 @@ export function McpSidebar({
   projectCatalog,
   home,
   expandedProjects,
-  setExpandedProjects
+  setExpandedProjects,
+  onHideProject
 }: {
   servers: McpServerRow[]
   filter: McpFilter
@@ -61,6 +62,7 @@ export function McpSidebar({
   home: string
   expandedProjects: Set<string>
   setExpandedProjects: Dispatch<SetStateAction<Set<string>>>
+  onHideProject?: (path: string) => void
 }): React.JSX.Element {
   const counts = useMemo(() => mcpFilterCounts(servers), [servers])
   const projects = useMemo(
@@ -138,6 +140,7 @@ export function McpSidebar({
             }
             onItemHover={onItemHover}
             emptyLabel="without MCP servers"
+            onHide={onHideProject}
           />
           {TRAILING.map(flatRow)}
         </nav>
