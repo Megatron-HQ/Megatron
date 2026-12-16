@@ -133,40 +133,36 @@ describe('heaviestBudgetSkills', () => {
   })
 })
 
-function makeBudget(overrides: Partial<ContextBudget> = {}): ContextBudget {
+function makeBudget(measured: ContextBudget['measured']): ContextBudget {
   return {
-    used: 0,
-    limit: 2000,
+    used: 9_000,
+    measured,
     excludedTokens: 0,
     excludedCount: 0,
     userInvocableOnlyTokens: 0,
-    userInvocableOnlyCount: 0,
-    ...overrides
+    userInvocableOnlyCount: 0
+  }
+}
+
+function measuredListing(strippedSkillIds: number[]): ContextBudget['measured'] {
+  return {
+    totalTokens: 8_400,
+    builtInTokens: 2_500,
+    strippedSkillIds,
+    measuredAt: '2026-12-15T21:00:00.000Z'
   }
 }
 
 describe('budgetStatus', () => {
-  it('is ok well under the warning threshold', () => {
-    expect(budgetStatus(makeBudget({ used: 1000, limit: 2000 }))).toBe('ok')
+  it('gives no verdict before /context has measured, however large the estimate', () => {
+    expect(budgetStatus(makeBudget(null))).toBe('unmeasured')
   })
 
-  it('is warning once past the threshold but still under the limit', () => {
-    expect(budgetStatus(makeBudget({ used: 1601, limit: 2000 }))).toBe('warning')
+  it('is intact when /context listed every description in full', () => {
+    expect(budgetStatus(makeBudget(measuredListing([])))).toBe('intact')
   })
 
-  it('is ok exactly at the warning threshold (boundary is exclusive)', () => {
-    expect(budgetStatus(makeBudget({ used: 1600, limit: 2000 }))).toBe('ok')
-  })
-
-  it("is warning, not over, exactly at the limit — matches ContextBudgetDialog's strict `over` check", () => {
-    expect(budgetStatus(makeBudget({ used: 2000, limit: 2000 }))).toBe('warning')
-  })
-
-  it('is over once usage exceeds the limit', () => {
-    expect(budgetStatus(makeBudget({ used: 2001, limit: 2000 }))).toBe('over')
-  })
-
-  it('is ok pre-scan, when limit is not yet known', () => {
-    expect(budgetStatus(makeBudget({ used: 0, limit: 0 }))).toBe('ok')
+  it('is stripped when /context listed any skill by name only', () => {
+    expect(budgetStatus(makeBudget(measuredListing([7])))).toBe('stripped')
   })
 })

@@ -1,28 +1,16 @@
 import { useRef, useState } from 'react'
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Layers3, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { contextBaselineQuery } from '@/lib/context-baseline'
 import { formatRelativeTime } from '@/lib/relative-time'
 import type { ContextCategory, ContextUsage } from '../../../../shared/ipc'
 import { formatModelName } from './chart-utils'
 import { ResidentCompositionBar } from './ResidentCompositionBar'
 import { ResidentDrillDialog } from './ResidentDrillDialog'
 import { resolveDrillTarget, type DrillTarget } from './resident-drill'
-
-// Measured once per app launch (the CLI run takes seconds and starts MCP servers and hooks),
-// then only on Refresh, and never before the one-time confirmation. Kept in memory; never written
-// to the index. `always`: this is local IPC, so an offline machine must not park it as a paused
-// network request.
-const contextBaselineQuery = queryOptions({
-  queryKey: ['context-baseline'],
-  queryFn: () => window.api.getContextBaseline(),
-  staleTime: Infinity,
-  gcTime: Infinity,
-  retry: false,
-  networkMode: 'always'
-})
 
 // Every observer carries `enabled`: any one left enabled would start the run on mount, before
 // the user confirmed.

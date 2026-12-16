@@ -169,6 +169,62 @@ export function latestContextBaseline(): { usage: ContextUsage; measuredAt: stri
   return latestSuccess
 }
 
+export interface SkillListingRow {
+  name: string
+  source: string
+  tokens: number
+  builtIn: boolean
+  // The Tokens cell is a "< N" bound: what a description-stripped skill shows, and also what a
+  // naturally tiny one shows, so only a caller that knows the skill can tell the two apart.
+  bounded: boolean
+}
+
+export interface SkillListing {
+  totalTokens: number
+  rows: SkillListingRow[]
+}
+
+const SKILLS_SECTION = 'skills'
+const SKILLS_CATEGORY = 'skills'
+const SKILL_COLUMN = 'skill'
+const SOURCE_COLUMN = 'source'
+const TOKENS_COLUMN = 'tokens'
+const BUILT_IN_SOURCE = 'built-in'
+
+// Claude Code's own skill listing, as /context measured it. Without a Source column the built-in
+// skills can't be told from the user's, so it reads nothing rather than guess.
+export function readSkillListing(usage: ContextUsage): SkillListing | null {
+  const category = usage.categories.find(
+    (candidate) => candidate.name.trim().toLowerCase() === SKILLS_CATEGORY
+  )
+  const section = usage.sections.find(
+    (candidate) => candidate.title.trim().toLowerCase() === SKILLS_SECTION
+  )
+  if (category === undefined || section === undefined) return null
+  const columnIndex = (name: string): number =>
+    section.columns.findIndex((column) => column.toLowerCase() === name)
+  const skillIndex = columnIndex(SKILL_COLUMN)
+  const sourceIndex = columnIndex(SOURCE_COLUMN)
+  const tokensIndex = columnIndex(TOKENS_COLUMN)
+  if (skillIndex === -1 || sourceIndex === -1 || tokensIndex === -1) return null
+
+  const rows = section.rows.flatMap((row): SkillListingRow[] => {
+    const name = row.cells[skillIndex] ?? ''
+    const source = row.cells[sourceIndex] ?? ''
+    if (name === '' || row.tokens === null) return []
+    return [
+      {
+        name,
+        source,
+        tokens: row.tokens,
+        builtIn: source.toLowerCase() === BUILT_IN_SOURCE,
+        bounded: (row.cells[tokensIndex] ?? '').trim().startsWith('<')
+      }
+    ]
+  })
+  return { totalTokens: category.tokens, rows }
+}
+
 const MCP_TOOLS_SECTION = 'mcp tools'
 const SERVER_COLUMN = 'server'
 

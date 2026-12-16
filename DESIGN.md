@@ -37,9 +37,9 @@ The window is a flat frame around one raised content sheet (see Layout). The two
 
 Five tones carry every state. States share tones rather than each taking a hue, so a new state picks the closest tone and gets its own icon. A sixth tone is a design decision.
 
-- **Danger** (`--destructive`): lint errors, the context-budget dot over budget, inline errors, destructive actions (plugin uninstall).
-- **Warning** (`--warning`): lint warnings, the budget dot past 80% (`BUDGET_WARNING_THRESHOLD` in `context-budget.ts`), Usage data-quality caveats, the Settings nav's Claude Code mark. On the frame it takes a darker step, `--frame-warning`, because the sheet's step is 2.85:1 on the light frame. `frame-surface` swaps it in, so it's the same tone rather than a sixth, and the dot still writes `bg-warning`.
-- **Success** (`--success`): passing lint, up to date, the budget dot's default state, a granted folder in onboarding.
+- **Danger** (`--destructive`): lint errors, the context-budget dot once /context shows stripped descriptions, inline errors, destructive actions (plugin uninstall).
+- **Warning** (`--warning`): lint warnings, Usage data-quality caveats, the Settings nav's Claude Code mark. On the frame it takes a darker step, `--frame-warning`, because the sheet's step is 2.85:1 on the light frame. `frame-surface` swaps it in, so it's the same tone rather than a sixth, and the dot still writes `bg-warning`.
+- **Success** (`--success`): passing lint, up to date, the budget dot once /context shows every description intact, a granted folder in onboarding. Before /context has run, the dot is muted ink: the estimate alone gives no verdict.
 - **Info** (`--info`): update available, and nothing else: the plugin update pill, PluginDetail's Update button, onboarding's update count, the rail gear's dot and its twin on Settings' Updates tab. Neutral notices (e.g. a folder already covered by a grant) stay muted ink even when they use the `Info` icon.
 - **Dormant** (`--dormant`): present but inactive: a skill disabled via `skillOverrides` or a disabled plugin (`Power`), and a stale skill that hasn't run in the last 30 days of recorded sessions (`Clock`). A muted violet rather than a quieter red, so "turned off" never reads as "broken"; a skill can be both, since lint status and disabled state are independent.
 

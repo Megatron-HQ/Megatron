@@ -7,7 +7,8 @@ import {
   latestContextBaseline,
   mcpDefinitionTokens,
   measureContextBaseline,
-  parseContextMarkdown
+  parseContextMarkdown,
+  readSkillListing
 } from './context-usage'
 
 vi.mock('./claude-process', () => ({ runClaude: vi.fn() }))
@@ -222,6 +223,88 @@ describe('mcpDefinitionTokens', () => {
     expect(mcpDefinitionTokens(parseContextMarkdown(CONTEXT_MARKDOWN + '\n' + renamed)!).size).toBe(
       0
     )
+  })
+})
+
+// Real row shapes (Claude Code 2.1.348, 2026-12-15): a synced skill appears under its bare name,
+// a plugin skill under plugin:skill, and a stripped or naturally tiny one as a "< 20" bound.
+const SKILL_LISTING_MARKDOWN = [
+  '## Context Usage',
+  '',
+  '**Model:** claude-opus-5-5  ',
+  '**Tokens:** 51.3k / 1m (5%)',
+  '',
+  '### Estimated usage by category',
+  '',
+  '| Category | Tokens | Percentage |',
+  '|----------|--------|------------|',
+  '| Skills | 8.4k | 0.8% |',
+  '| Free space | 915.7k | 91.6% |',
+  '',
+  '### Skills',
+  '',
+  '| Skill | Source | Tokens |',
+  '|-------|--------|--------|',
+  '| orchestration | User | ~340 |',
+  '| docs | claude.ai sync | < 20 |',
+  '| ponytail:ponytail-review | Plugin (ponytail) | ~150 |',
+  '| dataviz | Built-in | ~480 |',
+  '| init | Built-in | < 20 |',
+  ''
+].join('\n')
+
+describe('readSkillListing', () => {
+  it('reads the Skills total and every row with its source, marking bounded cells', () => {
+    expect(readSkillListing(parseContextMarkdown(SKILL_LISTING_MARKDOWN)!)).toEqual({
+      totalTokens: 8_400,
+      rows: [
+        { name: 'orchestration', source: 'User', tokens: 340, builtIn: false, bounded: false },
+        { name: 'docs', source: 'claude.ai sync', tokens: 20, builtIn: false, bounded: true },
+        {
+          name: 'ponytail:ponytail-review',
+          source: 'Plugin (ponytail)',
+          tokens: 150,
+          builtIn: false,
+          bounded: false
+        },
+        { name: 'dataviz', source: 'Built-in', tokens: 480, builtIn: true, bounded: false },
+        { name: 'init', source: 'Built-in', tokens: 20, builtIn: true, bounded: true }
+      ]
+    })
+  })
+
+  it('reads nothing when the Skills section is missing', () => {
+    const withoutSection = SKILL_LISTING_MARKDOWN.slice(
+      0,
+      SKILL_LISTING_MARKDOWN.indexOf('### Skills')
+    )
+    expect(readSkillListing(parseContextMarkdown(withoutSection)!)).toBeNull()
+  })
+
+  it('reads nothing when the Skills category is missing', () => {
+    const withoutCategory = SKILL_LISTING_MARKDOWN.replace('| Skills | 8.4k | 0.8% |\n', '')
+    expect(readSkillListing(parseContextMarkdown(withoutCategory)!)).toBeNull()
+  })
+
+  it('reads nothing when the Source column is gone, rather than count built-ins as yours', () => {
+    const renamed = SKILL_LISTING_MARKDOWN.replace(
+      '| Skill | Source | Tokens |',
+      '| Skill | Origin | Tokens |'
+    )
+    expect(readSkillListing(parseContextMarkdown(renamed)!)).toBeNull()
+  })
+
+  it('skips a row whose Tokens cell is unreadable', () => {
+    const broken = SKILL_LISTING_MARKDOWN.replace(
+      '| dataviz | Built-in | ~480 |',
+      '| x | User | n/a |'
+    )
+    expect(readSkillListing(parseContextMarkdown(broken)!)?.rows.map((row) => row.name)).toEqual([
+      'orchestration',
+      'docs',
+      'ponytail:ponytail-review',
+      'init'
+    ])
   })
 })
 
