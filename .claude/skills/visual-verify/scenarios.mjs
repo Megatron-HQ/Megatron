@@ -391,6 +391,10 @@ async function openResidentTax(window, app, mode = 'context-baseline') {
   await openUsagePanel(window, 'Resident tax')
 }
 
+// A Models Turns segment's label: "Opus 5.5, 14,163 turns · 100%, …" or "Sonnet 5.5, 1 turn · <1%, …".
+// The trailing " ·" keeps "tokens per turn", later in every label, from matching on its own.
+const TURNS_SEGMENT_LABEL = /\bturns? ·/
+
 async function setDarkTheme(window) {
   const isDark = await window.evaluate(() => document.documentElement.classList.contains('dark'))
   if (isDark) return
@@ -3196,7 +3200,7 @@ export const scenarios = [
     async run(window) {
       await openUsagePanel(window, 'Models')
       await window.waitForTimeout(MOTION_SETTLE_MS)
-      await window.getByRole('img', { name: /turns/ }).first().focus()
+      await window.getByRole('img', { name: TURNS_SEGMENT_LABEL }).first().focus()
       await window.getByRole('tooltip').waitFor()
       await window.waitForTimeout(MOTION_SETTLE_MS)
     }
@@ -3208,7 +3212,8 @@ export const scenarios = [
     screen: 'usage',
     async run(window) {
       await openUsagePanel(window, 'Models')
-      const turns = window.getByRole('img', { name: /turns/ })
+      // A model with one turn reads "1 turn": matching only "turns" stops the walk a segment early.
+      const turns = window.getByRole('img', { name: TURNS_SEGMENT_LABEL })
       const count = await turns.count()
       await turns.first().focus()
       for (let i = 1; i < count; i++) await window.keyboard.press('Tab')
