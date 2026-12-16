@@ -1727,6 +1727,42 @@ export const scenarios = [
     }
   },
   {
+    // A discovered repository's row offers Hide from Megatron on right-click; a granted folder's
+    // row (Megatron, in project-tree-fixture.mjs) leaves through Manage Folders and has no menu.
+    name: 'sidebar-project-hide-menu',
+    screen: 'sidebar',
+    async run(window, app) {
+      await enableProjectHierarchy(window, app)
+      await window.getByRole('button', { name: /^Megatron HQ\s*6$/ }).click()
+      await window.getByRole('button', { name: /^Megatron\s*3$/ }).click({ button: 'right' })
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+      if ((await window.getByRole('menu').count()) > 0)
+        throw new Error('A granted folder offered Hide from Megatron')
+      await window.getByRole('button', { name: /^Megatron-site\s*3$/ }).click({ button: 'right' })
+      await window.getByRole('menuitem', { name: 'Hide from Megatron' }).waitFor()
+    }
+  },
+  {
+    // The menu opens in a portal outside the collapsed sidebar's panel; choosing its item must
+    // still hide the folder rather than just put the panel away. The toast proves the hide ran.
+    name: 'sidebar-collapsed-hide-from-peek',
+    screen: 'sidebar',
+    async run(window, app) {
+      await app.evaluate(() =>
+        globalThis.megatronVisualFixtures.set('folders:hide', 'project-tree-ungranted')
+      )
+      await enableProjectHierarchy(window, app)
+      await window.getByRole('button', { name: /^Megatron HQ\s*6$/ }).click()
+      await collapseSidebar(window)
+      await window.getByRole('button', { name: 'Skills', exact: true }).hover()
+      const row = window.getByRole('button', { name: /^Megatron-site\s*3$/ })
+      await row.waitFor()
+      await row.click({ button: 'right' })
+      await window.getByRole('menuitem', { name: 'Hide from Megatron' }).click()
+      await window.getByText(/^Hid Megatron-site\./).waitFor()
+    }
+  },
+  {
     // A pick in a previewed sidebar switches the page: User in the Plugins preview, from Skills.
     name: 'sidebar-collapsed-preview-pick',
     screen: ['sidebar', 'plugin-inventory'],

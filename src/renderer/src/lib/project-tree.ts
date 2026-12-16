@@ -19,6 +19,8 @@ export interface ProjectTreeNode {
   defaultExpanded: boolean
   // Never folded away as an empty row: a grant, a warning, or an ancestor of either.
   pinned: boolean
+  // The user picked this folder in Manage Folders; it leaves through Remove there, not Hide.
+  granted: boolean
 }
 
 export interface ProjectCountEntry {
@@ -146,7 +148,8 @@ export function buildProjectTree(
       children: [],
       chain: [],
       defaultExpanded: false,
-      pinned: false
+      pinned: false,
+      granted: grantKeys.has(key)
     }
     nodes.set(key, node)
     return node
@@ -227,7 +230,8 @@ export function buildProjectTree(
         children: group(bucket, end, realAncestor),
         chain: chainBetween(first, start, end - 1),
         defaultExpanded: !realAncestor,
-        pinned: false
+        pinned: false,
+        granted: false
       })
     }
     return rows

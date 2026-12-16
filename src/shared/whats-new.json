@@ -1,4 +1,17 @@
 {
+  "0.6.4": {
+    "title": "Hide projects",
+    "highlights": [
+      {
+        "title": "Hide clones and old checkouts",
+        "body": "Right-click a repository in a Projects sidebar and choose Hide from Megatron. Show it again from Settings › Project folders.",
+        "action": {
+          "kind": "section",
+          "section": "skills"
+        }
+      }
+    ]
+  },
   "0.6.3": {
     "title": "Claude Code's real skill listing",
     "highlights": [
