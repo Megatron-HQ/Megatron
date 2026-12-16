@@ -1,12 +1,18 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ChevronRight, CircleAlert, FolderGit2 } from 'lucide-react'
-import type { Dispatch, SetStateAction } from 'react'
+import { ChevronRight, CircleAlert, EyeOff, FolderGit2 } from 'lucide-react'
+import type { Dispatch, ReactElement, SetStateAction } from 'react'
 import {
   matchesProjectRow,
   partitionFoldedChildren,
   type ProjectTreeNode
 } from '@/lib/project-tree'
 import { ProjectName } from '@/components/ProjectName'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger
+} from '@/components/ui/context-menu'
 import { cn } from '@/lib/utils'
 
 interface Selection {
@@ -24,6 +30,9 @@ interface ProjectNavigationProps {
   // Completes the trailing fold row: "3 without skills".
   emptyLabel: string
   unknown?: { count: number; selected: boolean; onSelect: () => void }
+  // Offered on a discovered repository's row: a clone or old checkout under a granted folder
+  // otherwise stays listed with no way to dismiss it short of moving it off disk.
+  onHide?: (path: string) => void
 }
 
 const GROUP_KEY = '$projects'
@@ -188,7 +197,8 @@ function ProjectNode({
   reduceMotion,
   onToggle
 }: NodeProps & { node: ProjectTreeNode }): React.JSX.Element {
-  const { selected, selection, expanded, onSelect, onItemHover } = navigation
+  const { selected, selection, expanded, onSelect, onItemHover, onHide } = navigation
+  const hide = onHide !== undefined && isHideable(node) ? () => onHide(node.path) : undefined
   const label = node.label
   const hasChildren = node.children.length > 0
   const exact = !hasChildren && node.kind === 'repository'
@@ -207,21 +217,53 @@ function ProjectNode({
   return (
     <div className="flex min-w-0 flex-col">
       {hasChildren ? (
-        <div
-          title={`${node.path}${unavailable ? ` — ${node.status === 'needs_access' ? 'Folder access required' : 'Unavailable; showing cached data'}` : ''}`}
-          onMouseEnter={(event) => onItemHover(event.currentTarget)}
-          className={cn(
-            'relative z-10 flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-xs transition-colors',
-            isSelected ? SELECTED : IDLE
-          )}
-        >
+        <HideMenu onHide={hide}>
+          <div
+            title={`${node.path}${unavailable ? ` — ${node.status === 'needs_access' ? 'Folder access required' : 'Unavailable; showing cached data'}` : ''}`}
+            onMouseEnter={(event) => onItemHover(event.currentTarget)}
+            className={cn(
+              'relative z-10 flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-xs transition-colors',
+              isSelected ? SELECTED : IDLE
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onSelect(node.path, exact)
+                onToggle(node.key)
+              }}
+              className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 text-left', FOCUS)}
+            >
+              {name}
+              {unavailable && (
+                <CircleAlert
+                  className="size-3 shrink-0"
+                  aria-label={
+                    node.status === 'needs_access' ? 'Needs folder access' : 'Unavailable'
+                  }
+                />
+              )}
+              <Count count={node.count} selected={isSelected} />
+            </button>
+            <Disclosure
+              label={`${label} repositories`}
+              expanded={open}
+              onClick={() => onToggle(node.key)}
+            />
+          </div>
+        </HideMenu>
+      ) : (
+        <HideMenu onHide={hide}>
           <button
             type="button"
-            onClick={() => {
-              onSelect(node.path, exact)
-              onToggle(node.key)
-            }}
-            className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 text-left', FOCUS)}
+            title={`${node.path}${unavailable ? ` — ${node.status === 'needs_access' ? 'Folder access required' : 'Unavailable; showing cached data'}` : ''}`}
+            onClick={() => onSelect(node.path, exact)}
+            onMouseEnter={(event) => onItemHover(event.currentTarget)}
+            className={cn(
+              'relative z-10 flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-left text-xs transition-colors',
+              FOCUS,
+              isSelected ? SELECTED : IDLE
+            )}
           >
             {name}
             {unavailable && (
@@ -231,35 +273,9 @@ function ProjectNode({
               />
             )}
             <Count count={node.count} selected={isSelected} />
+            <DisclosureSpacer />
           </button>
-          <Disclosure
-            label={`${label} repositories`}
-            expanded={open}
-            onClick={() => onToggle(node.key)}
-          />
-        </div>
-      ) : (
-        <button
-          type="button"
-          title={`${node.path}${unavailable ? ` — ${node.status === 'needs_access' ? 'Folder access required' : 'Unavailable; showing cached data'}` : ''}`}
-          onClick={() => onSelect(node.path, exact)}
-          onMouseEnter={(event) => onItemHover(event.currentTarget)}
-          className={cn(
-            'relative z-10 flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-left text-xs transition-colors',
-            FOCUS,
-            isSelected ? SELECTED : IDLE
-          )}
-        >
-          {name}
-          {unavailable && (
-            <CircleAlert
-              className="size-3 shrink-0"
-              aria-label={node.status === 'needs_access' ? 'Needs folder access' : 'Unavailable'}
-            />
-          )}
-          <Count count={node.count} selected={isSelected} />
-          <DisclosureSpacer />
-        </button>
+        </HideMenu>
       )}
       {hasChildren && (
         <Children open={open} reduceMotion={reduceMotion}>
@@ -298,6 +314,35 @@ function ProjectNode({
         </Children>
       )}
     </div>
+  )
+}
+
+// A granted folder leaves through Remove in Manage Folders; a generated group isn't a folder
+// Megatron recorded, so main would refuse to hide it.
+function isHideable(node: ProjectTreeNode): boolean {
+  return node.kind === 'repository' && !node.granted
+}
+
+// Without `onHide` the row renders untouched, so rows that can't be hidden get no menu at all.
+// `asChild` keeps the row itself as the trigger: no wrapper node between it and the glide highlight.
+function HideMenu({
+  onHide,
+  children
+}: {
+  onHide: (() => void) | undefined
+  children: ReactElement
+}): React.JSX.Element {
+  if (onHide === undefined) return children
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem onSelect={onHide}>
+          <EyeOff />
+          Hide from Megatron
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 

@@ -343,6 +343,26 @@ describe('project tree', () => {
     expect(byLabel.get('gone')!.pinned).toBe(true)
     expect(byLabel.get('gone')!.children[0].pinned).toBe(false)
   })
+
+  it('marks only granted folders as granted, a granted repository included', () => {
+    const tree = buildProjectTree(
+      [grant('/HQ'), grant('/HQ/mine')],
+      [repo('/HQ/mine'), repo('/HQ/clone'), repo('/HQ/mine/nested')],
+      []
+    )
+    const byLabel = new Map(tree[0].children.map((node) => [node.label, node]))
+    expect(tree[0].granted).toBe(true)
+    expect(byLabel.get('mine')!.granted).toBe(true)
+    expect(byLabel.get('clone')!.granted).toBe(false)
+    expect(byLabel.get('mine')!.children[0].granted).toBe(false)
+  })
+
+  it('never marks a generated group as granted', () => {
+    const tree = buildProjectTree([], [repo(`${home}/go/src/a`), repo(`${home}/go/src/b`)], [], {
+      home
+    })
+    expect(tree[0]).toMatchObject({ kind: 'group', granted: false })
+  })
 })
 
 describe('folded empty projects', () => {
