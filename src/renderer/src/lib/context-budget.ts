@@ -2,26 +2,22 @@ import type { ContextBudget, SkillRow } from '../../../shared/ipc'
 
 export const HEAVIEST_SKILLS_LIMIT = 5
 
-// Below this fraction of budget.limit, the sidebar's status dot reads 'ok'. Above it (but not yet
-// over), it reads 'warning' — an early heads-up below the hard 'over' line ContextBudgetDialog
-// already draws at budget.used > budget.limit.
-export const BUDGET_WARNING_THRESHOLD = 0.8
-
-export type ContextBudgetStatus = 'ok' | 'warning' | 'over'
+// Only /context can say whether Claude Code stripped descriptions: the estimate alone gives no
+// verdict (docs/skill-scanner.md, Skill listing budget).
+export type ContextBudgetStatus = 'unmeasured' | 'intact' | 'stripped'
 
 export function budgetStatus(budget: ContextBudget): ContextBudgetStatus {
-  if (budget.limit <= 0) return 'ok' // pre-scan state, mirrors ContextBudgetDialog's `over` guard
-  if (budget.used > budget.limit) return 'over'
-  if (budget.used / budget.limit > BUDGET_WARNING_THRESHOLD) return 'warning'
-  return 'ok'
+  if (budget.measured === null) return 'unmeasured'
+  return budget.measured.strippedSkillIds.length > 0 ? 'stripped' : 'intact'
 }
 
 // Mirrors getContextBudget()'s WHERE source_type IN ('global','plugin') in queries.ts —
 // project skills don't count toward the budget, so they're excluded here too.
 //
-// Sorted unused-first, then heaviest-first within each group — Claude Code strips descriptions
-// from its least-used skills before its biggest ones when a listing goes over budget, so a large
-// but frequently-used skill is safe while a small, never-used one is the real waste.
+// Sorted unused-first, then heaviest-first within each group: over budget, Claude Code strips
+// descriptions from rarely used skills first (seen 2026-12-15: a half-size budget stripped
+// domain-modeling, foglamp-scan, grilling and orchestration), so a large but frequently-used skill
+// is safe while a never-used one is the real waste.
 //
 // A skill with hook_events is excluded outright, even at 0 invocations: its plugin runs via a
 // Claude Code hook, not the Skill tool, so "0 uses" doesn't mean dead weight — it means Megatron

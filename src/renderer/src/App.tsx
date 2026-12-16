@@ -79,11 +79,10 @@ type SkillBackTarget = 'inventory' | 'usage-skills' | 'usage-skills-dialog'
 type McpBackTarget = 'inventory' | 'usage-mcp'
 
 // Real value always arrives from the listSkills IPC round-trip almost immediately; this only
-// covers the brief pre-response instant, so it deliberately doesn't guess at the real limit
-// (that constant is derived in src/main/db/queries.ts from the binary-sourced formula).
+// covers the brief pre-response instant.
 const DEFAULT_CONTEXT_BUDGET: ContextBudget = {
   used: 0,
-  limit: 0,
+  measured: null,
   excludedTokens: 0,
   excludedCount: 0,
   userInvocableOnlyTokens: 0,

@@ -107,6 +107,7 @@ import {
 import { createInventoryWatcher, inventoryWatchRoots } from './inventory-watcher'
 import { findNewestRecordedRequest } from './ingest/recorded-request'
 import { latestContextBaseline, mcpDefinitionTokens, measureContextBaseline } from './context-usage'
+import { composeContextBudget } from './skill-listing-budget'
 import {
   getMcpServerDetail,
   listMcpServers,
@@ -565,7 +566,12 @@ app.whenReady().then(() => {
       scanComplete,
       scanSummary,
       scanActivity: scanSession.current(),
-      contextBudget: getContextBudget(getDb()),
+      // Reads the last /context run only; the skills list never starts one.
+      contextBudget: composeContextBudget(
+        getContextBudget(getDb()),
+        latestContextBaseline(),
+        skills
+      ),
       usesSince: usageHistorySince(getDb())
     }
   })

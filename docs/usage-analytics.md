@@ -284,7 +284,10 @@ prompt, tool schemas, deferred tools) anyway. So the panel has two sources and s
   SessionStart hooks, so the panel first shows what it starts and runs only after a one-time
   confirmation (`residentTaxConfirmed` in `preferences.json`). Upgraders see it too, and the MCP
   check's confirmation doesn't count: `claude mcp list` runs no hooks. After that, run on the
-  panel's first open per launch and on Refresh, held in memory.
+  panel's first open per launch, on Refresh, and on the skill budget dialog's Check (which shows
+  the same explanation and records the same confirmation), held in memory. The skills list reads
+  the latest run for its listing verdict (`docs/skill-scanner.md`, Skill listing budget) and never
+  starts one.
   Parsed generically, so a category Claude Code adds later passes through. Rejected: `--bare`,
   which skips CLAUDE.md and hooks.
 - **Per-item detail:** the first `repl_main_thread` request of the newest interactive transcript,
