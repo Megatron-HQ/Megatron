@@ -79,16 +79,35 @@ Four details any estimator must match:
 - The description is capped at 1,536 chars before counting (the binary's
   `skillListingMaxDescChars`), or the estimate overstates long descriptions.
 
-Claude Code truncates the skill listing at `contextWindow(200000) × 4 × 0.01` = 8,000 chars; that
-`4` is its own internal constant, unrelated to ours. `CONTEXT_BUDGET_LIMIT` divides those 8,000
-chars by `CHARS_PER_TOKEN` so `used` and `limit` stay in the same units.
+Re-checked 2026-12-15 (Claude Code 2.1.348): across the same 27 enabled global and plugin skills,
+the estimate summed to 5,728 and `/context` to about 5,860 (98%).
 
-`1536`, `0.01`, `200000`, and that inner `4` are undocumented detail from one build of Claude Code,
-not a public contract: corroboration for Megatron's heuristic, nothing it depends on staying fixed.
+`1536` is undocumented detail from one build of Claude Code, not a public contract.
 
-**Known limitation:** `200000` is hardcoded. The real budget scales with the session's context
-window and the `skillListingBudgetFraction` setting, which an offline scan can't know, so the budget
-ratio overstates how "over" a listing is on an extended-context session.
+## Skill listing budget
+
+Claude Code budgets its skill listing (`skillListingBudgetFraction`, default `0.01`). Over budget it
+keeps every skill but lists the least-used ones by name only. Verified with free `/context` runs on
+2026-12-15 (Claude Code 2.1.348), passing the fraction through `--settings`:
+
+- At `0.01`, the 8.4K-token listing (5.9K the user's, 2.5K built-in) was not stripped, on a 1M
+  window and on a 400K one.
+- At `0.005`, the same 4 skills were stripped on both windows; at `0.0025`, all 27. So the budget
+  does not follow the session's context window, and no current model has the 200K window the
+  binary's `contextWindow × 4 × fraction` chars suggested.
+- Built-in skills kept their descriptions in every run.
+- A stripped skill's `/context` row drops to the `< 20` bound.
+
+**Locked:** the over/under verdict comes only from `/context` (`composeContextBudget` in
+`src/main/skill-listing-budget.ts`): a scanned skill is stripped when its row shows a `< N` bound
+while Megatron estimates it at 40 tokens or more, which a naturally tiny skill never reaches. A row
+matches a skill by name (a synced skill is listed under its bare name) and by its Source label, and
+an ambiguous row matches nothing. Without a `/context` run this launch, the sidebar shows the
+estimate with no verdict.
+
+Rejected: a predicted limit from the window and `skillListingBudgetFraction`. The formula already
+changed under Megatron once, and the setting merges across managed, user and project scopes that
+`/context` resolves for free.
 
 ## Linting
 

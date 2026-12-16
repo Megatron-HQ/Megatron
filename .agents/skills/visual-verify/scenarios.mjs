@@ -2097,13 +2097,54 @@ export const scenarios = [
     }
   },
   {
-    // Sidebar's "N EST. tokens" readout button → the explainer modal (stat, budget
-    // derivation, heaviest-skills breakdown).
+    // Sidebar's "N EST. tokens" readout button → the explainer modal before /context has run:
+    // the estimate, no verdict, and its button: "Run /context" with the first-run explanation, or
+    // "Check with /context" once an earlier Resident tax scenario confirmed in this profile.
     name: 'context-budget-dialog-open',
     screen: 'context-budget-dialog',
     async run(window) {
       await window.getByRole('button', { name: /EST\. tokens$/i }).click()
       await window.getByText('Never used, heaviest first').waitFor()
+      await window.getByRole('button', { name: /^(Run|Check with) \/context$/ }).waitFor()
+    }
+  },
+  {
+    // After /context: the measured total, its built-in share, and no description stripped.
+    name: 'context-budget-dialog-intact',
+    screen: 'context-budget-dialog',
+    async run(window, app) {
+      await app.evaluate(() =>
+        globalThis.megatronVisualFixtures.set('skills:list', 'context-budget-intact')
+      )
+      await window.reload()
+      await window.getByRole('button', { name: '8.4K tokens', exact: true }).click()
+      await window.getByText('All descriptions are intact').waitFor()
+    }
+  },
+  {
+    // /context listed two skills by name only: they're named, with the ways to fix it.
+    name: 'context-budget-dialog-stripped',
+    screen: 'context-budget-dialog',
+    async run(window, app) {
+      await app.evaluate(() =>
+        globalThis.megatronVisualFixtures.set('skills:list', 'context-budget-stripped')
+      )
+      await window.reload()
+      await window.getByRole('button', { name: '8.4K tokens', exact: true }).click()
+      await window.getByText('2 skills listed by name only').waitFor()
+    }
+  },
+  {
+    // The readout's danger dot and its tooltip once /context shows stripped descriptions.
+    name: 'sidebar-budget-stripped-tooltip',
+    screen: 'sidebar',
+    async run(window, app) {
+      await app.evaluate(() =>
+        globalThis.megatronVisualFixtures.set('skills:list', 'context-budget-stripped')
+      )
+      await window.reload()
+      await window.getByRole('button', { name: '8.4K tokens', exact: true }).hover()
+      await window.getByRole('tooltip', { name: 'Some descriptions stripped' }).waitFor()
     }
   },
   {

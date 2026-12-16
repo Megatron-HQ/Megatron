@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3'
 import { INVOCATION_PAGE_SIZE, MAX_INVOCATION_OFFSET } from '../../shared/ipc'
 import { dirname, join, resolve, sep } from 'path'
-import { CHARS_PER_TOKEN } from '../ingest/skill-parser'
 import { readPluginEnablement } from '../ingest/claude-settings'
 import { knownSkillInvocationsSql } from './known-calls'
 import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
@@ -10,7 +9,7 @@ import type {
   ActivityBucketDetails,
   ActivityStats,
   ActivityWindow,
-  ContextBudget,
+  ContextBudgetEstimate,
   LintFindingRow,
   LintSeverity,
   ModelStats,
@@ -718,17 +717,9 @@ export function getSkillInvocationSlice(
   })
 }
 
-// Claude Code's real truncation threshold is 8,000 characters — from its compiled binary:
-// budget_chars = floor(contextWindow(200000) × 4 × 0.01). That inner ×4 is Claude Code's own
-// verified internal chars-per-token constant for this comparison; it's unrelated to, and
-// unchanged by, our own CHARS_PER_TOKEN calibration (skill-parser.ts) below. Dividing by
-// CHARS_PER_TOKEN instead of a hardcoded 4 keeps `used` (SUM of est_listing_tokens, which is
-// also in CHARS_PER_TOKEN units) and `limit` in the same units, so the over/warning/ok comparison
-// in context-budget.ts's budgetStatus() stays exactly as correct as it was under chars/4 — only
-// the displayed numbers changed when CHARS_PER_TOKEN was recalibrated from 4 to 3.
-export const CONTEXT_BUDGET_LIMIT = Math.floor(Math.floor(200000 * 4 * 0.01) / CHARS_PER_TOKEN)
-
-export function getContextBudget(db: Database.Database): ContextBudget {
+// The offline estimate only. No limit: Claude Code's listing budget isn't predictable offline
+// (docs/skill-scanner.md, Skill listing budget), so the over/under verdict comes from /context.
+export function getContextBudget(db: Database.Database): ContextBudgetEstimate {
   // The two audit buckets are mutually exclusive: a disabled skill that is also
   // model_invocable = 0 counts only under excluded* — disabled is the stronger statement.
   const row = db
@@ -752,7 +743,7 @@ export function getContextBudget(db: Database.Database): ContextBudget {
     userInvocableOnlyTokens: number
     userInvocableOnlyCount: number
   }
-  return { ...row, limit: CONTEXT_BUDGET_LIMIT }
+  return row
 }
 
 // One row per plugin identity (name+marketplace) — plugin_registry is one-to-many on install, so

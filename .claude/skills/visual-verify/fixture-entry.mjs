@@ -258,6 +258,32 @@ globalThis.megatronVisualFixtures = {
       }
       if (mode.startsWith('project-tree')) return projectTreeFixture(channel, args, result, mode)
       if (mode === 'mcp-actions') return mcpActionsFixture(channel, args, result)
+      // A measured skill listing without running /context (the context-baseline fixture stands in
+      // for the handler, so main never records a run): Claude Code 2.1.348's real split, 8.4K with
+      // 2.5K built in. 'stripped' lists the first two listed skills by name only.
+      if (channel === 'skills:list' && mode.startsWith('context-budget-')) {
+        const listed = result.skills.filter(
+          (skill) =>
+            (skill.source_type === 'global' || skill.source_type === 'plugin') &&
+            skill.disabled_reason === null &&
+            skill.model_invocable === 1
+        )
+        return {
+          ...result,
+          contextBudget: {
+            ...result.contextBudget,
+            measured: {
+              totalTokens: 8_400,
+              builtInTokens: 2_500,
+              strippedSkillIds:
+                mode === 'context-budget-stripped'
+                  ? listed.slice(0, 2).map((skill) => skill.id)
+                  : [],
+              measuredAt: new Date(Date.now() - 5 * 60_000).toISOString()
+            }
+          }
+        }
+      }
       // A checked table without running claude mcp list, which would start this machine's servers:
       // the real rows, each given one of the statuses in turn.
       if (channel === 'mcp:list' && mode === 'mcp-checked') {

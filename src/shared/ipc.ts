@@ -233,9 +233,23 @@ export interface InventorySkillRow extends SkillRow {
   stale: boolean
 }
 
+// Claude Code's own skill listing from this launch's latest /context run (never stored:
+// docs/usage-analytics.md, Resident tax). Claude Code doesn't drop skills over its listing budget,
+// it strips their descriptions, and /context shows exactly which ones it stripped: so this is the
+// only over/under verdict Megatron gives (docs/skill-scanner.md, Skill listing budget).
+export interface MeasuredSkillListing {
+  // Claude Code's Skills category: every listed skill, built-in ones included.
+  totalTokens: number
+  builtInTokens: number
+  // Scanned skills whose description Claude Code stripped, in /context's order.
+  strippedSkillIds: number[]
+  measuredAt: string
+}
+
 export interface ContextBudget {
+  // Megatron's offline estimate: global and plugin skills only, no built-in skills, no verdict.
   used: number
-  limit: number
+  measured: MeasuredSkillListing | null
   // Sum of est_listing_tokens, and count, of global/plugin skills excluded from `used`
   // because disabled_reason is set — the audit line under the budget in ContextBudgetDialog.
   excludedTokens: number
@@ -246,6 +260,9 @@ export interface ContextBudget {
   userInvocableOnlyTokens: number
   userInvocableOnlyCount: number
 }
+
+// What the index alone can say; the measurement joins it in the skills:list handler.
+export type ContextBudgetEstimate = Omit<ContextBudget, 'measured'>
 
 export interface ScanActivity {
   id: number
