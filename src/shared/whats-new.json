@@ -1,18 +1,23 @@
 {
+  "next": {
+    "title": "Hide projects",
+    "highlights": [
+      {
+        "title": "Hide clones and old checkouts",
+        "body": "Right-click a repository in a Projects sidebar and choose Hide from Megatron. Show it again from Settings › Project folders.",
+        "action": {
+          "kind": "section",
+          "section": "skills"
+        }
+      }
+    ]
+  },
   "0.6.3": {
     "title": "Claude Code's real skill listing",
     "highlights": [
       {
         "title": "See which skills Claude Code lists by name only",
         "body": "The skill budget readout now checks Claude Code's own /context and names any skill whose description it dropped, instead of guessing a limit.",
-        "action": {
-          "kind": "section",
-          "section": "skills"
-        }
-      },
-      {
-        "title": "Hide clones and old checkouts",
-        "body": "Right-click a repository in a Projects sidebar and choose Hide from Megatron. Show it again from Settings › Project folders.",
         "action": {
           "kind": "section",
           "section": "skills"
