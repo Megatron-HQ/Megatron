@@ -40,6 +40,9 @@ Release and updates section here covers their security consequences.
   It reports present, absent or unknown and never reads or runs the file. Like CLI discovery, this is
   a separate capability from `isPathAllowed()`. Threat: a crafted command name turning the lookup
   into a probe of arbitrary paths, or a stat on a share blocking or prompting for credentials.
+- Project discovery reads `.gitignore` files and a checkout's `info/exclude` as text through
+  `permissions.ts`, each capped at 256 KiB, and never runs `git` (`git-ignore-rules.ts`). Threat: a
+  cloned repository's own config (`core.fsmonitor`, hooks) executes code whenever Git runs in it.
 - Cost aggregation uses objects without prototypes, including inner model buckets.
 
 ### Config root
