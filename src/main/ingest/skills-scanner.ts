@@ -18,7 +18,11 @@ import {
   isProjectDiscoveryExcluded
 } from './project-discovery'
 import { createGitRepos, type GitRepos } from './git-repos'
-import { isHiddenProject } from '../../shared/project-path'
+import {
+  isHiddenProject,
+  isWithinProjectPath,
+  normalizeProjectPath
+} from '../../shared/project-path'
 import { isLoadedSyncBucket, signedInSyncBucket } from './sync-buckets'
 
 export interface SkillRoot {
@@ -156,12 +160,20 @@ export function scanSkills(
   userSettingsPath?: string,
   previousProjects: ProjectFolder[] = [],
   repos: GitRepos = createGitRepos({ locations: [], claudeCodeFolders: [] }),
-  hiddenProjects: readonly string[] = []
+  hiddenProjects: readonly string[] = [],
+  sessionFolders: readonly string[] | null = []
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const discovery =
     roots === undefined
-      ? discoverProjects(getGrantedPaths(), previousProjects, undefined, repos, hiddenProjects)
+      ? discoverProjects(
+          getGrantedPaths(),
+          previousProjects,
+          undefined,
+          repos,
+          hiddenProjects,
+          sessionFolders
+        )
       : undefined
   roots ??= defaultSkillRoots(discovery)
   let partial = roots.some((root) => root.discoveryIncomplete === true)
@@ -185,17 +197,35 @@ export function scanSkills(
     source_type: SkillRoot['sourceType']
     project_root: string | null
   }[]
+  // Skill folders inside an ignored folder: dropped below, and never re-added as a sweep root.
+  const ignoredSkillRoots = new Set<string>()
   if (discovery) {
     const isMissingProject = createMissingProjectCheck()
     const missingProjects = new Map<string, boolean>()
     const readableProjects = new Map<string, boolean>()
     const skippedProjects = new Set([...discovery.skippedWorktrees, ...discovery.gitDirHolders])
+    // A folder inside an ignored one stays when the walk still lists it: a direct grant.
+    const listedProjects = new Set(
+      discovery.projects.map((project) => normalizeProjectPath(project.path))
+    )
+    const isIgnoredProject = (path: string): boolean =>
+      isHiddenProject(path, discovery.ignoredFolders) &&
+      !listedProjects.has(normalizeProjectPath(path))
+    // A package without its own checkout is owned by the repository around it, which stays listed.
+    const isIgnoredSkillDirectory = (sourcePath: string): boolean =>
+      isHiddenProject(sourcePath, discovery.ignoredFolders) &&
+      !discovery.projects.some(
+        (project) =>
+          isHiddenProject(project.path, discovery.ignoredFolders) &&
+          isWithinProjectPath(sourcePath, project.path)
+      )
     const shouldDiscardProject = (path: string): boolean => {
       let missing = missingProjects.get(path)
       if (missing === undefined) {
         missing =
           skippedProjects.has(path) ||
           isHiddenProject(path, hiddenProjects) ||
+          isIgnoredProject(path) ||
           isProjectDiscoveryExcluded(path) ||
           isMissingProject(path)
         missingProjects.set(path, missing)
@@ -216,9 +246,13 @@ export function scanSkills(
           skill.source_type === 'project' &&
           skill.project_root !== null &&
           (shouldDiscardProject(skill.project_root) ||
+            isIgnoredSkillDirectory(skill.source_path) ||
             isRemovedSkillDirectory(skill.project_root, skill.source_path))
       )
       .map((skill) => dirname(skill.source_path))
+    for (const skill of previous)
+      if (skill.source_type === 'project' && isIgnoredSkillDirectory(skill.source_path))
+        ignoredSkillRoots.add(dirname(skill.source_path))
     if (excludedRootDirectories.length > 0) {
       assertConfigRootAvailable()
       writeSkillScan(db, 'project', [], excludedRootDirectories)
@@ -226,6 +260,7 @@ export function scanSkills(
   }
   for (const skill of previous) {
     const priorRoot = dirname(skill.source_path)
+    if (ignoredSkillRoots.has(priorRoot)) continue
     const covering = roots.find(
       (root) =>
         root.sourceType === skill.source_type &&

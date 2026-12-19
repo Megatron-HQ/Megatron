@@ -11,6 +11,13 @@ import {
 } from '../permissions'
 import type { SkillRoot } from './skills-scanner'
 import { createGitRepos, type GitRepos } from './git-repos'
+import {
+  emptyIgnoreScope,
+  readDirectoryIgnoreRules,
+  readRepositoryExcludeRules,
+  readRepositoryIgnoreCase,
+  type IgnoreScope
+} from './git-ignore-rules'
 
 const SKIP_DIRECTORIES = new Set(
   [
@@ -105,6 +112,31 @@ export interface ProjectDiscovery {
   // Worktrees found under a grant that contribute no skills of their own.
   skippedWorktrees: string[]
   gitDirHolders: string[]
+  // Folders the walk left out because their repository's ignore rules exclude them.
+  ignoredFolders: string[]
+}
+
+// Git's own rules for a checkout: info/exclude, overridden by the root .gitignore.
+function checkoutIgnoreScope(checkout: string): IgnoreScope {
+  const empty = emptyIgnoreScope(readRepositoryIgnoreCase(checkout))
+  const exclude = readRepositoryExcludeRules(checkout)
+  const gitignore = readDirectoryIgnoreRules(checkout)
+  const withExclude = exclude === null ? empty : empty.withRules(checkout, exclude)
+  return gitignore === null ? withExclude : withExclude.withRules(checkout, gitignore)
+}
+
+// Rules apply only inside a checkout: Git reads no .gitignore outside a repository, and a nested
+// repository starts over with its own rules.
+function directoryIgnoreScope(
+  directoryPath: string,
+  isCheckout: boolean,
+  hasGitignore: boolean,
+  inherited: IgnoreScope | null
+): IgnoreScope | null {
+  if (isCheckout) return checkoutIgnoreScope(directoryPath)
+  if (inherited === null || !hasGitignore) return inherited
+  const gitignore = readDirectoryIgnoreRules(directoryPath)
+  return gitignore === null ? inherited : inherited.withRules(directoryPath, gitignore)
 }
 
 interface WalkScope {
@@ -128,7 +160,11 @@ export function discoverProjects(
   previous: ProjectFolder[] = [],
   limits = PROJECT_DISCOVERY_LIMITS,
   repos: GitRepos = createGitRepos({ locations: [], claudeCodeFolders: [] }),
-  hidden: readonly string[] = []
+  hidden: readonly string[] = [],
+  // Working directories of Claude Code sessions: an ignored folder holding one is still walked,
+  // since Claude Code loads the skills of a folder it is started in. Null when they couldn't be
+  // read: without that evidence no folder is left out.
+  sessionFolders: readonly string[] | null = []
 ): ProjectDiscovery {
   const projects = new Map<string, ProjectFolder>()
   const roots = new Map<string, SkillRoot>()
@@ -142,6 +178,23 @@ export function discoverProjects(
   const orphans = new Map<string, HeldBack>()
   const containers = new Map<string, string>()
   const gitDirHolders = new Set<string>()
+  const ignoredFolders = new Map<string, string>()
+  // A folder holding a session or a direct grant is walked, so a grant inside an ignored folder
+  // keeps the repository around it as its owner.
+  const holdsKeptFolder = (directoryPath: string, canonical: string | null): boolean =>
+    [...(sessionFolders ?? []), ...grants].some(
+      (folder) =>
+        isWithinProjectPath(folder, directoryPath) ||
+        (canonical !== null && isWithinProjectPath(folder, canonical))
+    )
+  const isIgnoredChild = (rules: IgnoreScope | null, child: string): boolean => {
+    if (sessionFolders === null || rules === null || !rules.ignoresDirectory(child)) return false
+    const canonical = allowedRealpathSync(child)
+    if (holdsKeptFolder(child, canonical)) return false
+    const location = canonical ?? child
+    ignoredFolders.set(pathKey(location), location)
+    return true
+  }
   let incomplete = false
   const uncertainPaths: string[] = []
   const isDiscoveryUncertain = (path: string): boolean =>
@@ -159,13 +212,15 @@ export function discoverProjects(
     if (!roots.has(pathKey(dir)))
       roots.set(pathKey(dir), { dir, sourceType: 'project', projectRoot })
   }
-  // `asCheckout` enters a held-back folder that discovery chose to keep (see below).
+  // `asCheckout` enters a held-back folder that discovery chose to keep (see below). `inherited`
+  // holds the ignore rules of the checkout around this folder, null outside every checkout.
   function walk(
     directoryPath: string,
     depth: number,
     owner: string | undefined,
     scope: WalkScope,
-    asCheckout = false
+    asCheckout = false,
+    inherited: IgnoreScope | null = null
   ): void {
     const { grant, unavailable } = scope
     if (depth > limits.maxDepth || visited.size >= limits.maxDirectories) {
@@ -239,13 +294,16 @@ export function discoverProjects(
       })
     if (isRepository) addRoot(join(directoryPath, '.claude', 'skills'), canonical)
     if (hasSkills) addRoot(join(directoryPath, '.claude', 'skills'), owningProject ?? grant)
+    const rules = directoryIgnoreScope(directoryPath, hasGit, names.has('.gitignore'), inherited)
 
     for (const { name, type } of directory.entries) {
       if (shouldSkipDirectory(name)) continue
       if (type === 'file') continue
       const child = join(directoryPath, name)
       if (type === 'directory') {
-        walk(child, depth + 1, owningProject, scope)
+        // Git treats a link as a file, so only a real directory is matched against the rules.
+        if (!isIgnoredChild(rules, child))
+          walk(child, depth + 1, owningProject, scope, false, rules)
         continue
       }
       const stats = allowedStatSync(child)
@@ -253,7 +311,7 @@ export function discoverProjects(
         unavailable(child)
         continue
       }
-      if (stats.isDirectory()) walk(child, depth + 1, owningProject, scope)
+      if (stats.isDirectory()) walk(child, depth + 1, owningProject, scope, false, rules)
     }
   }
 
@@ -375,6 +433,8 @@ export function discoverProjects(
     if (
       !covered ||
       isExcluded(entry.path) ||
+      // Left out on purpose, not unread: an unreadable ignored clone stays out too.
+      isHiddenProject(entry.path, [...ignoredFolders.values()]) ||
       isMissingProject(entry.path) ||
       (entry.kind === 'folder' && !grants.some((grant) => key === pathKey(grant)))
     )
@@ -406,6 +466,7 @@ export function discoverProjects(
       (checkout) => projects.get(pathKey(checkout.path))?.kind === 'repository'
     ),
     skippedWorktrees,
-    gitDirHolders: [...gitDirHolders]
+    gitDirHolders: [...gitDirHolders],
+    ignoredFolders: [...ignoredFolders.values()]
   }
 }
