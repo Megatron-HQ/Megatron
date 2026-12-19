@@ -1077,3 +1077,269 @@ describe('git worktrees', () => {
     expect(discoverProjects([root]).worktrees).toEqual([])
   })
 })
+
+describe('gitignored folders', () => {
+  const addRepository = (directory: string): void => {
+    mkdirSync(join(directory, '.git'), { recursive: true })
+  }
+  const addSkill = (directory: string): string => {
+    const skills = join(directory, '.claude', 'skills')
+    mkdirSync(join(skills, 'deploy'), { recursive: true })
+    writeFileSync(
+      join(skills, 'deploy', 'SKILL.md'),
+      '---\nname: deploy\ndescription: Deploy\n---\n'
+    )
+    return skills
+  }
+  const listed = (result: ReturnType<typeof discoverProjects>): string[] =>
+    result.projects.map((entry) => entry.path).sort()
+  const projectRoots = (result: ReturnType<typeof discoverProjects>): string[] =>
+    [...new Set(result.skillRoots.map((entry) => entry.projectRoot))].sort() as string[]
+
+  let repo: string
+  let clone: string
+  beforeEach(() => {
+    repo = join(root, 'repo')
+    clone = join(repo, '.qa', 'clone')
+    addRepository(repo)
+    addSkill(repo)
+    addRepository(clone)
+    addSkill(clone)
+  })
+
+  it('leaves out a clone inside a folder its repository ignores', () => {
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    const result = discoverProjects([root])
+
+    expect(listed(result)).toEqual([repo, root].sort())
+    expect(projectRoots(result)).toEqual([repo, root].sort())
+    expect(result.ignoredFolders).toEqual([join(repo, '.qa')])
+  })
+
+  it("reads ignore rules from the repository's info/exclude", () => {
+    mkdirSync(join(repo, '.git', 'info'))
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), '.qa/\n')
+
+    expect(listed(discoverProjects([root]))).not.toContain(clone)
+  })
+
+  it('applies a nested .gitignore to its own subtree', () => {
+    const scratchClone = join(repo, 'pkg', 'scratch', 'clone')
+    addRepository(scratchClone)
+    addSkill(scratchClone)
+    writeFileSync(join(repo, 'pkg', '.gitignore'), 'scratch/\n')
+
+    const result = discoverProjects([root])
+
+    expect(listed(result)).toContain(clone)
+    expect(listed(result)).not.toContain(scratchClone)
+  })
+
+  it('applies no .gitignore found outside a git checkout', () => {
+    writeFileSync(join(root, '.gitignore'), 'repo/\n')
+
+    expect(listed(discoverProjects([root]))).toContain(repo)
+  })
+
+  it("does not apply a repository's rules inside a nested repository", () => {
+    const nested = join(repo, 'sub')
+    const cached = join(nested, 'cache', 'tool')
+    addRepository(nested)
+    addRepository(cached)
+    addSkill(cached)
+    writeFileSync(join(repo, '.gitignore'), 'cache/\n')
+
+    expect(listed(discoverProjects([root]))).toContain(cached)
+  })
+
+  it('walks an ignored folder Claude Code has run a session in', () => {
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    const result = discoverProjects([root], [], undefined, undefined, [], [join(clone, 'src')])
+
+    expect(listed(result)).toContain(clone)
+    expect(projectRoots(result)).toContain(clone)
+    expect(result.ignoredFolders).toEqual([])
+  })
+
+  it('keeps sibling ignored folders out while walking toward a session folder', () => {
+    const old = join(repo, '.qa', 'old')
+    addRepository(old)
+    addSkill(old)
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    const result = discoverProjects([root], [], undefined, undefined, [], [clone])
+
+    expect(listed(result)).toContain(clone)
+    expect(listed(result)).not.toContain(old)
+  })
+
+  it('applies no ignore rules when session folders could not be read', () => {
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    const result = discoverProjects([root], [], undefined, undefined, [], null)
+
+    expect(listed(result)).toContain(clone)
+    expect(result.ignoredFolders).toEqual([])
+  })
+
+  it('keeps a directly granted package inside an ignored folder owned by its repository', () => {
+    const scratch = join(repo, '.qa', 'scratch')
+    const skills = addSkill(scratch)
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+    grantPath(scratch)
+
+    const root_ = discoverProjects([root, scratch]).skillRoots.find((entry) => entry.dir === skills)
+
+    expect(root_?.projectRoot).toBe(repo)
+  })
+
+  it('does not restore an unreadable ignored clone from the cached catalog', () => {
+    const before = discoverProjects([root])
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+    const readEntries = permissions.readAllowedDirectoryEntries
+    const read = permissions.readAllowedDirectory
+    vi.spyOn(permissions, 'readAllowedDirectoryEntries').mockImplementation((path, limit) =>
+      path === clone ? { status: 'unavailable', entries: [] } : readEntries(path, limit)
+    )
+    vi.spyOn(permissions, 'readAllowedDirectory').mockImplementation((path, limit) =>
+      path === clone ? { status: 'unavailable', entries: [] } : read(path, limit)
+    )
+
+    expect(listed(discoverProjects([root], before.projects))).not.toContain(clone)
+  })
+
+  it('does not walk an ignored folder for a session that ran above it', () => {
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    expect(listed(discoverProjects([root], [], undefined, undefined, [], [repo]))).not.toContain(
+      clone
+    )
+  })
+
+  it('still lists a directly granted folder inside an ignored one', () => {
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+    grantPath(clone)
+
+    const result = discoverProjects([root, clone])
+
+    expect(listed(result)).toContain(clone)
+    expect(projectRoots(result)).toContain(clone)
+  })
+
+  it("keeps the repository's own skills when its .gitignore ignores .claude/", () => {
+    const packageSkills = addSkill(join(repo, 'packages', 'web'))
+    writeFileSync(join(repo, '.gitignore'), '.claude/\n')
+
+    const roots = discoverProjects([root]).skillRoots.map((entry) => entry.dir)
+
+    expect(roots).toContain(join(repo, '.claude', 'skills'))
+    expect(roots).toContain(packageSkills)
+  })
+
+  it('keeps the link to a worktree checked out in an ignored folder', () => {
+    const worktree = join(repo, '.worktrees', 'feature')
+    const entry = join(repo, '.git', 'worktrees', 'feature')
+    mkdirSync(entry, { recursive: true })
+    writeFileSync(join(entry, 'commondir'), '../..\n')
+    writeFileSync(join(entry, 'gitdir'), `${join(worktree, '.git')}\n`)
+    writeFileSync(join(entry, 'HEAD'), 'ref: refs/heads/feature\n')
+    mkdirSync(worktree, { recursive: true })
+    writeFileSync(join(worktree, '.git'), `gitdir: ${entry}\n`)
+    writeFileSync(join(repo, '.gitignore'), '.worktrees/\n')
+
+    expect(discoverProjects([root]).worktrees).toEqual([{ path: worktree, canonical: repo }])
+  })
+
+  it('does not count ignored folders against the discovery budget', () => {
+    for (const name of ['a', 'b', 'c', 'd']) mkdirSync(join(repo, '.qa', name))
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    const result = discoverProjects([root], [], { maxDepth: 64, maxDirectories: 3 })
+
+    expect(result.incomplete).toBe(false)
+  })
+
+  it('drops a cached project once its folder becomes ignored', () => {
+    const before = discoverProjects([root])
+    expect(listed(before)).toContain(clone)
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    expect(listed(discoverProjects([root], before.projects))).not.toContain(clone)
+  })
+
+  it('drops skills already indexed for a project once its folder is ignored', () => {
+    const db = new Database(':memory:')
+    applySchema(db)
+    try {
+      const first = scanSkills(db)
+      const indexedRoots = (): string[] =>
+        (
+          db
+            .prepare(
+              "SELECT DISTINCT project_root FROM skills WHERE source_type = 'project' ORDER BY 1"
+            )
+            .all() as { project_root: string }[]
+        ).map((row) => row.project_root)
+      expect(indexedRoots()).toEqual([clone, repo].sort())
+      writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+      const second = scanSkills(db, undefined, undefined, first.projects)
+
+      expect(indexedRoots()).toEqual([repo])
+      expect(second.status).toBe('complete')
+    } finally {
+      db.close()
+    }
+  })
+
+  it('drops skills of a package without its own checkout once the package is ignored', () => {
+    const packageSkills = addSkill(join(repo, 'packages', 'p'))
+    const db = new Database(':memory:')
+    applySchema(db)
+    try {
+      scanSkills(db)
+      const indexedUnder = (): number =>
+        (
+          db.prepare("SELECT source_path FROM skills WHERE source_type = 'project'").all() as {
+            source_path: string
+          }[]
+        ).filter((row) => row.source_path.startsWith(packageSkills)).length
+      expect(indexedUnder()).toBe(1)
+      writeFileSync(join(repo, '.gitignore'), 'packages/p/\n')
+
+      scanSkills(db, undefined, undefined, discoverProjects([root]).projects)
+
+      expect(indexedUnder()).toBe(0)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('keeps indexed skills of a directly granted folder inside an ignored one', () => {
+    const old = join(repo, '.qa', 'old')
+    addRepository(old)
+    addSkill(old)
+    grantPath(clone)
+    const db = new Database(':memory:')
+    applySchema(db)
+    try {
+      const first = scanSkills(db)
+      writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+      scanSkills(db, undefined, undefined, first.projects)
+
+      const indexedRoots = (
+        db
+          .prepare(
+            "SELECT DISTINCT project_root FROM skills WHERE source_type = 'project' ORDER BY 1"
+          )
+          .all() as { project_root: string }[]
+      ).map((row) => row.project_root)
+      expect(indexedRoots).toEqual([clone, repo].sort())
+    } finally {
+      db.close()
+    }
+  })
+})
