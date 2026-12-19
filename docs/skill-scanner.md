@@ -32,6 +32,24 @@ under `synced/` is the exception: a non-synced project skill outranks it. A buck
 Plugin skills are exempt: they're namespaced `plugin-name:skill-name`, so they can't collide with any
 other skill. `docs/data-model.md` builds invocation attribution on this precedence.
 
+## Gitignored folders
+
+Verified 2026-12-19 (Claude Code 2.1.353, headless, #92) with a repository whose `.gitignore` lists
+`.qa/`, a separate git clone at `.qa/clone/` holding `ignored-probe`, and an unignored package
+`pkg/` holding `pkg-probe` as a control:
+
+- Started at the parent repository, `/context` lists neither nested skill at startup.
+- Started at the parent, reading a file in each folder and then taking another turn still loads
+  neither: the turn's skill listing holds only the parent's own skill. The control not loading
+  means this run cannot show that the ignore rule is what decides it, only that a parent session
+  never reached the ignored clone's skills.
+- Started inside `.qa/clone/`, `/context` lists `ignored-probe`: a folder someone works in
+  contributes its skills.
+
+The control contradicts the "Nested `.claude/skills/`" decision's claim that a package's skills load
+from a session started at the repository root; that claim was verified on an earlier build and is
+not re-decided here.
+
 ## Scan integrity
 
 Unreadable is not deleted. Every scanner and the discovery walk hold to this:
