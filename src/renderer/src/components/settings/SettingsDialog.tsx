@@ -72,8 +72,9 @@ const PANES: { pane: SettingsPane; label: string; Icon: typeof Sun }[] = [
   { pane: 'about', label: 'About', Icon: Info }
 ]
 
-const INSTALL_COMMAND =
-  'curl -fsSL https://github.com/Megatron-HQ/Megatron/releases/latest/download/install.sh | bash'
+const REPOSITORY_URL = 'https://github.com/Megatron-HQ/Megatron'
+
+const INSTALL_COMMAND = `curl -fsSL ${REPOSITORY_URL}/releases/latest/download/install.sh | bash`
 
 const APPEARANCE_OPTIONS = [
   { value: 'light', label: 'Light', Icon: Sun },
@@ -402,6 +403,16 @@ export function SettingsDialog({
                 </div>
               </div>
               <SettingsGroup>
+                <SettingRow title="GitHub" description="Source code, releases, and issues.">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void window.api.openExternal(REPOSITORY_URL)}
+                  >
+                    Open
+                  </Button>
+                </SettingRow>
                 {onShowWhatsNew && (
                   <SettingRow title="What's new" description="Highlights from the latest release.">
                     <Button type="button" variant="outline" size="sm" onClick={onShowWhatsNew}>
