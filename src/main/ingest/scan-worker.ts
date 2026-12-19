@@ -52,6 +52,16 @@ const usageScans = createUsageScanTasks({
   scanPromptHistory: runPromptScan,
   getArchive
 })
+// Null when the archive can't be read: discovery then leaves no ignored folder out, rather than
+// hide a folder Claude Code has run in, and the skill scan itself still runs.
+function readSessionFolders(db: Database.Database): string[] | null {
+  try {
+    return usageSessionPaths(db, getArchive())
+  } catch (error) {
+    console.error('[ingest] session folders unavailable; gitignored folders stay listed', error)
+    return null
+  }
+}
 // One per Scan: the skills and plugin tasks share its git reads and this Scan's links.
 const repos = createGitRepos(projectIdentity)
 // Filled by the plugin pass and read by the MCP pass; holds credentials, so it never leaves here.
@@ -73,7 +83,7 @@ try {
             previousProjects,
             repos,
             hiddenProjects,
-            usageSessionPaths(db, getArchive())
+            readSessionFolders(db)
           )
       },
       // Full Scans only: Claude Code rewrites .claude.json constantly, so it is never watched (#67).

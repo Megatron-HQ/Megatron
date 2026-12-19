@@ -12,9 +12,10 @@ import {
 import type { SkillRoot } from './skills-scanner'
 import { createGitRepos, type GitRepos } from './git-repos'
 import {
-  EMPTY_IGNORE_SCOPE,
+  emptyIgnoreScope,
   readDirectoryIgnoreRules,
   readRepositoryExcludeRules,
+  readRepositoryIgnoreCase,
   type IgnoreScope
 } from './git-ignore-rules'
 
@@ -117,10 +118,10 @@ export interface ProjectDiscovery {
 
 // Git's own rules for a checkout: info/exclude, overridden by the root .gitignore.
 function checkoutIgnoreScope(checkout: string): IgnoreScope {
+  const empty = emptyIgnoreScope(readRepositoryIgnoreCase(checkout))
   const exclude = readRepositoryExcludeRules(checkout)
   const gitignore = readDirectoryIgnoreRules(checkout)
-  const withExclude =
-    exclude === null ? EMPTY_IGNORE_SCOPE : EMPTY_IGNORE_SCOPE.withRules(checkout, exclude)
+  const withExclude = exclude === null ? empty : empty.withRules(checkout, exclude)
   return gitignore === null ? withExclude : withExclude.withRules(checkout, gitignore)
 }
 
@@ -161,8 +162,9 @@ export function discoverProjects(
   repos: GitRepos = createGitRepos({ locations: [], claudeCodeFolders: [] }),
   hidden: readonly string[] = [],
   // Working directories of Claude Code sessions: an ignored folder holding one is still walked,
-  // since Claude Code loads the skills of a folder it is started in.
-  sessionFolders: readonly string[] = []
+  // since Claude Code loads the skills of a folder it is started in. Null when they couldn't be
+  // read: without that evidence no folder is left out.
+  sessionFolders: readonly string[] | null = []
 ): ProjectDiscovery {
   const projects = new Map<string, ProjectFolder>()
   const roots = new Map<string, SkillRoot>()
@@ -177,16 +179,18 @@ export function discoverProjects(
   const containers = new Map<string, string>()
   const gitDirHolders = new Set<string>()
   const ignoredFolders = new Map<string, string>()
-  const holdsSession = (directoryPath: string, canonical: string | null): boolean =>
-    sessionFolders.some(
+  // A folder holding a session or a direct grant is walked, so a grant inside an ignored folder
+  // keeps the repository around it as its owner.
+  const holdsKeptFolder = (directoryPath: string, canonical: string | null): boolean =>
+    [...(sessionFolders ?? []), ...grants].some(
       (folder) =>
         isWithinProjectPath(folder, directoryPath) ||
         (canonical !== null && isWithinProjectPath(folder, canonical))
     )
   const isIgnoredChild = (rules: IgnoreScope | null, child: string): boolean => {
-    if (rules === null || !rules.ignoresDirectory(child)) return false
+    if (sessionFolders === null || rules === null || !rules.ignoresDirectory(child)) return false
     const canonical = allowedRealpathSync(child)
-    if (holdsSession(child, canonical)) return false
+    if (holdsKeptFolder(child, canonical)) return false
     const location = canonical ?? child
     ignoredFolders.set(pathKey(location), location)
     return true
@@ -429,6 +433,8 @@ export function discoverProjects(
     if (
       !covered ||
       isExcluded(entry.path) ||
+      // Left out on purpose, not unread: an unreadable ignored clone stays out too.
+      isHiddenProject(entry.path, [...ignoredFolders.values()]) ||
       isMissingProject(entry.path) ||
       (entry.kind === 'folder' && !grants.some((grant) => key === pathKey(grant)))
     )

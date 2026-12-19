@@ -1163,6 +1163,53 @@ describe('gitignored folders', () => {
     expect(result.ignoredFolders).toEqual([])
   })
 
+  it('keeps sibling ignored folders out while walking toward a session folder', () => {
+    const old = join(repo, '.qa', 'old')
+    addRepository(old)
+    addSkill(old)
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    const result = discoverProjects([root], [], undefined, undefined, [], [clone])
+
+    expect(listed(result)).toContain(clone)
+    expect(listed(result)).not.toContain(old)
+  })
+
+  it('applies no ignore rules when session folders could not be read', () => {
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+
+    const result = discoverProjects([root], [], undefined, undefined, [], null)
+
+    expect(listed(result)).toContain(clone)
+    expect(result.ignoredFolders).toEqual([])
+  })
+
+  it('keeps a directly granted package inside an ignored folder owned by its repository', () => {
+    const scratch = join(repo, '.qa', 'scratch')
+    const skills = addSkill(scratch)
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+    grantPath(scratch)
+
+    const root_ = discoverProjects([root, scratch]).skillRoots.find((entry) => entry.dir === skills)
+
+    expect(root_?.projectRoot).toBe(repo)
+  })
+
+  it('does not restore an unreadable ignored clone from the cached catalog', () => {
+    const before = discoverProjects([root])
+    writeFileSync(join(repo, '.gitignore'), '.qa/\n')
+    const readEntries = permissions.readAllowedDirectoryEntries
+    const read = permissions.readAllowedDirectory
+    vi.spyOn(permissions, 'readAllowedDirectoryEntries').mockImplementation((path, limit) =>
+      path === clone ? { status: 'unavailable', entries: [] } : readEntries(path, limit)
+    )
+    vi.spyOn(permissions, 'readAllowedDirectory').mockImplementation((path, limit) =>
+      path === clone ? { status: 'unavailable', entries: [] } : read(path, limit)
+    )
+
+    expect(listed(discoverProjects([root], before.projects))).not.toContain(clone)
+  })
+
   it('does not walk an ignored folder for a session that ran above it', () => {
     writeFileSync(join(repo, '.gitignore'), '.qa/\n')
 
@@ -1242,6 +1289,29 @@ describe('gitignored folders', () => {
 
       expect(indexedRoots()).toEqual([repo])
       expect(second.status).toBe('complete')
+    } finally {
+      db.close()
+    }
+  })
+
+  it('drops skills of a package without its own checkout once the package is ignored', () => {
+    const packageSkills = addSkill(join(repo, 'packages', 'p'))
+    const db = new Database(':memory:')
+    applySchema(db)
+    try {
+      scanSkills(db)
+      const indexedUnder = (): number =>
+        (
+          db.prepare("SELECT source_path FROM skills WHERE source_type = 'project'").all() as {
+            source_path: string
+          }[]
+        ).filter((row) => row.source_path.startsWith(packageSkills)).length
+      expect(indexedUnder()).toBe(1)
+      writeFileSync(join(repo, '.gitignore'), 'packages/p/\n')
+
+      scanSkills(db, undefined, undefined, discoverProjects([root]).projects)
+
+      expect(indexedUnder()).toBe(0)
     } finally {
       db.close()
     }

@@ -54,17 +54,24 @@ not re-decided here.
 backup in an ignored scratch folder no longer lists as its own repository with duplicate skills.
 
 - Rules: each `.gitignore` the walk passes inside a checkout, and the checkout's `info/exclude`
-  (through a `.git` file for a separate git dir), with Git's precedence: a deeper file overrides a
-  shallower one. A nested repository starts over with its own rules; no `.gitignore` outside a
-  checkout applies. Only real directories are matched, since Git treats a link as a file.
+  (through a `.git` file for a separate git dir, and in the common git dir for a linked worktree),
+  with Git's precedence: a deeper file overrides a shallower one. Case follows the checkout's
+  `core.ignorecase` (false when unset, the platform's default when the config can't be read). A
+  nested repository starts over with its own rules; no `.gitignore` outside a checkout applies.
+  Only real directories are matched, since Git treats a link as a file. A `core.worktree`
+  checkout with no `.git` of its own gets no rules: it is recognized only after its walk.
 - Not read: global excludes (`core.excludesFile`, `~/.config/git/ignore`), which sit outside every
   permission tier. A folder only they ignore is still listed; Hide from Megatron covers it.
 - Still walked: a folder holding the working directory of a Claude Code session (the index and the
-  usage archive, read after this Scan's transcript pass), and a folder granted directly.
+  usage archive, read after this Scan's transcript pass) or a direct grant, so a grant keeps the
+  repository around it as its owner. When the session folders can't be read, nothing is left out.
+  An inventory-only Scan reads the sessions already imported, so a session newer than the last full
+  Scan counts from the next one.
 - A repository's own `.claude/` is never matched: it is read, not walked. A worktree under an
   ignored folder keeps its link, which comes from its repository's admin dir.
-- Skills already indexed for a project inside an ignored folder leave the index as a hidden
-  project's do; an ignored folder counts nothing against the 50,000-directory budget.
+- Skills already indexed inside an ignored folder leave the index as a hidden project's do, also
+  a package's that its enclosing repository owns, and a cached catalog entry there isn't restored
+  even when unreadable. An ignored folder counts nothing against the 50,000-directory budget.
 - An unreadable or oversized (over 256 KiB) rule file counts as no rules: a wrongly hidden project
   costs more than a duplicate one.
 

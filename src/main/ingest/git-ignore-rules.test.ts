@@ -6,8 +6,10 @@ import { grantPath, resetGrantedPaths } from '../permissions'
 import {
   EMPTY_IGNORE_SCOPE,
   MAX_IGNORE_FILE_BYTES,
+  emptyIgnoreScope,
   readDirectoryIgnoreRules,
-  readRepositoryExcludeRules
+  readRepositoryExcludeRules,
+  readRepositoryIgnoreCase
 } from './git-ignore-rules'
 
 let root: string
@@ -97,6 +99,38 @@ describe('ignore scope', () => {
   )
 })
 
+describe('case matching per checkout', () => {
+  it('matches case exactly in a scope that does not ignore case', () => {
+    const scope = emptyIgnoreScope(false).withRules(root, 'Build/\n')
+
+    expect(scope.ignoresDirectory(join(root, 'build'))).toBe(false)
+    expect(scope.ignoresDirectory(join(root, 'Build'))).toBe(true)
+  })
+
+  it('ignores case in a scope that does', () => {
+    const scope = emptyIgnoreScope(true).withRules(root, 'Build/\n')
+
+    expect(scope.ignoresDirectory(join(root, 'build'))).toBe(true)
+  })
+
+  it.each([
+    ['true', true],
+    ['false', false]
+  ])("reads core.ignorecase = %s from the checkout's config", (value, expected) => {
+    mkdirSync(join(root, '.git'))
+    writeFileSync(join(root, '.git', 'config'), `[core]\n\tignorecase = ${value}\n`)
+
+    expect(readRepositoryIgnoreCase(root)).toBe(expected)
+  })
+
+  it("reads Git's default, case-sensitive, when the config leaves it unset", () => {
+    mkdirSync(join(root, '.git'))
+    writeFileSync(join(root, '.git', 'config'), '[core]\n\tbare = false\n')
+
+    expect(readRepositoryIgnoreCase(root)).toBe(false)
+  })
+})
+
 describe('reading rule files', () => {
   it("reads a folder's own .gitignore", () => {
     writeFileSync(join(root, '.gitignore'), '.qa/\n')
@@ -135,6 +169,20 @@ describe('reading rule files', () => {
     mkdirSync(join(gitDir, 'info'), { recursive: true })
     writeFileSync(join(checkout, '.git'), `gitdir: ${gitDir.replace(/\\/g, '/')}\n`)
     writeFileSync(join(gitDir, 'info', 'exclude'), 'scratch/\n')
+
+    expect(readRepositoryExcludeRules(checkout)).toBe('scratch/\n')
+  })
+
+  it("reads a linked worktree's info/exclude from its repository's common git dir", () => {
+    const checkout = join(root, 'main')
+    const store = join(root, 'store.git')
+    const worktreeGitDir = join(store, 'worktrees', 'main')
+    mkdirSync(checkout)
+    mkdirSync(worktreeGitDir, { recursive: true })
+    mkdirSync(join(store, 'info'))
+    writeFileSync(join(worktreeGitDir, 'commondir'), '../..\n')
+    writeFileSync(join(store, 'info', 'exclude'), 'scratch/\n')
+    writeFileSync(join(checkout, '.git'), `gitdir: ${worktreeGitDir.replace(/\\/g, '/')}\n`)
 
     expect(readRepositoryExcludeRules(checkout)).toBe('scratch/\n')
   })
