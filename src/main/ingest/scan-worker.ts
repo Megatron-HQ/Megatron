@@ -18,6 +18,7 @@ import { recordPluginSkillSightings } from '../db/stale-skills'
 import { createUsageScanTasks } from './usage-scan-tasks'
 import { runLinter } from '../linter'
 import { runAllScans, selectScanTasks, type ScanScope } from './scan-all'
+import { usageSessionPaths } from '../usage-projects'
 
 const {
   databasePath,
@@ -63,8 +64,17 @@ try {
       ...usageScans,
       {
         name: 'scanSkills',
+        // After the usage tasks, so a first Scan already knows where Claude Code has run.
         run: (db: Database.Database) =>
-          runSkillScan(db, undefined, undefined, previousProjects, repos, hiddenProjects)
+          runSkillScan(
+            db,
+            undefined,
+            undefined,
+            previousProjects,
+            repos,
+            hiddenProjects,
+            usageSessionPaths(db, getArchive())
+          )
       },
       // Full Scans only: Claude Code rewrites .claude.json constantly, so it is never watched (#67).
       { name: 'scanClaudeSkillUsage', run: (db: Database.Database) => scanClaudeSkillUsage(db) },

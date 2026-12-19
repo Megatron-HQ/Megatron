@@ -18,7 +18,7 @@ import {
   isProjectDiscoveryExcluded
 } from './project-discovery'
 import { createGitRepos, type GitRepos } from './git-repos'
-import { isHiddenProject } from '../../shared/project-path'
+import { isHiddenProject, normalizeProjectPath } from '../../shared/project-path'
 import { isLoadedSyncBucket, signedInSyncBucket } from './sync-buckets'
 
 export interface SkillRoot {
@@ -156,12 +156,20 @@ export function scanSkills(
   userSettingsPath?: string,
   previousProjects: ProjectFolder[] = [],
   repos: GitRepos = createGitRepos({ locations: [], claudeCodeFolders: [] }),
-  hiddenProjects: readonly string[] = []
+  hiddenProjects: readonly string[] = [],
+  sessionFolders: readonly string[] = []
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const discovery =
     roots === undefined
-      ? discoverProjects(getGrantedPaths(), previousProjects, undefined, repos, hiddenProjects)
+      ? discoverProjects(
+          getGrantedPaths(),
+          previousProjects,
+          undefined,
+          repos,
+          hiddenProjects,
+          sessionFolders
+        )
       : undefined
   roots ??= defaultSkillRoots(discovery)
   let partial = roots.some((root) => root.discoveryIncomplete === true)
@@ -190,12 +198,20 @@ export function scanSkills(
     const missingProjects = new Map<string, boolean>()
     const readableProjects = new Map<string, boolean>()
     const skippedProjects = new Set([...discovery.skippedWorktrees, ...discovery.gitDirHolders])
+    // A folder inside an ignored one stays when the walk still lists it: a direct grant.
+    const listedProjects = new Set(
+      discovery.projects.map((project) => normalizeProjectPath(project.path))
+    )
+    const isIgnoredProject = (path: string): boolean =>
+      isHiddenProject(path, discovery.ignoredFolders) &&
+      !listedProjects.has(normalizeProjectPath(path))
     const shouldDiscardProject = (path: string): boolean => {
       let missing = missingProjects.get(path)
       if (missing === undefined) {
         missing =
           skippedProjects.has(path) ||
           isHiddenProject(path, hiddenProjects) ||
+          isIgnoredProject(path) ||
           isProjectDiscoveryExcluded(path) ||
           isMissingProject(path)
         missingProjects.set(path, missing)
