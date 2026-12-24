@@ -267,7 +267,7 @@ CREATE TABLE IF NOT EXISTS turn_usage (
   message_id TEXT,
   turn_index INTEGER NOT NULL,
   model TEXT NOT NULL,
-  effort TEXT CHECK (effort IS NULL OR effort IN ('xhigh', 'high', 'medium', 'low')),
+  effort TEXT CHECK (effort IS NULL OR effort IN ('max', 'xhigh', 'high', 'medium', 'low')),
   input_tokens INTEGER NOT NULL,
   cache_read_tokens INTEGER NOT NULL,
   cache_creation_tokens INTEGER NOT NULL,

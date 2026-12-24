@@ -176,7 +176,7 @@ export interface TurnUsageRow {
 // turn." `records` is one session's transcript in file (chronological) order, so ordinal 0 is
 // reliably that session's first real assistant turn. A skipped synthetic turn does not consume
 // an ordinal.
-const VALID_EFFORTS = new Set(['xhigh', 'high', 'medium', 'low'])
+const VALID_EFFORTS = new Set(['max', 'xhigh', 'high', 'medium', 'low'])
 const SKILL_BASE_DIRECTORY_MARKER = 'Base directory for this skill:'
 const SKILL_COMMAND_PATTERN = /<command-name>\/([^<\s]+)<\/command-name>/
 

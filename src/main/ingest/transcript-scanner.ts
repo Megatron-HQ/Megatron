@@ -77,8 +77,9 @@ const TITLE_MAX_CHARS = 200
 // 8→9: normalize timestamps, reject invalid counters, keep sidechain users out of main-chain
 // attribution; 9→10: filename session identity, cost-state startTime, per-session turn
 // membership (fork lineage), session titles; 10→11: MCP tool calls;
-// 11→12: the folder each skill use ran from (#82); 12→13: attribution repeats a real call (#83).
-const TRANSCRIPT_PARSER_VERSION = 13
+// 11→12: the folder each skill use ran from (#82); 12→13: attribution repeats a real call (#83);
+// 13→14: the `max` effort level.
+const TRANSCRIPT_PARSER_VERSION = 14
 
 function truncatePrecedingText(text: string | null): string | null {
   return text === null ? null : text.slice(0, PRECEDING_TEXT_MAX_CHARS)

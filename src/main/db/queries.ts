@@ -14,6 +14,7 @@ import type {
   LintSeverity,
   ModelStats,
   ModelStatsWindow,
+  RecordedEffort,
   PluginComponent,
   PluginDetailResult,
   PluginInstall,
@@ -1006,12 +1007,12 @@ export { getCostStats } from './cost-queries'
 
 interface ModelTurnRow {
   model: string
-  effort: 'xhigh' | 'high' | 'medium' | 'low' | null
+  effort: RecordedEffort | null
   output_tokens: number
   invoked_at: string
 }
 
-const EFFORT_ORDER = ['xhigh', 'high', 'medium', 'low', 'not_recorded'] as const
+const EFFORT_ORDER = ['max', 'xhigh', 'high', 'medium', 'low', 'not_recorded'] as const
 
 function reduceModelStatsWindow(
   rows: ModelTurnRow[],
@@ -1040,6 +1041,7 @@ function reduceModelStatsWindow(
     byEffortMap.set(effort, effortSummary)
 
     const modelEfforts = matrixMap.get(row.model) ?? {
+      max: 0,
       xhigh: 0,
       high: 0,
       medium: 0,
