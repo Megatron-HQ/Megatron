@@ -1139,5 +1139,8 @@ app.on('before-quit', () => {
   void scans.cancel()
 })
 
+// The last moment before exit tears the scan worker down.
+app.on('quit', () => scans.waitForDatabaseLoad())
+
 // In this file you can include the rest of your app's specific main process
 // code. You can also put them in separate files and require them here.

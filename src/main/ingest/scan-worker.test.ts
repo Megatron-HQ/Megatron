@@ -22,6 +22,12 @@ const api = scans as typeof scans & {
   }
 }
 
+const idleTask: scans.ScanWorkerTask = {
+  result: new Promise(() => {}),
+  cancel: async () => undefined,
+  waitForDatabaseLoad: () => undefined
+}
+
 describe('isolated scans', () => {
   it('settles active and queued requests on suspension and starts once after resume', async () => {
     let starts = 0
@@ -29,6 +35,7 @@ describe('isolated scans', () => {
     const controller = scans.createScanController(() => {
       starts++
       return {
+        ...idleTask,
         result: new Promise<ScanSummary>(() => {}),
         cancel: () =>
           new Promise<void>((resolve) => {
@@ -58,6 +65,7 @@ describe('isolated scans', () => {
     const controller = scans.createScanController((scope) => {
       starts.push(scope)
       return {
+        ...idleTask,
         result: new Promise<ScanSummary>((resolve) => finishes.push(resolve)),
         cancel: async () => undefined
       }
@@ -81,7 +89,7 @@ describe('isolated scans', () => {
     `),
       summary
     )
-    expect(await task.result).toEqual(summary)
+    expect(await task.result).toMatchObject(summary)
   })
 
   it('retains successful source results when a later source times out', async () => {
@@ -112,6 +120,7 @@ describe('isolated scans', () => {
       starts.push(scope)
       let rejectTask!: (error: Error) => void
       return {
+        ...idleTask,
         result: new Promise<ScanSummary>((resolve, reject) => {
           finishes.push(resolve)
           rejectTask = reject
@@ -137,6 +146,7 @@ describe('isolated scans', () => {
     const controller = scans.createScanController((scope) => {
       starts.push(scope)
       return {
+        ...idleTask,
         result: new Promise<ScanSummary>((resolve) => (finish = resolve)),
         cancel: () => new Promise<void>((resolve) => (releaseCancellation = resolve))
       }
@@ -236,6 +246,67 @@ describe('isolated scans', () => {
     expect(await duringCancellation).toEqual(replacement)
     expect(await restarted).toEqual(replacement)
   })
+  // Stopping a worker while better-sqlite3's native code is still loading aborts the whole app.
+  it('lets a worker finish loading its database module before a cancelled scan stops it', async () => {
+    const loaded = new Int32Array(new SharedArrayBuffer(4))
+    const task = api.startScanWorker(
+      workerUrl(`
+      import { workerData } from 'node:worker_threads';
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+      Atomics.store(workerData.loaded, 0, 1);
+      Atomics.store(workerData.databaseLoaded, 0, 1); Atomics.notify(workerData.databaseLoaded, 0);
+      while (true) {}
+    `),
+      { loaded }
+    )
+    const cancelled = expect(task.result).rejects.toThrow('Scan cancelled')
+    await task.cancel()
+    await cancelled
+    expect(Atomics.load(loaded, 0)).toBe(1)
+  })
+
+  // Quitting tears the worker down just as abruptly, and an exiting app can't await anything.
+  it('blocks a quitting app until the running worker has loaded its database module', async () => {
+    const loaded = new Int32Array(new SharedArrayBuffer(4))
+    const controller = scans.createScanController(() =>
+      scans.startScanWorker(
+        workerUrl(`
+        import { workerData } from 'node:worker_threads';
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+        Atomics.store(workerData.loaded, 0, 1);
+        Atomics.store(workerData.databaseLoaded, 0, 1); Atomics.notify(workerData.databaseLoaded, 0);
+        while (true) {}
+      `),
+        { loaded }
+      )
+    )
+    void controller.request().catch(() => undefined)
+    controller.waitForDatabaseLoad()
+    expect(Atomics.load(loaded, 0)).toBe(1)
+    await controller.cancel()
+  })
+
+  it('does not hold up quitting when no scan is running', () => {
+    const started = Date.now()
+    scans.createScanController(() => ({ ...idleTask })).waitForDatabaseLoad()
+    expect(Date.now() - started).toBeLessThan(100)
+  })
+
+  it('does not wait for a database module to load in a worker that already failed', async () => {
+    const task = api.startScanWorker(workerUrl("throw new Error('fixture crash')"), {})
+    await expect(task.result).rejects.toThrow('fixture crash')
+    const started = Date.now()
+    await task.cancel()
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  it('stops a worker that never finishes loading its database module', async () => {
+    const task = api.startScanWorker(workerUrl('while(true) {}'), {}, 200)
+    const cancelled = expect(task.result).rejects.toThrow('Scan cancelled')
+    await task.cancel()
+    await cancelled
+  })
+
   it('returns the worker result without blocking the calling event loop', async () => {
     const task = api.startScanWorker(
       workerUrl(
@@ -243,7 +314,7 @@ describe('isolated scans', () => {
       ),
       summary
     )
-    expect(await task.result).toEqual(summary)
+    expect(await task.result).toMatchObject(summary)
   })
 
   it('delivers the replacement result after terminating a real running worker', async () => {
@@ -251,7 +322,9 @@ describe('isolated scans', () => {
     const controller = api.createScanController(() =>
       api.startScanWorker(
         started++ === 0
-          ? workerUrl('while(true) {}')
+          ? workerUrl(
+              "import {workerData} from 'node:worker_threads'; Atomics.store(workerData.databaseLoaded, 0, 1); Atomics.notify(workerData.databaseLoaded, 0); while(true) {}"
+            )
           : workerUrl(
               "import {parentPort,workerData} from 'node:worker_threads'; parentPort.postMessage(workerData)"
             ),
@@ -261,8 +334,8 @@ describe('isolated scans', () => {
     const first = controller.request()
     await controller.cancel()
     const replacement = controller.request()
-    expect(await first).toEqual(summary)
-    expect(await replacement).toEqual(summary)
+    expect(await first).toMatchObject(summary)
+    expect(await replacement).toMatchObject(summary)
   })
 
   it('keeps repo findings from a finished source when a later source times out', async () => {
