@@ -18,6 +18,7 @@ import { TokenValue } from './TokenValue'
 import { formatExactTokenCount, formatTokenCount } from '../../../../shared/token-format'
 
 const EFFORT_LABELS: Record<EffortBucket, string> = {
+  max: 'Max',
   xhigh: 'Xhigh',
   high: 'High',
   medium: 'Medium',
@@ -30,7 +31,8 @@ const EFFORT_LABELS: Record<EffortBucket, string> = {
 // mechanism as `seriesColor`'s version tints. Not recorded is off the scale, so it's a hatch
 // (`usage-fill-unrecorded`), never a step.
 const EFFORT_FILL: Record<EffortBucket, string | undefined> = {
-  xhigh: 'var(--usage-bar)',
+  max: 'var(--usage-bar)',
+  xhigh: 'color-mix(in oklab, var(--usage-bar) 82%, var(--background))',
   high: 'color-mix(in oklab, var(--usage-bar) 65%, var(--background))',
   medium: 'color-mix(in oklab, var(--usage-bar) 40%, var(--background))',
   low: 'color-mix(in oklab, var(--usage-bar) 22%, var(--background))',
@@ -65,8 +67,8 @@ export function ModelsSection({
   const emptyMessage = `No model activity in the last ${windowKey === '24h' ? '24 hours' : windowKey === '7d' ? '7 days' : '30 days'}`
   const showNotRecorded = window.byEffort.some((row) => row.effort === 'not_recorded')
   const effortColumns: EffortBucket[] = showNotRecorded
-    ? ['xhigh', 'high', 'medium', 'low', 'not_recorded']
-    : ['xhigh', 'high', 'medium', 'low']
+    ? ['max', 'xhigh', 'high', 'medium', 'low', 'not_recorded']
+    : ['max', 'xhigh', 'high', 'medium', 'low']
   const effortTotals = Object.fromEntries(
     effortColumns.map((effort) => [
       effort,

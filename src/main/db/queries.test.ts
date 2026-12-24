@@ -3771,9 +3771,22 @@ describe('getModelStats', () => {
       outputTokens: 10
     })
 
+    addTurn({
+      uuid: 'week-max',
+      at: '2026-09-05T15:00:00.000Z',
+      model: 'claude-opus-5',
+      effort: 'max',
+      outputTokens: 5
+    })
+
     const stats = getModelStats(db, NOW)
     expect(stats.last24h).toMatchObject({ turnCount: 2, modelCount: 2, outputTokens: 60 })
-    expect(stats.last7d.turnCount).toBe(3)
+    expect(stats.last7d.byEffort.map((row) => [row.effort, row.turnCount])).toEqual([
+      ['max', 1],
+      ['high', 1],
+      ['low', 1],
+      ['not_recorded', 1]
+    ])
     expect(stats.last24h.byEffort).toEqual([
       { effort: 'high', turnCount: 1, outputTokens: 40 },
       { effort: 'not_recorded', turnCount: 1, outputTokens: 20 }
@@ -3781,12 +3794,12 @@ describe('getModelStats', () => {
     expect(stats.last24h.matrix).toEqual([
       {
         model: 'claude-opus-5',
-        byEffort: { xhigh: 0, high: 1, medium: 0, low: 0, not_recorded: 0 },
+        byEffort: { max: 0, xhigh: 0, high: 1, medium: 0, low: 0, not_recorded: 0 },
         total: 1
       },
       {
         model: 'claude-sonnet-5',
-        byEffort: { xhigh: 0, high: 0, medium: 0, low: 0, not_recorded: 1 },
+        byEffort: { max: 0, xhigh: 0, high: 0, medium: 0, low: 0, not_recorded: 1 },
         total: 1
       }
     ])

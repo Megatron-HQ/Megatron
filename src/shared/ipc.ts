@@ -904,7 +904,7 @@ export interface CostStats {
 }
 
 export type SkillStatsWindowKey = '24h' | '7d' | '30d'
-export type RecordedEffort = 'xhigh' | 'high' | 'medium' | 'low'
+export type RecordedEffort = 'max' | 'xhigh' | 'high' | 'medium' | 'low'
 export type EffortBucket = RecordedEffort | 'not_recorded'
 
 export interface ModelTurnSummary {

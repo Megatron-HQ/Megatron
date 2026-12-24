@@ -39,7 +39,7 @@ Two things share the name:
 ### Transcripts (`~/.claude/projects/**/*.jsonl`)
 
 **Per assistant turn** (`type: "assistant"`): top-level `requestId`, `effort`
-(`xhigh`/`high`/`medium`/`low`), `apiBlockIndex`, `message.model`, and `message.usage`:
+(`max`/`xhigh`/`high`/`medium`/`low`), `apiBlockIndex`, `message.model`, and `message.usage`:
 
 | Field                                                        | Meaning                                                  |
 | ------------------------------------------------------------ | -------------------------------------------------------- |
@@ -139,6 +139,13 @@ these; this is why cost reads `cost-state` rather than computing it.
    data.
 10. **Repeated assistant records for one response repeat cumulative usage.** Keep per-counter
     maxima; never sum the duplicates.
+11. **A counter can restart partway through a session.** `cost-state.startTime` is then later than the
+    first record, and the total covers only the turns after it. Verified 2026-12-24 (Claude Code
+    2.1.334 to 2.1.349): 8 of 68 local sessions with a `cost-state`, 4 of them restarted to $0 after
+    233 to 554 turns. The earlier spend is not in the file, so the recorded figure is a floor, and a
+    restart to $0 reads as "not tracked" like hazard 6. A fork can restart the same way (2.1.337): its
+    `startTime` then differs from its source's, the two are not grouped, and adding both is correct.
+    What makes Claude Code restart the counter is not known.
 
 ## Is `cost-state` stable enough to build on?
 
