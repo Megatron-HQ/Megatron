@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "Megatron on GitHub",
+    "highlights": [
+      {
+        "title": "Find Megatron on GitHub",
+        "body": "Settings › About now links to Megatron's GitHub page for the source code, releases, and issues.",
+        "action": {
+          "kind": "settings",
+          "pane": "about"
+        }
+      }
+    ]
+  },
   "0.6.5": {
     "title": "Fewer duplicate projects",
     "highlights": [
