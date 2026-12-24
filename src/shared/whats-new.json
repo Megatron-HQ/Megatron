@@ -12,6 +12,19 @@
       }
     ]
   },
+  "0.6.5": {
+    "title": "Fewer duplicate projects",
+    "highlights": [
+      {
+        "title": "Gitignored clones stay out of Projects",
+        "body": "Clones in a folder your repository's .gitignore excludes no longer show up as extra projects. Folders you've run Claude Code in still do.",
+        "action": {
+          "kind": "section",
+          "section": "skills"
+        }
+      }
+    ]
+  },
   "0.6.4": {
     "title": "Hide projects",
     "highlights": [

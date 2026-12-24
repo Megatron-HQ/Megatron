@@ -1,6 +1,6 @@
 {
   "name": "megatron",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Inventories, lints, and tracks usage of Claude Code skills.",
   "main": "./out/main/index.js",
   "type": "module",
@@ -49,6 +49,7 @@
     "cn": "^0.5.2",
     "electron-store": "^11.0.2",
     "electron-updater": "^6.8.11",
+    "ignore": "^7.0.18",
     "lucide-react": "^1.30.0",
     "motion": "^13.1.0",
     "radix-ui": "^1.6.7",
