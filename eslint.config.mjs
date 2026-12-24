@@ -53,7 +53,12 @@ export default defineConfig(
     // express TS return-type syntax, so this rule is structurally inapplicable.
     // Covers .agents/skills/ too — a generated mirror of .claude/skills/ (see
     // "Generated mirrors" in CLAUDE.md's locked decisions), same files, same rule.
-    files: ['.claude/skills/**/*.mjs', '.agents/skills/**/*.mjs', 'scripts/**/*.mjs'],
+    files: [
+      '.claude/skills/**/*.mjs',
+      '.agents/skills/**/*.mjs',
+      'scripts/**/*.mjs',
+      'e2e/**/*.mjs'
+    ],
     rules: {
       '@typescript-eslint/explicit-function-return-type': 'off'
     }

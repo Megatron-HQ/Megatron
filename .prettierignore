@@ -1,5 +1,6 @@
 out
 dist
+.e2e-artifacts
 pnpm-lock.yaml
 LICENSE.md
 tsconfig.json
