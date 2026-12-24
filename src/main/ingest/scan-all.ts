@@ -10,6 +10,8 @@ import { Worker } from 'worker_threads'
 export interface ScanWorkerTask {
   result: Promise<ScanResult>
   cancel: () => Promise<void>
+  // Blocks this thread, for an app that is exiting and can't await cancel.
+  waitForDatabaseLoad: () => void
 }
 
 export class ScanWorkerError extends Error {
@@ -21,14 +23,28 @@ export class ScanWorkerError extends Error {
   }
 }
 
+// Stopping a worker while better-sqlite3's native code initializes aborts the whole process
+// (napi_fatal_error in napi_register_module_v1). The worker raises this flag, shared through its
+// workerData as `databaseLoaded`, once that is over; stopping it waits for the flag.
+export function markDatabaseLoaded(databaseLoaded: Int32Array): void {
+  Atomics.store(databaseLoaded, 0, 1)
+  Atomics.notify(databaseLoaded, 0)
+}
+
+// Loading takes milliseconds; the caps only keep a stuck worker from holding up a folder change
+// or the app's exit.
+const CANCEL_LOAD_WAIT_MS = 5_000
+const EXIT_LOAD_WAIT_MS = 1_000
+
 export function startScanWorker(
   entry: string | URL,
   input: object,
   timeoutMs = 60_000,
   onProgress: (progress: ScanWorkerProgress) => void = () => undefined
 ): ScanWorkerTask {
+  const databaseLoaded = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
   const worker = new Worker(entry, {
-    workerData: input,
+    workerData: { ...input, databaseLoaded },
     resourceLimits: { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 }
   })
   let rejectTask!: (error: Error) => void
@@ -73,6 +89,8 @@ export function startScanWorker(
       reject(failure(error.message, 'worker_crash'))
     })
     worker.once('exit', (code) => {
+      // An exited worker has nothing left to load.
+      markDatabaseLoaded(databaseLoaded)
       if (!finished) {
         finished = true
         reject(failure(`Scan worker exited before completion (${code})`, 'worker_crash'))
@@ -93,8 +111,12 @@ export function startScanWorker(
     async cancel() {
       clearTimeout(timer)
       finished = true
+      await Atomics.waitAsync(databaseLoaded, 0, 0, Math.min(timeoutMs, CANCEL_LOAD_WAIT_MS)).value
       await worker.terminate()
       rejectTask(new Error('Scan cancelled after folder permissions changed'))
+    },
+    waitForDatabaseLoad() {
+      Atomics.wait(databaseLoaded, 0, 0, EXIT_LOAD_WAIT_MS)
     }
   }
 }
@@ -106,6 +128,7 @@ export function createScanController(start: (scope: ScanScope) => ScanWorkerTask
   cancel: () => Promise<void>
   suspend: () => Promise<void>
   resume: () => void
+  waitForDatabaseLoad: () => void
 } {
   type Completion = {
     result: Promise<ScanResult>
@@ -244,6 +267,9 @@ export function createScanController(start: (scope: ScanScope) => ScanWorkerTask
     resume() {
       suspended = false
       startNext()
+    },
+    waitForDatabaseLoad() {
+      current?.task.waitForDatabaseLoad()
     }
   }
 }
