@@ -3,6 +3,7 @@ dist
 out
 .visual-verify
 .visual-verify-baselines
+.e2e-artifacts
 .fixtures
 .impeccable
 .DS_Store

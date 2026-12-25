@@ -1,3 +1,4 @@
+import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from './usage-archive'
 import type { UsageProjectCatalog } from './usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from './whats-new'
 import type {
@@ -105,6 +106,19 @@ export interface Api {
   revealDataFolder: () => Promise<void>
   getVersion: () => string
   getHomePath: () => string
+  getUsageHistoryStatus: () => Promise<UsageHistoryStatus>
+  // Main opens every dialog and never tells the window a path.
+  backUpUsageHistory: () => Promise<UsageHistoryOutcome>
+  chooseUsageBackup: () => Promise<ChosenBackup>
+  discardUsageBackup: (selection: number) => Promise<void>
+  // Restores that choice, or fails if another file was chosen since. True only when the user
+  // confirmed another or unknown folder.
+  restoreUsageBackup: (
+    selection: number,
+    otherFolderConfirmed: boolean
+  ) => Promise<UsageHistoryOutcome>
+  undoUsageRestore: (createdAt: string) => Promise<UsageHistoryOutcome>
+  startFreshUsageHistory: () => Promise<UsageHistoryOutcome>
   getUpdateState: () => Promise<UpdateState>
   checkForUpdates: () => Promise<void>
   installUpdate: () => Promise<void>

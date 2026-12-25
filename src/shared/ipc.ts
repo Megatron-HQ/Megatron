@@ -61,6 +61,13 @@ export const IPC_CHANNELS = {
   getInitialResidentTaxConfirmed: 'usage:getInitialResidentTaxConfirmed',
   confirmResidentTax: 'usage:confirmResidentTax',
   usageRecordedRequest: 'usage:recordedRequest',
+  usageHistoryStatus: 'usageHistory:status',
+  backUpUsageHistory: 'usageHistory:backUp',
+  chooseUsageBackup: 'usageHistory:choose',
+  discardUsageBackup: 'usageHistory:discard',
+  restoreUsageBackup: 'usageHistory:restore',
+  undoUsageRestore: 'usageHistory:undo',
+  startFreshUsageHistory: 'usageHistory:startFresh',
   getUpdateState: 'updates:getState',
   checkForUpdates: 'updates:check',
   installUpdate: 'updates:install',
@@ -904,7 +911,7 @@ export interface CostStats {
 }
 
 export type SkillStatsWindowKey = '24h' | '7d' | '30d'
-export type RecordedEffort = 'xhigh' | 'high' | 'medium' | 'low'
+export type RecordedEffort = 'max' | 'xhigh' | 'high' | 'medium' | 'low'
 export type EffortBucket = RecordedEffort | 'not_recorded'
 
 export interface ModelTurnSummary {

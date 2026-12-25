@@ -24,6 +24,8 @@ import { cn } from '@/lib/utils'
 import { formatRelativeTime } from '@/lib/relative-time'
 import { buildModelIdentity } from '@/lib/model-identity'
 import { useUsageProjects } from '@/lib/use-usage-projects'
+import { useUsageHistory } from '@/lib/use-usage-history'
+import { DamagedHistoryNotice } from '@/components/usage/DamagedHistoryNotice'
 import type { ProjectLabelResolver } from '@/lib/project-tree'
 import { ActivityDetailsDialog } from '@/components/usage/ActivityDetailsDialog'
 import { ChartBlock } from '@/components/usage/ChartBlock'
@@ -49,6 +51,9 @@ import type {
 } from '../../../shared/ipc'
 
 export type ActivityWindowKey = '24h' | '7d' | '30d'
+
+// Scan sources that write the usage archive: one failing is the other sign of a damaged file.
+const ARCHIVE_SOURCES = new Set(['archiveTokens', 'archivePrompts', 'archivePluginSkills'])
 
 const PANEL_META = {
   activity: { label: 'Activity', Icon: Activity },
@@ -112,7 +117,8 @@ export function UsageView({
     void window.api.confirmResidentTax()
   }
 
-  const { data, isPending, isFetching, isError, refetch } = useQuery(usageOverviewQuery)
+  const { data, isPending, isFetching, isError, failureCount, refetch } =
+    useQuery(usageOverviewQuery)
   const calendar = useQuery({
     queryKey: ['usage', 'calendar', calendarYear],
     queryFn: () => window.api.getUsageCalendar(calendarYear),
@@ -146,6 +152,21 @@ export function UsageView({
   // Kept apart from `loading` and the overview's error, which also gate the retained History.
   const mcpLoading = panel === 'mcp' && mcp.isPending
   const mcpError = panel === 'mcp' && mcp.isError
+  // Checked at the first failed read, not after the last retry, and only then: it reads the file.
+  const archiveSuspect =
+    failureCount > 0 ||
+    isError ||
+    projects.isError ||
+    calendar.isError ||
+    mcpError ||
+    (data?.scanSummary?.sources.some(
+      (source) => ARCHIVE_SOURCES.has(source.name) && source.status === 'failed'
+    ) ??
+      false)
+  const usageHistory = useUsageHistory(archiveSuspect)
+  const damaged =
+    (archiveSuspect && usageHistory.status?.health === 'damaged') ||
+    usageHistory.confirmation !== null
   const { label, Icon } = PANEL_META[panel]
   const history = useMemo(
     () => (
@@ -241,6 +262,7 @@ export function UsageView({
 
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         <div className="w-full px-6">
+          {damaged && panel !== 'resident-tax' && <DamagedHistoryNotice controls={usageHistory} />}
           {!isError && !projects.isError && !loading && (
             // Retain the dense calendar and its tooltip effects instead of reconnecting them on return.
             <div hidden={panel !== 'history'}>{history}</div>
@@ -257,7 +279,10 @@ export function UsageView({
                   confirmed={residentTaxConfirmed}
                   onConfirm={confirmResidentTax}
                 />
-              ) : isError || projects.isError || mcpError ? (
+              ) : damaged &&
+                (isError || projects.isError || mcpError || loading) ? null : isError ||
+                projects.isError ||
+                mcpError ? (
                 <div role="alert" className="py-6 text-sm text-muted-foreground">
                   <p>Could not load usage data.</p>
                   <button
@@ -267,6 +292,7 @@ export function UsageView({
                       void refetch()
                       void projects.refetch()
                       if (mcpError) void mcp.refetch()
+                      usageHistory.refreshStatus()
                     }}
                   >
                     Retry

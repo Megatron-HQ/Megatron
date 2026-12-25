@@ -1,0 +1,408 @@
+import type Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { combineArchives, replaceArchive } from './archive-merge'
+import { openUsageArchive } from './usage-archive'
+
+const NOW = new Date('2026-12-24T12:00:00.000Z')
+const NOVEMBER = '2026-11-01T10:00:00.000Z'
+const DECEMBER = '2026-12-01T10:00:00.000Z'
+
+let current: Database.Database
+let backup: Database.Database
+
+beforeEach(() => {
+  current = openUsageArchive(':memory:')
+  backup = openUsageArchive(':memory:')
+})
+afterEach(() => {
+  current.close()
+  backup.close()
+})
+
+function session(
+  archive: Database.Database,
+  id: string,
+  {
+    next = null,
+    output,
+    zeroed = false
+  }: { next?: string | null; output?: number; zeroed?: boolean } = {}
+): void {
+  archive
+    .prepare('INSERT INTO history_sessions VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, '/repo', NOVEMBER, next, output === undefined ? 0 : 1, zeroed ? 1 : 0)
+  if (output !== undefined)
+    archive.prepare('INSERT INTO history_models VALUES (?, ?, 0, ?, 0, 0)').run(id, 'opus', output)
+}
+function turn(
+  archive: Database.Database,
+  key: string,
+  owner: string,
+  output = 1,
+  uuid = `uuid-${key}`
+): void {
+  archive
+    .prepare('INSERT INTO history_turns VALUES (?, ?, ?, ?, ?, 0, ?, 0, 0)')
+    .run(key, uuid, owner, 'opus', NOVEMBER, output)
+}
+function prompt(archive: Database.Database, copies: number, typedAt = NOVEMBER): void {
+  archive
+    .prepare('INSERT INTO history_prompts VALUES (?, ?, ?, 0, ?)')
+    .run('s', '/repo', typedAt, copies)
+}
+function mcpCall(archive: Database.Database, isError: number | null, chars: number | null): void {
+  archive
+    .prepare(
+      `INSERT INTO history_mcp_calls (tool_use_id, session_id, project, qualified_name, invoked_at,
+         is_error, result_chars) VALUES ('call', 's', '/repo', 'mcp__a__b', ?, ?, ?)`
+    )
+    .run(NOVEMBER, isError, chars)
+}
+function skillUse(archive: Database.Database, name: string, path: string | null): void {
+  archive
+    .prepare(
+      `INSERT INTO history_skill_invocations (source_uuid, session_id, project, skill_name,
+         invoked_at, trigger_type, skill_path) VALUES ('use', 's', '/repo', ?, ?, 'user', ?)`
+    )
+    .run(name, NOVEMBER, path)
+}
+function covered(archive: Database.Database, table: string, start: string, end: string): void {
+  archive.prepare(`INSERT INTO ${table} VALUES (?, ?)`).run(start, end)
+}
+const rows = (archive: Database.Database, sql: string): unknown[] => archive.prepare(sql).all()
+const countedOutput = (archive: Database.Database): unknown =>
+  archive
+    .prepare(
+      `SELECT (SELECT COALESCE(SUM(output_tokens), 0) FROM history_token_shares) +
+              (SELECT COALESCE(SUM(output_tokens), 0) FROM history_undated_tokens)`
+    )
+    .pluck()
+    .get()
+
+describe('combining a backup with the current archive', () => {
+  it('adds what only the backup holds and keeps what only the current archive holds', () => {
+    prompt(backup, 1, NOVEMBER)
+    prompt(current, 1, DECEMBER)
+    session(backup, 'old', { output: 100 })
+    session(current, 'new', { output: 20 })
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT typed_at FROM history_prompts ORDER BY typed_at')).toEqual([
+      { typed_at: NOVEMBER },
+      { typed_at: DECEMBER }
+    ])
+    expect(countedOutput(current)).toBe(120)
+  })
+
+  it('changes nothing when the same backup is combined again', () => {
+    prompt(backup, 2)
+    session(backup, 's', { output: 100 })
+    turn(backup, 't', 's')
+    mcpCall(backup, 0, 5)
+    skillUse(backup, 'review', '/skills/review')
+    covered(backup, 'history_coverage', NOVEMBER, DECEMBER)
+    combineArchives(current, backup, NOW)
+    const once = current.serialize()
+    combineArchives(current, backup, NOW)
+    for (const table of ['prompts', 'sessions', 'models', 'turns', 'token_shares', 'coverage'])
+      expect(rows(current, `SELECT * FROM history_${table}`), table).toHaveLength(1)
+    expect(countedOutput(current)).toBe(100)
+    expect(current.serialize().length).toBe(once.length)
+  })
+
+  it.each([
+    [2, 5, 5],
+    [5, 2, 5]
+  ])('keeps the larger prompt count (current %i, backup %i)', (mine, theirs, expected) => {
+    prompt(current, mine)
+    prompt(backup, theirs)
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT copies FROM history_prompts')).toEqual([{ copies: expected }])
+  })
+
+  it('keeps the larger token count of a response both archives hold', () => {
+    turn(current, 'partial', 's', 3)
+    turn(backup, 'partial', 's', 40)
+    turn(current, 'full', 's', 50)
+    turn(backup, 'full', 's', 4)
+    combineArchives(current, backup, NOW)
+    expect(
+      rows(
+        current,
+        'SELECT logical_turn_key AS key, output_tokens AS output FROM history_turns ORDER BY key'
+      )
+    ).toEqual([
+      { key: 'full', output: 50 },
+      { key: 'partial', output: 40 }
+    ])
+  })
+
+  it('counts a response once when only its record id matches', () => {
+    turn(current, 'key-a', 's', 3, 'same-uuid')
+    turn(backup, 'key-b', 's', 9, 'same-uuid')
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT output_tokens FROM history_turns')).toEqual([{ output_tokens: 9 }])
+  })
+
+  it('keeps the earliest sighting of a plugin skill', () => {
+    const insert = 'INSERT INTO history_plugin_skills VALUES (?, ?, ?)'
+    current.prepare(insert).run('p@m', 'p:late', DECEMBER)
+    backup.prepare(insert).run('p@m', 'p:late', NOVEMBER)
+    current.prepare(insert).run('p@m', 'p:early', NOVEMBER)
+    backup.prepare(insert).run('p@m', 'p:early', DECEMBER)
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT DISTINCT first_seen_at FROM history_plugin_skills')).toEqual([
+      { first_seen_at: NOVEMBER }
+    ])
+  })
+
+  it('fills details the current archive never recorded without changing those it did', () => {
+    mcpCall(current, 1, null)
+    mcpCall(backup, 0, 700)
+    skillUse(current, 'current-name', null)
+    skillUse(backup, 'backup-name', '/skills/review')
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT is_error, result_chars FROM history_mcp_calls')).toEqual([
+      { is_error: 1, result_chars: 700 }
+    ])
+    expect(rows(current, 'SELECT skill_name, skill_path FROM history_skill_invocations')).toEqual([
+      { skill_name: 'current-name', skill_path: '/skills/review' }
+    ])
+  })
+
+  it.each(['history_coverage', 'history_transcript_coverage'])(
+    'joins overlapping %s and keeps a real gap',
+    (table) => {
+      covered(current, table, '2026-11-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z')
+      covered(backup, table, '2026-11-01T00:00:00.000Z', '2026-11-25T00:00:00.000Z')
+      covered(backup, table, '2026-09-01T00:00:00.000Z', '2026-09-05T00:00:00.000Z')
+      combineArchives(current, backup, NOW)
+      expect(rows(current, `SELECT * FROM ${table} ORDER BY start_at`)).toEqual([
+        { start_at: '2026-09-01T00:00:00.000Z', end_at: '2026-09-05T00:00:00.000Z' },
+        { start_at: '2026-11-01T00:00:00.000Z', end_at: '2026-12-20T00:00:00.000Z' }
+      ])
+    }
+  )
+
+  it('never claims time that has not happened yet', () => {
+    covered(backup, 'history_coverage', NOVEMBER, '2031-01-01T00:00:00.000Z')
+    covered(backup, 'history_coverage', '2032-01-01T00:00:00.000Z', '2033-01-01T00:00:00.000Z')
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT * FROM history_coverage')).toEqual([
+      { start_at: NOVEMBER, end_at: '2026-12-24T12:00:00.001Z' }
+    ])
+  })
+
+  it('keeps one session and its models from a single archive', () => {
+    session(current, 's', { output: 100 })
+    session(backup, 's', { output: 90 })
+    backup.prepare("INSERT INTO history_models VALUES ('s', 'haiku', 0, 7, 0, 0)").run()
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT model, output_tokens FROM history_models')).toEqual([
+      { model: 'opus', output_tokens: 100 }
+    ])
+  })
+})
+
+describe('tables added to the archive later', () => {
+  // One plausible row for any table, so a table without a combining rule fails here rather than
+  // silently losing its rows in every restore.
+  function fillEveryTable(archive: Database.Database): string[] {
+    const tables = archive
+      .prepare(
+        `SELECT name FROM sqlite_master WHERE type = 'table'
+         AND name NOT IN ('history_token_shares', 'history_undated_tokens')`
+      )
+      .pluck()
+      .all() as string[]
+    for (const table of tables) {
+      const columns = archive.prepare(`PRAGMA table_info(${table})`).all() as {
+        name: string
+        type: string
+      }[]
+      const values = columns.map(({ name, type }) =>
+        type === 'INTEGER' ? 1 : name.endsWith('_at') ? NOVEMBER : 'text'
+      )
+      archive.prepare(`INSERT INTO ${table} VALUES (${values.map(() => '?')})`).run(...values)
+    }
+    return tables
+  }
+
+  it('restores every table the archive has', () => {
+    const tables = fillEveryTable(backup)
+    combineArchives(current, backup, NOW)
+    for (const table of tables)
+      expect(rows(current, `SELECT * FROM ${table}`), table).toHaveLength(1)
+  })
+
+  it('undoes every table the archive has', () => {
+    const tables = fillEveryTable(backup)
+    replaceArchive(current, backup)
+    for (const table of tables)
+      expect(rows(current, `SELECT * FROM ${table}`), table).toHaveLength(1)
+  })
+})
+
+describe('combining coverage', () => {
+  it('compares moments, not their spelling', () => {
+    covered(backup, 'history_coverage', '2026-12-24T13:00:00+02:00', '2026-12-24T13:30:00+02:00')
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT * FROM history_coverage')).toEqual([
+      { start_at: '2026-12-24T11:00:00.000Z', end_at: '2026-12-24T11:30:00.000Z' }
+    ])
+  })
+})
+
+describe('combining forked sessions', () => {
+  // The source's 300 are part of the fork's 450. The fork's transcript is gone and the current
+  // archive was started fresh, so only the backup knows the two belong together.
+  it('counts a shared start once when the current archive lost the link', () => {
+    session(backup, 'source', { next: 'fork', output: 300 })
+    session(backup, 'fork', { output: 450 })
+    session(current, 'source', { output: 300 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(450)
+  })
+
+  // The source went on after the fork, so the backup's fork no longer covers what it used.
+  it('never counts less than the current archive did when the backup has an older fork', () => {
+    session(backup, 'source', { next: 'fork', output: 300 })
+    session(backup, 'fork', { output: 450 })
+    session(current, 'source', { output: 600 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(600)
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(600)
+  })
+
+  it('counts two grown sessions of one lineage without counting their fork again', () => {
+    for (const id of ['a', 'b']) session(backup, id, { next: 'fork', output: 100 })
+    session(backup, 'fork', { output: 450 })
+    session(current, 'a', { output: 600 })
+    session(current, 'b', { output: 700 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(1300)
+  })
+
+  // The fork covers a, but not b, which then becomes the head. b is no evidence of what a used,
+  // even when its totals happen to be larger.
+  it.each([
+    ["b doesn't cover a", 800, 10],
+    ['b covers a by itself', 300, 700]
+  ])('never lowers what two sessions sharing an older fork used: %s', (_case, ofA, ofB) => {
+    const cached = (id: string, tokens: number): unknown =>
+      current
+        .prepare('UPDATE history_models SET cache_read_tokens = ? WHERE session_id = ?')
+        .run(tokens, id)
+    for (const id of ['a', 'b']) session(backup, id, { next: 'fork', output: 100 })
+    session(backup, 'fork', { output: 450 })
+    backup.exec("UPDATE history_models SET cache_read_tokens = 1000 WHERE session_id = 'fork'")
+    session(current, 'a', { output: 100 })
+    cached('a', ofA)
+    session(current, 'b', { output: 600 })
+    cached('b', ofB)
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(700)
+    expect(
+      rows(current, 'SELECT SUM(cache_read_tokens) AS cached FROM history_undated_tokens')
+    ).toEqual([{ cached: ofA + ofB }])
+  })
+
+  it('keeps the current link when both archives resolved the lineage', () => {
+    session(backup, 'source', { next: 'old-head', output: 300 })
+    session(backup, 'old-head', { output: 450 })
+    session(current, 'source', { output: 300 })
+    session(current, 'old-head', { next: 'new-head', output: 450 })
+    session(current, 'new-head', { output: 600 })
+    combineArchives(current, backup, NOW)
+    expect(
+      rows(
+        current,
+        "SELECT continued_in_session_id AS next FROM history_sessions WHERE session_id='source'"
+      )
+    ).toEqual([{ next: null }])
+  })
+
+  it('keeps counting a session whose link leads to one without usable totals', () => {
+    session(backup, 'source', { next: 'fork', output: 300 })
+    session(backup, 'fork', { output: 450, zeroed: true })
+    session(current, 'source', { output: 300 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(300)
+  })
+
+  it('never links sessions in a circle', () => {
+    session(backup, 'a', { next: 'b', output: 10 })
+    session(backup, 'b', { next: 'c', output: 20 })
+    session(backup, 'c', { output: 30 })
+    session(current, 'a', { output: 10 })
+    session(current, 'c', { next: 'a', output: 30 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(10)
+  })
+
+  // The backup predates the fork. The current archive saw only the fork, whose transcript replays
+  // the source's responses and whose counter started from the source's total.
+  it('counts a source from an older backup once when the current archive holds its fork', () => {
+    session(backup, 'source', { output: 300 })
+    turn(backup, 'shared', 'source')
+    session(current, 'fork', { output: 450 })
+    turn(current, 'shared', 'fork')
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(450)
+  })
+
+  it('counts both sessions when they share no response', () => {
+    session(backup, 'one', { output: 300 })
+    turn(backup, 'first', 'one')
+    session(current, 'two', { output: 450 })
+    turn(current, 'second', 'two')
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(750)
+  })
+})
+
+describe('changing the current archive', () => {
+  it('leaves it exactly as it was when a restored value cannot be used', () => {
+    prompt(current, 1)
+    prompt(backup, 9)
+    session(backup, 'bad', { output: -5 })
+    turn(backup, 't', 'bad')
+    expect(() => combineArchives(current, backup, NOW)).toThrow()
+    expect(rows(current, 'SELECT copies FROM history_prompts')).toEqual([{ copies: 1 }])
+    expect(rows(current, 'SELECT * FROM history_sessions')).toEqual([])
+  })
+
+  it('puts a safety copy back, removing what came after it', () => {
+    prompt(backup, 1)
+    session(backup, 's', { output: 100 })
+    prompt(current, 9)
+    prompt(current, 1, DECEMBER)
+    session(current, 's', { output: 50 })
+    session(current, 'later', { output: 50 })
+    replaceArchive(current, backup)
+    expect(rows(current, 'SELECT typed_at, copies FROM history_prompts')).toEqual([
+      { typed_at: NOVEMBER, copies: 1 }
+    ])
+    expect(countedOutput(current)).toBe(100)
+  })
+
+  it('leaves a table alone when the safety copy is too old to have it', () => {
+    backup.exec('DROP TABLE history_mcp_calls')
+    mcpCall(current, 0, 5)
+    replaceArchive(current, backup)
+    expect(rows(current, 'SELECT tool_use_id FROM history_mcp_calls')).toHaveLength(1)
+  })
+
+  it('reads a backup written before skills recorded their folder', () => {
+    backup.exec('ALTER TABLE history_skill_invocations DROP COLUMN skill_path')
+    backup
+      .prepare(
+        "INSERT INTO history_skill_invocations VALUES ('use', 's', '/repo', 'review', ?, 'user', NULL)"
+      )
+      .run(NOVEMBER)
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT skill_name, skill_path FROM history_skill_invocations')).toEqual([
+      { skill_name: 'review', skill_path: null }
+    ])
+  })
+})

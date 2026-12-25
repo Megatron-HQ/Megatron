@@ -21,7 +21,8 @@ against real transcripts:
   record's `sessionId` doesn't identify the file that holds it (verified 2026-11-12: every
   user/assistant record of one fork carried its parent's id; only its own `cost-state` and title
   records carried its own).
-- `cost-state.startTime` (epoch ms) survives resumes, rewinds, and forks and resets on `/clear`; with
+- `cost-state.startTime` (epoch ms) usually survives resumes, rewinds, and forks and resets on `/clear`
+  (exceptions: `docs/usage-analytics.md`, hazard 11); with
   the first `cwd` record's timestamp it is the fork-lineage key (`docs/usage-analytics.md`, hazard
   3).
 - A `Skill` call is a `message.content[]` block with `type: "tool_use"`, `name: "Skill"`,
@@ -118,6 +119,27 @@ Accepted, not engineered around:
   this scan, or read from an unchanged transcript) takes its place. Only matching replays are
   restored, so a turn removed from its sole source stays deleted, and a failure reading replay
   evidence rolls back the whole scan.
+
+## New Claude Code version
+
+The format changes without notice, so its known shapes are pinned by a corpus of synthetic
+transcripts, `src/main/ingest/fixtures/transcripts/`, that `transcript-corpus.test.ts` runs through
+the real scan and usage archive as part of `npm test`.
+
+When a Claude Code release changes something, or before a Megatron release that touches this walk:
+
+1. Compare record types, assistant and `cost-state` field names, and `effort` values in fresh local
+   transcripts with the shapes above. Look at names and counts only.
+2. Add a case for each new shape, labelled with the versions it was seen in. Keep the old cases: users'
+   transcripts span versions. Mark a case `verified` only if the shape was seen in a real transcript or
+   CLI run, and name where; anything guessed at is `hypothetical`.
+3. If the parser reads any existing transcript differently, bump `TRANSCRIPT_PARSER_VERSION`.
+4. A value Megatron doesn't know must read as unknown or not recorded, never as zero.
+
+To turn a user's report into a case, rebuild its shape with the builders in `build.ts`. Never commit
+lines from a real transcript, even edited ones: write invented text, ids, paths and numbers, and work
+out the expected values by hand. A case that exposes a bug left for later carries a `knownGap` with
+today's wrong value, so fixing the bug fails the test until the gap is removed.
 
 ## Not in scope
 

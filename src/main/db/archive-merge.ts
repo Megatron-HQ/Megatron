@@ -1,0 +1,261 @@
+import type Database from 'better-sqlite3'
+import {
+  coverageEnd,
+  rebuildTokenShares,
+  recordCoverage,
+  terminalFor,
+  TOKEN_COLUMNS,
+  type ArchivedSession,
+  type CoverageTable,
+  type TokenColumn
+} from '../ingest/usage-history'
+
+// How a backup joins the current archive (docs/data-model.md, Backup and restore). Both functions
+// run inside one transaction on the live file, so a failure or a killed process changes nothing.
+// `source` must already have passed validateArchive: its rows are trusted here.
+
+type Row = Record<string, string | number | null>
+type SessionLinks = Map<string, ArchivedSession>
+
+// Calculated from the other tables, so never copied.
+export const DERIVED_TABLES = ['history_token_shares', 'history_undated_tokens']
+const COVERAGE_TABLES: CoverageTable[] = ['history_coverage', 'history_transcript_coverage']
+
+const INDEPENDENT_TABLES: { table: string; onConflict: string }[] = [
+  { table: 'history_prompts', onConflict: 'copies = MAX(copies, excluded.copies)' },
+  {
+    table: 'history_plugin_skills',
+    onConflict: 'first_seen_at = MIN(first_seen_at, excluded.first_seen_at)'
+  },
+  // A response can be archived while it is still streaming, so the larger count is the later one.
+  {
+    table: 'history_turns',
+    onConflict: TOKEN_COLUMNS.map(
+      (column) => `${column} = MAX(${column}, excluded.${column})`
+    ).join()
+  },
+  {
+    table: 'history_skill_invocations',
+    onConflict: 'skill_path = COALESCE(skill_path, excluded.skill_path)'
+  },
+  {
+    table: 'history_mcp_calls',
+    onConflict: ['is_error', 'is_denied', 'result_chars', 'result_images']
+      .map((column) => `${column} = COALESCE(${column}, excluded.${column})`)
+      .join()
+  }
+]
+
+function columnsOf(database: Database.Database, table: string): string[] {
+  return (database.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(
+    (column) => column.name
+  )
+}
+
+// Copies by column name, and only columns both files have: an older backup lacks the newest ones.
+function copyRows(
+  archive: Database.Database,
+  source: Database.Database,
+  table: string,
+  onConflict = ''
+): void {
+  const available = new Set(columnsOf(source, table))
+  const columns = columnsOf(archive, table).filter((column) => available.has(column))
+  if (columns.length === 0) return
+  const insert = archive.prepare(
+    `INSERT INTO ${table} (${columns.join()}) VALUES (${columns.map((column) => `@${column}`).join()})
+     ${onConflict === '' ? '' : `ON CONFLICT DO UPDATE SET ${onConflict}`}`
+  )
+  const rows = source.prepare(`SELECT ${columns.join()} FROM ${table}`)
+  for (const row of rows.iterate() as Iterable<Row>) insert.run(row)
+}
+
+function readSessions(database: Database.Database): SessionLinks {
+  return new Map(
+    (database.prepare('SELECT * FROM history_sessions').all() as ArchivedSession[]).map(
+      (session) => [session.session_id, session]
+    )
+  )
+}
+
+// A fork's transcript replays its source's responses, so the archive that saw only the fork files
+// the source's responses under the fork.
+function currentOwnersOfBackupTurns(
+  archive: Database.Database,
+  source: Database.Database,
+  current: SessionLinks
+): Map<string, string> {
+  const ownerOf = archive
+    .prepare('SELECT session_id FROM history_turns WHERE logical_turn_key = ?')
+    .pluck()
+  const owners = new Map<string, string>()
+  const turns = source.prepare('SELECT logical_turn_key, session_id FROM history_turns')
+  for (const turn of turns.iterate() as Iterable<{
+    logical_turn_key: string
+    session_id: string
+  }>) {
+    if (current.has(turn.session_id) || owners.has(turn.session_id)) continue
+    const owner = ownerOf.get(turn.logical_turn_key) as string | undefined
+    if (owner !== undefined && current.has(owner)) owners.set(turn.session_id, owner)
+  }
+  return owners
+}
+
+// The link one archive knows and the other lost. Without it both sessions count tokens they share.
+function recoverableLink(
+  session: ArchivedSession,
+  current: SessionLinks,
+  owners: Map<string, string>
+): string | null {
+  const mine = current.get(session.session_id)
+  if (mine === undefined)
+    return session.continued_in_session_id === null
+      ? (owners.get(session.session_id) ?? null)
+      : null
+  const next = session.continued_in_session_id
+  // A target the current archive holds was resolved by it, and its own reading wins.
+  return mine.continued_in_session_id === null && next !== null && !current.has(next) ? next : null
+}
+
+type ModelTotals = Record<TokenColumn, number> & { model: string }
+
+function modelTotals(database: Database.Database): (sessionId: string) => ModelTotals[] {
+  const select = database.prepare('SELECT * FROM history_models WHERE session_id = ?')
+  return (sessionId) => select.all(sessionId) as ModelTotals[]
+}
+
+// A fork's counter starts from its source's, so a head that holds a session's usage is never smaller.
+function covers(head: ModelTotals[], session: ModelTotals[]): boolean {
+  return session.every((mine) => {
+    const total = head.find(({ model }) => model === mine.model)
+    return TOKEN_COLUMNS.every((column) => (total?.[column] ?? 0) >= mine[column])
+  })
+}
+
+// A later link can move the head an earlier one was checked against. Undoing one link can move
+// another's head again, so this goes on until every session counted before is still covered. A
+// session that outgrew the backup's head never stands in for another: it was counted beside it.
+function keepCounted(
+  current: SessionLinks,
+  combined: SessionLinks,
+  outgrown: Set<string>,
+  coveredBy: (head: ArchivedSession, id: string) => boolean
+): void {
+  const lowered = ([id, session]: [string, ArchivedSession]): boolean => {
+    if (combined.get(id) === session || terminalFor(id, current) === null) return false
+    const head = terminalFor(id, combined)
+    return head === null || outgrown.has(head.session_id) || !coveredBy(head, id)
+  }
+  let found: [string, ArchivedSession] | undefined
+  while ((found = [...current].find(lowered))) combined.set(...found)
+}
+
+// A session and its model totals are one unit, taken whole from the current archive when it has it.
+function combineSessions(archive: Database.Database, source: Database.Database): void {
+  const current = readSessions(archive)
+  const backup = readSessions(source)
+  const owners = currentOwnersOfBackupTurns(archive, source, current)
+  const combined: SessionLinks = new Map([...backup, ...current])
+  const currentTotals = modelTotals(archive)
+  const backupTotals = modelTotals(source)
+  const coveredBy = (head: ArchivedSession, id: string): boolean => {
+    const totalsOf = current.has(head.session_id) ? currentTotals : backupTotals
+    return covers(totalsOf(head.session_id), currentTotals(id))
+  }
+  // Sessions that took the head's place from a backup that no longer covers them.
+  const outgrown = new Set<string>()
+  for (const session of backup.values()) {
+    const next = recoverableLink(session, current, owners)
+    if (next === null) continue
+    const id = session.session_id
+    const unlinked = combined.get(id)!
+    combined.set(id, { ...unlinked, continued_in_session_id: next })
+    // A circle, or an end without usable totals, would drop this session's tokens altogether.
+    const head = terminalFor(id, combined)
+    if (head === null) {
+      combined.set(id, unlinked)
+      continue
+    }
+    if (terminalFor(id, current) === null || coveredBy(head, id)) continue
+    // The session went on after the backup, so linking it would lower what is counted now. It
+    // becomes the head instead, which still counts the start it shares with the backup's head once.
+    combined.set(id, unlinked)
+    if (current.has(head.session_id)) continue
+    combined.set(head.session_id, { ...head, continued_in_session_id: id })
+    outgrown.add(id)
+  }
+  keepCounted(current, combined, outgrown, coveredBy)
+
+  const relink = archive.prepare(
+    'UPDATE history_sessions SET continued_in_session_id = ? WHERE session_id = ?'
+  )
+  const insertSession = archive.prepare(`INSERT INTO history_sessions
+    (session_id, project, started_at, continued_in_session_id, has_totals, is_zeroed) VALUES
+    (@session_id, @project, @started_at, @continued_in_session_id, @has_totals, @is_zeroed)`)
+  const insertModel = archive.prepare(`INSERT INTO history_models
+    (session_id, model, ${TOKEN_COLUMNS.join()})
+    VALUES (@session_id, @model, ${TOKEN_COLUMNS.map((column) => `@${column}`).join()})`)
+  for (const id of backup.keys()) {
+    const session = combined.get(id)!
+    if (current.has(id)) {
+      if (session !== current.get(id)) relink.run(session.continued_in_session_id, id)
+      continue
+    }
+    insertSession.run(session)
+    for (const model of backupTotals(id)) insertModel.run(model)
+  }
+}
+
+// Megatron writes every moment in one spelling and compares them as text. Clamped to
+// now: a clock that was ahead must not make days to come read as observed.
+function combineCoverage(archive: Database.Database, source: Database.Database, now: Date): void {
+  const limit = coverageEnd(now)
+  for (const table of COVERAGE_TABLES) {
+    if (columnsOf(source, table).length === 0) continue
+    for (const range of source.prepare(`SELECT start_at, end_at FROM ${table}`).all() as {
+      start_at: string
+      end_at: string
+    }[]) {
+      const start = new Date(range.start_at).toISOString()
+      const end = new Date(range.end_at).toISOString()
+      if (start < limit) recordCoverage(archive, table, start, end < limit ? end : limit)
+    }
+  }
+}
+
+// The current archive wins where both hold a record, except for the rules above. Idempotent.
+export function combineArchives(
+  archive: Database.Database,
+  source: Database.Database,
+  now: Date
+): void {
+  archive
+    .transaction(() => {
+      // Before the turns, whose owners in the current archive reveal forks.
+      combineSessions(archive, source)
+      for (const { table, onConflict } of INDEPENDENT_TABLES)
+        copyRows(archive, source, table, onConflict)
+      combineCoverage(archive, source, now)
+      rebuildTokenShares(archive)
+    })
+    .immediate()
+}
+
+// Undoing a restore: the archive becomes the safety copy again. A table newer than the copy keeps
+// its rows, since the copy says nothing about them.
+export function replaceArchive(archive: Database.Database, source: Database.Database): void {
+  archive
+    .transaction(() => {
+      const tables = archive
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .pluck()
+        .all() as string[]
+      for (const table of tables) {
+        if (DERIVED_TABLES.includes(table) || columnsOf(source, table).length === 0) continue
+        archive.prepare(`DELETE FROM ${table}`).run()
+        copyRows(archive, source, table)
+      }
+      rebuildTokenShares(archive)
+    })
+    .immediate()
+}

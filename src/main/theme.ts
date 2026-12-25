@@ -24,6 +24,8 @@ export type ThemeStore = Store<{
   mcpCheckConfirmed?: boolean
   // The user read once what Resident tax's /context run starts (docs/usage-analytics.md).
   residentTaxConfirmed?: boolean
+  // When each usage archive (by file name) was last backed up.
+  usageBackups?: Record<string, string>
   whatsNewSeenVersion?: string
   whatsNewDots?: { anchors: string[]; expiresAt: string }
   // A path, or null for Claude Code's default (~/.claude); absent when never chosen.

@@ -20,6 +20,7 @@ const runtime = vi.hoisted(() => ({
   },
   pickFolders: vi.fn(),
   startWorker: vi.fn(),
+  reattach: vi.fn(),
   updatePlugin: vi.fn(),
   enablePlugin: vi.fn(),
   disablePlugin: vi.fn(),
@@ -109,7 +110,13 @@ vi.mock('../../resources/icon.ico?asset', () => ({ default: 'icon.ico' }))
 vi.mock('./db', () => ({
   getDb: () => runtime.database,
   getUsageArchive: () => runtime.archive,
-  usageArchivePath: () => ':memory:'
+  usageArchivePath: () => ':memory:',
+  startFreshArchive: vi.fn(),
+  reattachUsageArchive: runtime.reattach
+}))
+vi.mock('./usage-archive-files', async (original) => ({
+  ...(await original<typeof import('./usage-archive-files')>()),
+  removeLeftovers: vi.fn()
 }))
 vi.mock('./plugin-actions', async (original) => ({
   ...(await original<typeof import('./plugin-actions')>()),
@@ -265,6 +272,28 @@ describe('folder access IPC', () => {
       isStartup: false
     })
     expect(await background).toMatchObject({ completedAt: '2026-11-03T18:00:00.000Z' })
+  })
+
+  // The window refreshes usage only after a scan that read it, so counts that recover at any other
+  // time would stay hidden.
+  it.each([
+    ['archivePrompts', 'complete', 1],
+    ['archivePrompts', 'failed', 0],
+    ['scanSkills', 'complete', 0]
+  ])('looks for the usage archive again after %s is %s: %i', async (name, status, times) => {
+    await invoke(IPC_CHANNELS.rescan)
+    runtime.reattach.mockClear()
+    runtime.startWorker.mockReturnValueOnce({
+      result: Promise.resolve({
+        outcome: 'complete',
+        completedAt: '2026-11-03T18:00:00.000Z',
+        sources: [{ name, status }],
+        projects: []
+      }),
+      cancel: vi.fn()
+    })
+    await invoke(IPC_CHANNELS.rescan)
+    expect(runtime.reattach).toHaveBeenCalledTimes(times)
   })
 
   it('keeps a successful ingestion result when saving the project catalog fails', async () => {

@@ -302,10 +302,15 @@ export function securePrivateDataDirectory(directory: string, ownedRoot?: string
     'usage-history.db',
     'usage-history.db-wal',
     'usage-history.db-shm',
-    // One usage archive per Claude Code config folder (usage-archive.ts). Names only: the checks
-    // below still refuse a linked or special file.
-    ...readdirSync(directory).filter((name) =>
-      /^usage-history-[0-9a-f]{16}\.db(-wal|-shm)?$/.test(name)
+    // One usage archive per Claude Code config folder (usage-archive.ts), and what backup and
+    // restore keep beside each (usage-archive-files.ts). Names only: the checks below still refuse
+    // a linked or special file.
+    ...readdirSync(directory).filter(
+      (name) =>
+        /^usage-history-[0-9a-f]{16}\.db(-wal|-shm)?$/.test(name) ||
+        /^usage-history(-[0-9a-f]{16})?\.db\.(restore-source|(before-restore|damaged)-\d{8}T\d{9}Z)(\.\d+\.partial)?(-wal|-shm|-journal)?$/.test(
+          name
+        )
     )
   ]) {
     const file = join(directory, name)

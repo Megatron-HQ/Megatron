@@ -90,6 +90,35 @@ describe('renderer trust boundary', () => {
     expect(() => security.validateIpcArguments(channel, args)).not.toThrow()
   })
   it.each([
+    [IPC_CHANNELS.usageHistoryStatus, []],
+    [IPC_CHANNELS.backUpUsageHistory, []],
+    [IPC_CHANNELS.chooseUsageBackup, []],
+    [IPC_CHANNELS.discardUsageBackup, [1]],
+    [IPC_CHANNELS.startFreshUsageHistory, []],
+    [IPC_CHANNELS.restoreUsageBackup, [1, true]],
+    [IPC_CHANNELS.restoreUsageBackup, [2, false]],
+    [IPC_CHANNELS.undoUsageRestore, ['2026-12-24T12:00:00.000Z']]
+  ])('accepts valid usage history requests for %s', (channel, args) => {
+    expect(() => security.validateIpcArguments(channel, args)).not.toThrow()
+  })
+  it.each([
+    [IPC_CHANNELS.backUpUsageHistory, [ABS]],
+    [IPC_CHANNELS.chooseUsageBackup, [ABS]],
+    [IPC_CHANNELS.discardUsageBackup, []],
+    [IPC_CHANNELS.discardUsageBackup, [ABS]],
+    [IPC_CHANNELS.restoreUsageBackup, []],
+    [IPC_CHANNELS.restoreUsageBackup, [true]],
+    [IPC_CHANNELS.restoreUsageBackup, [1, 'true']],
+    [IPC_CHANNELS.restoreUsageBackup, [1.5, true]],
+    [IPC_CHANNELS.restoreUsageBackup, [1, true, ABS]],
+    [IPC_CHANNELS.undoUsageRestore, []],
+    [IPC_CHANNELS.undoUsageRestore, [ABS]],
+    [IPC_CHANNELS.undoUsageRestore, ['2026-12-24']],
+    [IPC_CHANNELS.undoUsageRestore, ['2026-12-24T12:00:00.000Z', ABS]]
+  ])('refuses a usage history request that names a file: %s %j', (channel, args) => {
+    expect(() => security.validateIpcArguments(channel, args)).toThrow()
+  })
+  it.each([
     [IPC_CHANNELS.listMcpServers, []],
     [IPC_CHANNELS.getMcpServerDetail, ['configured:github']],
     [IPC_CHANNELS.getMcpServerDetail, ['plugin:p:s'.padEnd(1024, 'x')]],

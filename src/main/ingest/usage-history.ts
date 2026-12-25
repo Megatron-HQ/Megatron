@@ -1,15 +1,15 @@
 import type Database from 'better-sqlite3'
 import { assertConfigRootAvailable } from '../config-root'
 
-const TOKEN_COLUMNS = [
+export const TOKEN_COLUMNS = [
   'input_tokens',
   'output_tokens',
   'cache_read_tokens',
   'cache_creation_tokens'
 ] as const
-type TokenColumn = (typeof TOKEN_COLUMNS)[number]
+export type TokenColumn = (typeof TOKEN_COLUMNS)[number]
 type RecordedTokens = Record<TokenColumn, number>
-interface ArchivedSession {
+export interface ArchivedSession {
   session_id: string
   project: string
   started_at: string
@@ -25,16 +25,16 @@ interface ArchivedTurn extends RecordedTokens {
   invoked_at: string
 }
 
-type CoverageTable = 'history_coverage' | 'history_transcript_coverage'
+export type CoverageTable = 'history_coverage' | 'history_transcript_coverage'
 
 // Coverage end is exclusive, one millisecond past the scan, so a row stamped at the scan is inside.
-function coverageEnd(now: Date): string {
+export function coverageEnd(now: Date): string {
   return new Date(now.getTime() + 1).toISOString()
 }
 
 // Merges [start, end) with every range it overlaps or touches, so contiguous scans form one range
 // and only time no scan observed stays a gap.
-function recordCoverage(
+export function recordCoverage(
   archive: Database.Database,
   table: CoverageTable,
   start: string,
@@ -209,7 +209,10 @@ function copyTokenSources(index: Database.Database, archive: Database.Database):
   }
 }
 
-function terminalFor(id: string, sessions: Map<string, ArchivedSession>): ArchivedSession | null {
+export function terminalFor(
+  id: string,
+  sessions: Map<string, ArchivedSession>
+): ArchivedSession | null {
   const visited = new Set<string>()
   let session = sessions.get(id)
   while (session?.continued_in_session_id) {
@@ -240,7 +243,7 @@ function splitTokens(total: number, turns: ArchivedTurn[], column: TokenColumn):
   })
 }
 
-function rebuildTokenShares(archive: Database.Database): void {
+export function rebuildTokenShares(archive: Database.Database): void {
   const sessions = new Map(
     (archive.prepare('SELECT * FROM history_sessions').all() as ArchivedSession[]).map(
       (session) => [session.session_id, session]

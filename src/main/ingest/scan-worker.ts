@@ -17,7 +17,7 @@ import { openUsageArchive } from '../db/usage-archive'
 import { recordPluginSkillSightings } from '../db/stale-skills'
 import { createUsageScanTasks } from './usage-scan-tasks'
 import { runLinter } from '../linter'
-import { runAllScans, selectScanTasks, type ScanScope } from './scan-all'
+import { markDatabaseLoaded, runAllScans, selectScanTasks, type ScanScope } from './scan-all'
 import { usageSessionPaths } from '../usage-projects'
 
 const {
@@ -28,6 +28,7 @@ const {
   hiddenProjects = [],
   previousProjects = [],
   projectIdentity,
+  databaseLoaded,
   scope = 'all'
 } = workerData as {
   databasePath: string
@@ -38,6 +39,7 @@ const {
   hiddenProjects?: string[]
   previousProjects?: ProjectFolder[]
   projectIdentity: ProjectIdentitySnapshot
+  databaseLoaded: Int32Array
   scope?: ScanScope
 }
 // The worker has its own module state: Tier 1 must name the same folder main resolved at startup.
@@ -45,6 +47,8 @@ setClaudeConfig(configRoot)
 for (const path of grantedPaths) restoreGrantedPath(path)
 const identity = readProjectIdentity(projectIdentity)
 const database = new Database(databasePath)
+// The first open is what loads the native module.
+markDatabaseLoaded(databaseLoaded)
 let archive: Database.Database | undefined
 const getArchive = (): Database.Database => (archive ??= openUsageArchive(archivePath))
 const usageScans = createUsageScanTasks({
