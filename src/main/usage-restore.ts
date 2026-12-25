@@ -140,8 +140,11 @@ function assertArchiveShape(shape: Shape, known: Shape): void {
   if (missing) throw new ArchiveError('not_an_archive', 'The file is not a usage archive')
 }
 
+const isYesOrNo = (column: Column): boolean => /^(is|has)_/.test(column.name)
+
 function isUsable(value: unknown, column: Column): boolean {
   if (value === null) return column.notnull === 0 && column.pk === 0
+  if (isYesOrNo(column)) return value === 0 || value === 1
   if (column.type === 'INTEGER') return Number.isSafeInteger(value) && (value as number) >= 0
   if (typeof value !== 'string') return false
   // A Scan stores a session's own start as it finds it, and nothing compares it.
@@ -258,6 +261,16 @@ export function inspectBackup(input: {
   }
 }
 
+// The archive has already changed, so a file that can't be removed must not read as a failed change.
+// The next restore prunes safety copies again, and removeLeftovers takes the rest at launch.
+function tidyUp(remove: () => void): void {
+  try {
+    remove()
+  } catch (error) {
+    console.error('[usage-history] could not remove a file that is no longer needed', error)
+  }
+}
+
 // Shared by restore and undo: checks both files, keeps a safety copy, then changes the live archive
 // in one transaction. Megatron's own open connections see the result without a restart.
 async function changeArchive(input: {
@@ -288,7 +301,7 @@ async function changeArchive(input: {
     source?.close()
     archive?.close()
   }
-  pruneSafetyCopies(archivePath)
+  tidyUp(() => pruneSafetyCopies(archivePath))
 }
 
 export async function restoreBackup(input: {
@@ -304,7 +317,7 @@ export async function restoreBackup(input: {
     busyTimeoutMs,
     change: (archive, source) => combineArchives(archive, source, origin.now)
   })
-  discardRestoreSource(archivePath)
+  tidyUp(() => discardRestoreSource(archivePath))
 }
 
 export async function undoRestore(input: {

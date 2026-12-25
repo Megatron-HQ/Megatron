@@ -6,7 +6,8 @@ import {
   terminalFor,
   TOKEN_COLUMNS,
   type ArchivedSession,
-  type CoverageTable
+  type CoverageTable,
+  type TokenColumn
 } from '../ingest/usage-history'
 
 // How a backup joins the current archive (docs/data-model.md, Backup and restore). Both functions
@@ -116,12 +117,29 @@ function recoverableLink(
   return mine.continued_in_session_id === null && next !== null && !current.has(next) ? next : null
 }
 
+type ModelTotals = Record<TokenColumn, number> & { model: string }
+
+function modelTotals(database: Database.Database): (sessionId: string) => ModelTotals[] {
+  const select = database.prepare('SELECT * FROM history_models WHERE session_id = ?')
+  return (sessionId) => select.all(sessionId) as ModelTotals[]
+}
+
+// A fork's counter starts from its source's, so a head that holds a session's usage is never smaller.
+function covers(head: ModelTotals[], session: ModelTotals[]): boolean {
+  return session.every((mine) => {
+    const total = head.find(({ model }) => model === mine.model)
+    return TOKEN_COLUMNS.every((column) => (total?.[column] ?? 0) >= mine[column])
+  })
+}
+
 // A session and its model totals are one unit, taken whole from the current archive when it has it.
 function combineSessions(archive: Database.Database, source: Database.Database): void {
   const current = readSessions(archive)
   const backup = readSessions(source)
   const owners = currentOwnersOfBackupTurns(archive, source, current)
   const combined: SessionLinks = new Map([...backup, ...current])
+  const currentTotals = modelTotals(archive)
+  const backupTotals = modelTotals(source)
   for (const session of backup.values()) {
     const next = recoverableLink(session, current, owners)
     if (next === null) continue
@@ -129,7 +147,19 @@ function combineSessions(archive: Database.Database, source: Database.Database):
     const unlinked = combined.get(id)!
     combined.set(id, { ...unlinked, continued_in_session_id: next })
     // A circle, or an end without usable totals, would drop this session's tokens altogether.
-    if (terminalFor(id, combined) === null) combined.set(id, unlinked)
+    const head = terminalFor(id, combined)
+    if (head === null) {
+      combined.set(id, unlinked)
+      continue
+    }
+    if (terminalFor(id, current) === null) continue
+    const headIsCurrent = current.has(head.session_id)
+    const headTotals = (headIsCurrent ? currentTotals : backupTotals)(head.session_id)
+    if (covers(headTotals, currentTotals(id))) continue
+    // The session went on after the backup, so linking it would lower what is counted now. It
+    // becomes the head instead, which still counts the start it shares with the backup's head once.
+    combined.set(id, unlinked)
+    if (!headIsCurrent) combined.set(head.session_id, { ...head, continued_in_session_id: id })
   }
 
   const relink = archive.prepare(
@@ -141,7 +171,6 @@ function combineSessions(archive: Database.Database, source: Database.Database):
   const insertModel = archive.prepare(`INSERT INTO history_models
     (session_id, model, ${TOKEN_COLUMNS.join()})
     VALUES (@session_id, @model, ${TOKEN_COLUMNS.map((column) => `@${column}`).join()})`)
-  const modelsOf = source.prepare('SELECT * FROM history_models WHERE session_id = ?')
   for (const id of backup.keys()) {
     const session = combined.get(id)!
     if (current.has(id)) {
@@ -149,18 +178,21 @@ function combineSessions(archive: Database.Database, source: Database.Database):
       continue
     }
     insertSession.run(session)
-    for (const model of modelsOf.all(id)) insertModel.run(model)
+    for (const model of backupTotals(id)) insertModel.run(model)
   }
 }
 
-// Clamped to now: a clock that was ahead must not make days to come read as observed.
+// Megatron writes every moment in one spelling and compares them as text. Clamped to now: a clock that was ahead must not make days to come read as observed.
 function combineCoverage(archive: Database.Database, source: Database.Database, now: Date): void {
   const limit = coverageEnd(now)
   for (const table of COVERAGE_TABLES) {
     if (columnsOf(source, table).length === 0) continue
-    for (const { start_at: start, end_at: end } of source
-      .prepare(`SELECT start_at, end_at FROM ${table}`)
-      .all() as { start_at: string; end_at: string }[]) {
+    for (const range of source.prepare(`SELECT start_at, end_at FROM ${table}`).all() as {
+      start_at: string
+      end_at: string
+    }[]) {
+      const start = new Date(range.start_at).toISOString()
+      const end = new Date(range.end_at).toISOString()
       if (start < limit) recordCoverage(archive, table, start, end < limit ? end : limit)
     }
   }

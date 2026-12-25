@@ -15,11 +15,17 @@ const FAILURES: Record<ArchiveErrorCode, string> = {
     "Megatron couldn't read or write that file. Check that it's still there and that you may use it. Your history is unchanged.",
   busy: 'Another backup or restore is still running. Try again when it finishes.',
   other_folder: 'Confirm the Claude Code folder first. Your history is unchanged.',
+  choice_replaced:
+    'Another backup was chosen since, so this one was not restored. Choose it again. Your history is unchanged.',
   unexpected: 'Something went wrong. Your history is unchanged.'
 }
 
-export function usageHistoryFailure(code: ArchiveErrorCode): string {
-  return FAILURES[code]
+const UNCHANGED = ' Your history is unchanged.'
+const STARTED_FRESH =
+  ' Megatron had already set the damaged history aside and started a new one. You can try the restore again.'
+
+export function usageHistoryFailure(code: ArchiveErrorCode, startedFresh = false): string {
+  return startedFresh ? FAILURES[code].replace(UNCHANGED, '') + STARTED_FRESH : FAILURES[code]
 }
 
 // The second confirmation, for a backup that may hold someone else's or another profile's history.

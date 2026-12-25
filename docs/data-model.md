@@ -253,7 +253,9 @@ canonical Claude Code folder, row count per table).
 - **Forks stay counted once.** If the current archive lost a session's link to its head, the
   backup's link is kept. If only the backup holds a session and the current archive files its
   responses under another, it is linked to that one. Neither applies when the link would form a
-  circle or end at a session without usable totals. Without this, restoring onto a fresh archive
+  circle or end at a session without usable totals. A session that went on after the backup, so the
+  backup's head no longer covers its totals, becomes the head instead: a restore never lowers what
+  is counted now, at the cost of what only that fork used. Without this, restoring onto a fresh archive
   counted a fork's shared start twice.
 - **The format number decides what is too new,** not unknown tables: a real archive held tables
   from an unreleased build. An archive table or column added later needs a higher

@@ -10,6 +10,7 @@ export type ArchiveErrorCode =
   | 'file_access' // missing, or no permission to read or write it
   | 'busy' // another backup, restore or undo is still running
   | 'other_folder' // from another or unknown Claude Code folder, and not confirmed
+  | 'choice_replaced' // the backup the confirmation shows is no longer the chosen one
   | 'unexpected'
 
 export interface ArchiveSummary {
@@ -37,7 +38,12 @@ export interface UsageHistoryStatus {
   safetyCopies: string[]
 }
 
-export type UsageHistoryFailure = { outcome: 'failed'; code: ArchiveErrorCode }
+export interface UsageHistoryFailure {
+  outcome: 'failed'
+  code: ArchiveErrorCode
+  // The damaged archive was set aside before the restore failed, so the history did change.
+  startedFresh?: true
+}
 export type UsageHistoryOutcome =
   { outcome: 'done' } | { outcome: 'canceled' } | UsageHistoryFailure
 
@@ -46,6 +52,9 @@ export type ChosenBackup =
   | UsageHistoryFailure
   | {
       outcome: 'chosen'
+      // Names this choice when restoring or discarding it: Settings and the Usage view can each
+      // have a confirmation open, but main keeps one chosen file.
+      selection: number
       summary: ArchiveSummary
       currentClaudeFolder: string
       // The backup then starts a new archive, since a damaged one can't be combined with.

@@ -292,6 +292,7 @@ export function UsageView({
                       void refetch()
                       void projects.refetch()
                       if (mcpError) void mcp.refetch()
+                      usageHistory.refreshStatus()
                     }}
                   >
                     Retry

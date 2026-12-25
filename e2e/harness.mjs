@@ -320,7 +320,9 @@ export function e2eTest(name, { onboarded, ...fixtureOptions }, body) {
       await body(session)
       if (session.app) await session.quit()
     } catch (error) {
-      await session.saveArtifacts(name)
+      await session
+        .saveArtifacts(name)
+        .catch((saveError) => console.error(`Could not save the logs: ${saveError.message}`))
       // A crashed app can hold its folders open for a while; that must not hide why the test failed.
       await session
         .dispose()

@@ -35,10 +35,10 @@ export interface UsageHistory {
   status: () => Promise<UsageHistoryStatus>
   backUp: (pick: (suggestedName: string) => Promise<string | null>) => Promise<UsageHistoryOutcome>
   chooseBackup: (pick: PickFile) => Promise<ChosenBackup>
-  restore: (otherFolderConfirmed: boolean) => Promise<UsageHistoryOutcome>
+  restore: (selection: number, otherFolderConfirmed: boolean) => Promise<UsageHistoryOutcome>
   undo: (createdAt: string) => Promise<UsageHistoryOutcome>
   startFresh: () => Promise<UsageHistoryOutcome>
-  discardBackup: () => void
+  discardBackup: (selection: number) => void
   // Resolves once no job is running, so a relaunch doesn't cut one short.
   idle: () => Promise<void>
 }
@@ -61,9 +61,16 @@ export function suggestedBackupPath(name: string, documentsFolder: () => string)
 
 const failed = (code: ArchiveErrorCode): UsageHistoryFailure => ({ outcome: 'failed', code })
 
+function reportFailure(error: unknown): UsageHistoryFailure {
+  const { code, message } = toArchiveError(error, 'archive_damaged')
+  console.error(`[usage-history] ${code}: ${message}`)
+  return failed(code)
+}
+
 export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory {
   // What the user confirmed is what main inspected: the window only answers yes or no.
-  let chosen: { summary: ArchiveSummary; archiveDamaged: boolean } | null = null
+  let chosen: { selection: number; summary: ArchiveSummary; archiveDamaged: boolean } | null = null
+  let selections = 0
   let running: Promise<unknown> | null = null
 
   const origin = (): BackupOrigin => ({
@@ -76,11 +83,7 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
     job: () => Promise<Result>
   ): Promise<Result | UsageHistoryFailure> {
     if (running) return failed('busy')
-    const attempt = job().catch((error: unknown) => {
-      const { code, message } = toArchiveError(error, 'archive_damaged')
-      console.error(`[usage-history] ${code}: ${message}`)
-      return failed(code)
-    })
+    const attempt = job().catch(reportFailure)
     running = attempt
     try {
       return await attempt
@@ -100,12 +103,12 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
     return { outcome: 'done' }
   }
 
-  function discardBackup(): void {
+  function discardChosen(): void {
     chosen = null
     discardRestoreSource(deps.archivePath())
   }
 
-  async function restoreChosen(archiveDamaged: boolean): Promise<void> {
+  async function restoreChosen(archiveDamaged: boolean, onFresh: () => void): Promise<void> {
     const restore = (): Promise<void> =>
       deps.run({ task: 'restore', archivePath: deps.archivePath(), origin: origin() })
     try {
@@ -115,6 +118,7 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
       if (!archiveDamaged || toArchiveError(error, 'damaged').code !== 'archive_damaged')
         throw error
       deps.startFreshArchive(deps.now())
+      onFresh()
       await restore()
     }
   }
@@ -147,7 +151,7 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
       exclusively<ChosenBackup>(async () => {
         const chosenPath = await pick()
         if (chosenPath === null) return { outcome: 'canceled' }
-        discardBackup()
+        discardChosen()
         const archivePath = deps.archivePath()
         const { key, path } = deps.claudeFolder()
         const summary = await deps.run({
@@ -157,18 +161,30 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
           claudeFolder: key
         })
         const archiveDamaged = (await deps.run({ task: 'health', archivePath })) === 'damaged'
-        chosen = { summary, archiveDamaged }
-        return { outcome: 'chosen', summary, currentClaudeFolder: path, archiveDamaged }
+        const selection = ++selections
+        chosen = { selection, summary, archiveDamaged }
+        return { outcome: 'chosen', selection, summary, currentClaudeFolder: path, archiveDamaged }
       }),
-    restore: (otherFolderConfirmed) =>
+    restore: (selection, otherFolderConfirmed) =>
       exclusively<UsageHistoryOutcome>(async () => {
-        if (chosen === null) return failed('file_access')
-        const { summary, archiveDamaged } = chosen
+        if (chosen?.selection !== selection) return failed('choice_replaced')
+        const confirmed = chosen
+        const { summary, archiveDamaged } = confirmed
         if (summary.sameClaudeFolder !== true && !otherFolderConfirmed)
           return failed('other_folder')
-        const outcome = await changeArchive(() => restoreChosen(archiveDamaged))
-        chosen = null
-        return outcome
+        let startedFresh = false
+        try {
+          const outcome = await changeArchive(() =>
+            restoreChosen(archiveDamaged, () => (startedFresh = true))
+          )
+          chosen = null
+          return outcome
+        } catch (error) {
+          if (!startedFresh) throw error
+          chosen = { ...confirmed, archiveDamaged: false }
+          deps.changed()
+          return { ...reportFailure(error), startedFresh }
+        }
       }),
     undo: (createdAt) =>
       exclusively(() =>
@@ -178,9 +194,9 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
       ),
     startFresh: () =>
       exclusively(() => changeArchive(async () => deps.startFreshArchive(deps.now()))),
-    discardBackup() {
+    discardBackup(selection) {
       // A running restore is still reading the copy, and removes it itself.
-      if (!running) discardBackup()
+      if (!running && chosen?.selection === selection) discardChosen()
     },
     async idle() {
       while (running) await running

@@ -14,7 +14,7 @@ import {
 } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { combineArchives, replaceArchive } from './db/archive-merge'
 import { openUsageArchive } from './db/usage-archive'
 import { listSafetyCopies } from './usage-archive-files'
@@ -268,6 +268,10 @@ describe('checking a chosen file', () => {
       () => edit(chosen, (db) => db.exec("UPDATE history_prompts SET copies = 'many'"))
     ],
     [
+      'has a yes-or-no value that is neither',
+      () => edit(chosen, (db) => db.exec('UPDATE history_sessions SET has_totals = 2'))
+    ],
+    [
       'holds a date nothing can read',
       () => edit(chosen, (db) => db.exec("UPDATE history_turns SET invoked_at = 'yesterday'"))
     ],
@@ -402,6 +406,39 @@ describe('restoring', () => {
     expect(promptIds()).toEqual([])
     // A copy of a state that never changed would push out a useful one.
     expect(listSafetyCopies(archivePath)).toEqual([])
+  })
+})
+
+// Once the archive has changed, a file that can't be tidied away must not read as a failed restore.
+describe('tidying up after a change', () => {
+  beforeEach(async () => {
+    change(archivePath, (database) => addPrompt(database, 'backup'))
+    await backUp()
+    change(archivePath, (database) => database.exec('DELETE FROM history_prompts'))
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  // rmSync refuses a folder unless told otherwise, on every system.
+  const block = (path: string): void => {
+    rmSync(path, { force: true })
+    mkdirSync(path)
+  }
+
+  it('reports a restore as done when an old safety copy cannot be removed', async () => {
+    for (const day of ['20261201', '20261202', '20261203'])
+      block(`${archivePath}.before-restore-${day}T000000000Z`)
+    inspect()
+    await restore()
+    expect(promptIds()).toEqual(['backup'])
+    expect(console.error).toHaveBeenCalled()
+  })
+
+  it('reports a restore as done when its private copy cannot be removed', async () => {
+    inspect()
+    block(`${restoreSourcePath(archivePath)}-journal`)
+    await restore()
+    expect(promptIds()).toEqual(['backup'])
   })
 })
 

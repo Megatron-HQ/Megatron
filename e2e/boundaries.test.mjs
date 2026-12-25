@@ -156,6 +156,25 @@ e2eTest(
   }
 )
 
+// Every test's "no network request" check relies on this. Nothing listens on the port.
+e2eTest('notices a connection however its address is written', {}, async ({ app }) => {
+  const recorded = await app.evaluate(() => {
+    const { Socket } = process.getBuiltinModule('node:net')
+    const connect = (...target) =>
+      new Socket()
+        .on('error', () => {})
+        .connect(...target)
+        .destroy()
+    connect({ host: '127.0.0.1', port: 9 })
+    connect(9, '127.0.0.1')
+    connect('9')
+    connect({ path: '/megatron-e2e-no-such-socket' })
+    connect('/megatron-e2e-no-such-socket')
+    return globalThis.megatronE2eObserved.requests.splice(0)
+  })
+  assert.deepEqual(recorded, ['127.0.0.1:9', '127.0.0.1:9', 'localhost:9'])
+})
+
 e2eTest('keeps the window sandboxed and on its own page', {}, async ({ app, window }) => {
   const preferences = await app.evaluate(({ BrowserWindow }) => {
     const { webContents } = BrowserWindow.getAllWindows()[0]

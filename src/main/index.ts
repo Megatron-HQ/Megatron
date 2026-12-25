@@ -24,7 +24,13 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 // The .ico, not the PNG, so Windows can pick the hand-tuned no-sparkle art at 16/24 px.
 import windowsIcon from '../../resources/icon.ico?asset'
-import { getDb, getUsageArchive, startFreshArchive, usageArchivePath } from './db'
+import {
+  getDb,
+  getUsageArchive,
+  reattachUsageArchive,
+  startFreshArchive,
+  usageArchivePath
+} from './db'
 import { removeLeftovers } from './usage-archive-files'
 import { startArchiveTask } from './usage-archive-tasks'
 import { createUsageHistory, suggestedBackupPath } from './usage-history-service'
@@ -470,6 +476,7 @@ async function scanAndNotify(
         !paused && summary.outcome === 'complete' ? summary.completedAt : previousSuccess
     }
     if (!paused) {
+      reattachUsageArchive()
       if (projects) {
         try {
           themeStore.set('projectFolders', projects)
@@ -1037,9 +1044,13 @@ app.whenReady().then(() => {
       return path ?? null
     })
   )
-  secureIpc.handle(IPC_CHANNELS.discardUsageBackup, () => usageHistory.discardBackup())
-  secureIpc.handle(IPC_CHANNELS.restoreUsageBackup, (_event, otherFolderConfirmed: boolean) =>
-    usageHistory.restore(otherFolderConfirmed)
+  secureIpc.handle(IPC_CHANNELS.discardUsageBackup, (_event, selection: number) =>
+    usageHistory.discardBackup(selection)
+  )
+  secureIpc.handle(
+    IPC_CHANNELS.restoreUsageBackup,
+    (_event, selection: number, otherFolderConfirmed: boolean) =>
+      usageHistory.restore(selection, otherFolderConfirmed)
   )
   secureIpc.handle(IPC_CHANNELS.undoUsageRestore, (_event, createdAt: string) =>
     usageHistory.undo(createdAt)

@@ -73,9 +73,15 @@ app.on('session-created', (session) => {
 
 const connect = Socket.prototype.connect
 Socket.prototype.connect = function observedConnection(...args) {
-  const [target] = Array.isArray(args[0]) ? args[0] : args
+  const [target, host] = Array.isArray(args[0]) ? args[0] : args
+  // connect(options), or connect(port, host) where Node also takes the port as text.
+  const { path, ...address } =
+    typeof target === 'object'
+      ? { ...target }
+      : Number(target) >= 0
+        ? { port: target, host: typeof host === 'string' ? host : undefined }
+        : { path: target }
   // A named pipe or Unix socket stays on this machine.
-  if (typeof target === 'object' && target?.path === undefined)
-    observed.requests.push(`${target?.host ?? 'localhost'}:${target?.port}`)
+  if (path === undefined) observed.requests.push(`${address.host ?? 'localhost'}:${address.port}`)
   return connect.apply(this, args)
 }

@@ -242,6 +242,16 @@ describe('tables added to the archive later', () => {
   })
 })
 
+describe('combining coverage', () => {
+  it('compares moments, not their spelling', () => {
+    covered(backup, 'history_coverage', '2026-12-24T13:00:00+02:00', '2026-12-24T13:30:00+02:00')
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT * FROM history_coverage')).toEqual([
+      { start_at: '2026-12-24T11:00:00.000Z', end_at: '2026-12-24T11:30:00.000Z' }
+    ])
+  })
+})
+
 describe('combining forked sessions', () => {
   // The source's 300 are part of the fork's 450. The fork's transcript is gone and the current
   // archive was started fresh, so only the backup knows the two belong together.
@@ -251,6 +261,26 @@ describe('combining forked sessions', () => {
     session(current, 'source', { output: 300 })
     combineArchives(current, backup, NOW)
     expect(countedOutput(current)).toBe(450)
+  })
+
+  // The source went on after the fork, so the backup's fork no longer covers what it used.
+  it('never counts less than the current archive did when the backup has an older fork', () => {
+    session(backup, 'source', { next: 'fork', output: 300 })
+    session(backup, 'fork', { output: 450 })
+    session(current, 'source', { output: 600 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(600)
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(600)
+  })
+
+  it('counts two grown sessions of one lineage without counting their fork again', () => {
+    for (const id of ['a', 'b']) session(backup, id, { next: 'fork', output: 100 })
+    session(backup, 'fork', { output: 450 })
+    session(current, 'a', { output: 600 })
+    session(current, 'b', { output: 700 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(1300)
   })
 
   it('keeps the current link when both archives resolved the lineage', () => {

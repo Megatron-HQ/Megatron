@@ -156,9 +156,13 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.backUpUsageHistory),
   chooseUsageBackup: (): Promise<ChosenBackup> =>
     ipcRenderer.invoke(IPC_CHANNELS.chooseUsageBackup),
-  discardUsageBackup: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.discardUsageBackup),
-  restoreUsageBackup: (otherFolderConfirmed: boolean): Promise<UsageHistoryOutcome> =>
-    ipcRenderer.invoke(IPC_CHANNELS.restoreUsageBackup, otherFolderConfirmed),
+  discardUsageBackup: (selection: number): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.discardUsageBackup, selection),
+  restoreUsageBackup: (
+    selection: number,
+    otherFolderConfirmed: boolean
+  ): Promise<UsageHistoryOutcome> =>
+    ipcRenderer.invoke(IPC_CHANNELS.restoreUsageBackup, selection, otherFolderConfirmed),
   undoUsageRestore: (createdAt: string): Promise<UsageHistoryOutcome> =>
     ipcRenderer.invoke(IPC_CHANNELS.undoUsageRestore, createdAt),
   startFreshUsageHistory: (): Promise<UsageHistoryOutcome> =>

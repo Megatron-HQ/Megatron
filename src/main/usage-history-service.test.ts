@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ChosenBackup, UsageHistoryOutcome } from '../shared/usage-archive'
 import { openUsageArchive } from './db/usage-archive'
 import { archiveHealth, setDamagedArchiveAside } from './usage-archive-files'
 import type { ArchiveRequest } from './usage-archive-tasks'
@@ -27,6 +28,8 @@ let lastBackup: string | null
 let events: string[]
 let beforeRun: (request: ArchiveRequest) => void | Promise<void>
 let history: UsageHistory
+// The one the open confirmation shows.
+let selection: number
 
 // The real engine, called here instead of in its worker.
 async function runHere(request: ArchiveRequest): Promise<unknown> {
@@ -56,6 +59,7 @@ beforeEach(() => {
   lastBackup = null
   events = []
   beforeRun = () => undefined
+  selection = 0
   history = createUsageHistory({
     archivePath: () => archivePath,
     privateDirectory: join(root, 'megatron'),
@@ -95,6 +99,13 @@ function prompts(): unknown {
   }
 }
 const pick = async (): Promise<string> => chosen
+async function choose(): Promise<ChosenBackup> {
+  const choice = await history.chooseBackup(pick)
+  if (choice.outcome === 'chosen') selection = choice.selection
+  return choice
+}
+const restore = (otherFolderConfirmed: boolean): Promise<UsageHistoryOutcome> =>
+  history.restore(selection, otherFolderConfirmed)
 const cancel = async (): Promise<null> => null
 const privateCopies = (): string[] =>
   readdirSync(join(root, 'megatron')).filter((name) => name.includes('restore-source'))
@@ -150,7 +161,7 @@ describe('restoring', () => {
   })
 
   it('combines after confirmation while scans wait, then asks for a new scan', async () => {
-    const choice = await history.chooseBackup(pick)
+    const choice = await choose()
     expect(choice).toMatchObject({
       outcome: 'chosen',
       archiveDamaged: false,
@@ -159,75 +170,108 @@ describe('restoring', () => {
     })
     expect(prompts()).toEqual(['current'])
     events = []
-    expect(await history.restore(false)).toEqual({ outcome: 'done' })
+    expect(await restore(false)).toEqual({ outcome: 'done' })
     expect(events).toEqual(['hold', 'restore', 'release', 'changed'])
     expect(prompts()).toEqual(['current', 'from-backup'])
   })
 
   it('refuses a backup from another folder until that is confirmed too', async () => {
     claudeFolder = '/home/ada/.claude-work'
-    expect(await history.chooseBackup(pick)).toMatchObject({ summary: { sameClaudeFolder: false } })
-    expect(await history.restore(false)).toEqual({ outcome: 'failed', code: 'other_folder' })
+    expect(await choose()).toMatchObject({ summary: { sameClaudeFolder: false } })
+    expect(await restore(false)).toEqual({ outcome: 'failed', code: 'other_folder' })
     expect(prompts()).toEqual(['current'])
-    expect(await history.restore(true)).toEqual({ outcome: 'done' })
+    expect(await restore(true)).toEqual({ outcome: 'done' })
     expect(prompts()).toEqual(['current', 'from-backup'])
   })
 
   it('refuses a hand-made copy of unknown origin until that is confirmed too', async () => {
     writeFileSync(chosen, readFileSync(archivePath))
-    expect(await history.chooseBackup(pick)).toMatchObject({ summary: { sameClaudeFolder: null } })
-    expect(await history.restore(false)).toEqual({ outcome: 'failed', code: 'other_folder' })
+    expect(await choose()).toMatchObject({ summary: { sameClaudeFolder: null } })
+    expect(await restore(false)).toEqual({ outcome: 'failed', code: 'other_folder' })
   })
 
   it('refuses to restore when nothing was chosen, or the choice was given up', async () => {
-    expect(await history.restore(true)).toMatchObject({ outcome: 'failed' })
-    await history.chooseBackup(pick)
-    history.discardBackup()
+    expect(await restore(true)).toMatchObject({ outcome: 'failed' })
+    await choose()
+    history.discardBackup(selection)
     expect(privateCopies()).toEqual([])
-    expect(await history.restore(true)).toMatchObject({ outcome: 'failed' })
+    expect(await restore(true)).toMatchObject({ outcome: 'failed' })
     expect(prompts()).toEqual(['current'])
   })
 
+  // Settings can choose another file while the Usage view still asks about the first.
+  it('restores only the backup its confirmation showed', async () => {
+    await choose()
+    const shown = selection
+    await choose()
+    expect(await history.restore(shown, true)).toEqual({
+      outcome: 'failed',
+      code: 'choice_replaced'
+    })
+    expect(prompts()).toEqual(['current'])
+    history.discardBackup(shown)
+    expect(await restore(false)).toEqual({ outcome: 'done' })
+  })
+
   it('restores each choice once', async () => {
-    await history.chooseBackup(pick)
-    await history.restore(false)
-    expect(await history.restore(false)).toMatchObject({ outcome: 'failed' })
+    await choose()
+    await restore(false)
+    expect(await restore(false)).toMatchObject({ outcome: 'failed' })
   })
 
   it('forgets an earlier choice when a new file cannot be used', async () => {
-    await history.chooseBackup(pick)
+    await choose()
     writeFileSync(chosen, 'not a backup')
-    expect(await history.chooseBackup(pick)).toEqual({ outcome: 'failed', code: 'not_an_archive' })
-    expect(await history.restore(true)).toMatchObject({ outcome: 'failed' })
+    expect(await choose()).toEqual({ outcome: 'failed', code: 'not_an_archive' })
+    expect(await restore(true)).toMatchObject({ outcome: 'failed' })
     expect(prompts()).toEqual(['current'])
   })
 
   it('starts a new archive from the backup when the current one is damaged', async () => {
     writeFileSync(archivePath, DAMAGED)
-    expect(await history.chooseBackup(pick)).toMatchObject({ archiveDamaged: true })
-    expect(await history.restore(false)).toEqual({ outcome: 'done' })
+    expect(await choose()).toMatchObject({ archiveDamaged: true })
+    expect(await restore(false)).toEqual({ outcome: 'done' })
     expect(prompts()).toEqual(['from-backup'])
     const aside = readdirSync(join(root, 'megatron')).find((name) => name.includes('.damaged-'))
     expect(readFileSync(join(root, 'megatron', aside!), 'utf8')).toBe(DAMAGED)
   })
 
-  it('never sets the archive aside when the user was not told it is damaged', async () => {
-    await history.chooseBackup(pick)
+  it('says a new history was started when the restore after it fails, and scans again', async () => {
     writeFileSync(archivePath, DAMAGED)
-    expect(await history.restore(false)).toEqual({ outcome: 'failed', code: 'archive_damaged' })
+    await choose()
+    beforeRun = ({ task }) => {
+      if (task === 'restore' && events.includes('fresh'))
+        throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+    }
+    events = []
+    expect(await restore(false)).toEqual({
+      outcome: 'failed',
+      code: 'disk_full',
+      startedFresh: true
+    })
+    expect(events).toEqual(['hold', 'restore', 'fresh', 'restore', 'release', 'changed'])
+    beforeRun = () => undefined
+    expect(await restore(false)).toEqual({ outcome: 'done' })
+    expect(prompts()).toEqual(['from-backup'])
+  })
+
+  it('never sets the archive aside when the user was not told it is damaged', async () => {
+    await choose()
+    writeFileSync(archivePath, DAMAGED)
+    expect(await restore(false)).toEqual({ outcome: 'failed', code: 'archive_damaged' })
     expect(readFileSync(archivePath, 'utf8')).toBe(DAMAGED)
   })
 
   it('lets scans go on after a failure, and can be tried again', async () => {
-    await history.chooseBackup(pick)
+    await choose()
     beforeRun = () => {
       throw Object.assign(new Error('full'), { code: 'ENOSPC' })
     }
     events = []
-    expect(await history.restore(false)).toEqual({ outcome: 'failed', code: 'disk_full' })
+    expect(await restore(false)).toEqual({ outcome: 'failed', code: 'disk_full' })
     expect(events).toEqual(['hold', 'restore', 'release'])
     beforeRun = () => undefined
-    expect(await history.restore(false)).toEqual({ outcome: 'done' })
+    expect(await restore(false)).toEqual({ outcome: 'done' })
   })
 })
 
@@ -236,8 +280,8 @@ describe('undoing and starting fresh', () => {
     setPrompts('from-backup')
     await history.backUp(pick)
     setPrompts('current')
-    await history.chooseBackup(pick)
-    await history.restore(false)
+    await choose()
+    await restore(false)
     const { safetyCopies } = await history.status()
     expect(safetyCopies).toHaveLength(1)
     events = []
@@ -266,7 +310,7 @@ describe('one thing at a time', () => {
     beforeRun = () => new Promise<void>((resolve) => (finish = resolve))
     const running = history.backUp(pick)
     await expect.poll(() => events).toContain('back-up')
-    expect(await history.chooseBackup(pick)).toEqual({ outcome: 'failed', code: 'busy' })
+    expect(await choose()).toEqual({ outcome: 'failed', code: 'busy' })
     let idle = false
     const waiting = history.idle().then(() => (idle = true))
     await Promise.resolve()

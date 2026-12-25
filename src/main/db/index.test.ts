@@ -66,6 +66,16 @@ describe('starting a fresh archive', () => {
     expect(existsSync(aside)).toBe(true)
   })
 
+  it('counts from the archive again once it can be opened', () => {
+    writeFileSync(database.usageArchivePath(), 'damaged '.repeat(1024))
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    database.reattachUsageArchive()
+    expect(hasUsageArchive(database.getDb())).toBe(false)
+    rmSync(database.usageArchivePath())
+    database.reattachUsageArchive()
+    expect(hasUsageArchive(database.getDb())).toBe(true)
+  })
+
   it('refuses to replace a working archive and goes on using it', () => {
     addPrompts(3)
     database.getDb()

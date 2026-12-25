@@ -4,6 +4,7 @@ import { refreshScanQueries } from '@/lib/refresh-scan-queries'
 import { usageHistoryFailure } from '@/lib/usage-history-messages'
 import type {
   ChosenBackup,
+  UsageHistoryFailure,
   UsageHistoryOutcome,
   UsageHistoryStatus
 } from '../../../shared/usage-archive'
@@ -21,6 +22,7 @@ export interface UsageHistoryControls {
   job: UsageHistoryJob | null
   confirmation: UsageHistoryConfirmation | null
   notice: { failed: boolean; text: string } | null
+  refreshStatus: () => void
   backUp: () => void
   chooseBackup: () => void
   ask: (confirmation: UsageHistoryConfirmation) => void
@@ -42,37 +44,41 @@ export function useUsageHistory(enabled: boolean): UsageHistoryControls {
   const [notice, setNotice] = useState<UsageHistoryControls['notice']>(null)
 
   // Closing Settings with the confirmation open gives the chosen file up, so main drops its copy.
-  const awaitingRestore = useRef(false)
+  const awaitingRestore = useRef<number | null>(null)
+  const mounted = useRef(true)
   useEffect(() => {
-    awaitingRestore.current = confirmation?.kind === 'restore'
+    awaitingRestore.current =
+      confirmation?.kind === 'restore' ? confirmation.backup.selection : null
   }, [confirmation])
-  useEffect(
-    () => () => {
-      if (awaitingRestore.current) void window.api.discardUsageBackup()
-    },
-    []
-  )
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (awaitingRestore.current !== null)
+        void window.api.discardUsageBackup(awaitingRestore.current)
+    }
+  }, [])
+
+  const refreshStatus = (): void =>
+    void queryClient.invalidateQueries({ queryKey: STATUS_QUERY_KEY })
 
   async function perform<Result extends { outcome: string }>(
     name: UsageHistoryJob,
-    request: () => Promise<Result>
-  ): Promise<Result | null> {
+    request: () => Promise<Result | UsageHistoryFailure>
+  ): Promise<Result | UsageHistoryFailure | null> {
     setJob(name)
     setNotice(null)
     try {
       const result = await request()
       if ('code' in result)
-        setNotice({
-          failed: true,
-          text: usageHistoryFailure(result.code as Parameters<typeof usageHistoryFailure>[0])
-        })
+        setNotice({ failed: true, text: usageHistoryFailure(result.code, result.startedFresh) })
       return result
     } catch {
       setNotice({ failed: true, text: usageHistoryFailure('unexpected') })
       return null
     } finally {
       setJob(null)
-      void queryClient.invalidateQueries({ queryKey: STATUS_QUERY_KEY })
+      refreshStatus()
     }
   }
 
@@ -82,6 +88,7 @@ export function useUsageHistory(enabled: boolean): UsageHistoryControls {
     success: string
   ): Promise<void> {
     const result = await perform(name, request)
+    if (result && 'code' in result && result.startedFresh) void refreshScanQueries(queryClient)
     if (result?.outcome !== 'done') return
     setConfirmation(null)
     setNotice({ failed: false, text: success })
@@ -93,13 +100,17 @@ export function useUsageHistory(enabled: boolean): UsageHistoryControls {
     job,
     confirmation,
     notice,
+    refreshStatus,
     backUp: () =>
       void perform('back-up', () => window.api.backUpUsageHistory()).then((result) => {
         if (result?.outcome === 'done') setNotice({ failed: false, text: 'Backup saved.' })
       }),
     chooseBackup: () =>
       void perform('choose', () => window.api.chooseUsageBackup()).then((result) => {
-        if (result?.outcome === 'chosen') setConfirmation({ kind: 'restore', backup: result })
+        if (result?.outcome !== 'chosen') return
+        // Settings was closed while the file was being checked, so nobody will answer.
+        if (mounted.current) setConfirmation({ kind: 'restore', backup: result })
+        else void window.api.discardUsageBackup(result.selection)
       }),
     ask: (next) => {
       setNotice(null)
@@ -109,7 +120,7 @@ export function useUsageHistory(enabled: boolean): UsageHistoryControls {
       if (confirmation?.kind === 'restore')
         void change(
           'restore',
-          () => window.api.restoreUsageBackup(otherFolderConfirmed),
+          () => window.api.restoreUsageBackup(confirmation.backup.selection, otherFolderConfirmed),
           'Backup restored.'
         )
       else if (confirmation?.kind === 'undo')
@@ -126,7 +137,8 @@ export function useUsageHistory(enabled: boolean): UsageHistoryControls {
         )
     },
     cancel: () => {
-      if (confirmation?.kind === 'restore') void window.api.discardUsageBackup()
+      if (confirmation?.kind === 'restore')
+        void window.api.discardUsageBackup(confirmation.backup.selection)
       setConfirmation(null)
       setNotice(null)
     }

@@ -110,7 +110,8 @@ vi.mock('./db', () => ({
   getDb: () => runtime.database,
   getUsageArchive: () => runtime.archive,
   usageArchivePath: () => ':memory:',
-  startFreshArchive: vi.fn()
+  startFreshArchive: vi.fn(),
+  reattachUsageArchive: vi.fn()
 }))
 vi.mock('./usage-archive-files', async (original) => ({
   ...(await original<typeof import('./usage-archive-files')>()),
