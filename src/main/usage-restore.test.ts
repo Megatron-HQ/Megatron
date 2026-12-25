@@ -484,6 +484,19 @@ describe('undoing a restore', () => {
     expect(listSafetyCopies(archivePath)).toHaveLength(2)
   })
 
+  // Checks meant for a file from elsewhere must not take Undo away from Megatron's own copy.
+  it('returns to a state holding a value a backup may not have', async () => {
+    change(archivePath, fill)
+    await backUp()
+    edit(archivePath, (database) => database.exec('UPDATE history_sessions SET has_totals = 2'))
+    inspect()
+    await restore(2)
+    change(archivePath, (database) => database.exec('DELETE FROM history_prompts'))
+    const [{ createdAt }] = listSafetyCopies(archivePath)
+    await undoRestore({ archivePath, createdAt, origin: origin(3) })
+    expect(promptIds()).toEqual(['s', 's'])
+  })
+
   it('refuses a copy that is not listed', async () => {
     change(archivePath, fill)
     await expect(

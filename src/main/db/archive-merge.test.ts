@@ -283,6 +283,26 @@ describe('combining forked sessions', () => {
     expect(countedOutput(current)).toBe(1300)
   })
 
+  // The fork covers a, but not b, which then becomes the head and doesn't cover a.
+  it('never lowers any kind of token when two sessions share an older fork', () => {
+    const cached = (id: string, tokens: number): unknown =>
+      current
+        .prepare('UPDATE history_models SET cache_read_tokens = ? WHERE session_id = ?')
+        .run(tokens, id)
+    for (const id of ['a', 'b']) session(backup, id, { next: 'fork', output: 100 })
+    session(backup, 'fork', { output: 450 })
+    backup.exec("UPDATE history_models SET cache_read_tokens = 900 WHERE session_id = 'fork'")
+    session(current, 'a', { output: 100 })
+    cached('a', 800)
+    session(current, 'b', { output: 600 })
+    cached('b', 10)
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(700)
+    expect(
+      rows(current, 'SELECT SUM(cache_read_tokens) AS cached FROM history_undated_tokens')
+    ).toEqual([{ cached: 810 }])
+  })
+
   it('keeps the current link when both archives resolved the lineage', () => {
     session(backup, 'source', { next: 'old-head', output: 300 })
     session(backup, 'old-head', { output: 450 })

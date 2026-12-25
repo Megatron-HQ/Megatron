@@ -187,7 +187,9 @@ interface CheckedArchive {
   hasUnknownData: boolean
 }
 
-function checkArchive(database: Database.Database): CheckedArchive {
+// `ownCopy`: a safety copy only returns the archive to values it already held, so checks meant for a
+// file from elsewhere must not take Undo away.
+function checkArchive(database: Database.Database, { ownCopy = false } = {}): CheckedArchive {
   try {
     assertIntact(database, 'damaged')
     const shape = shapeOf(database)
@@ -197,7 +199,7 @@ function checkArchive(database: Database.Database): CheckedArchive {
     const known = knownShape()
     assertArchiveShape(shape, known)
     if (manifest) assertCompleteRows(database, shape, manifest)
-    assertUsableValues(database, shape, known)
+    if (!ownCopy) assertUsableValues(database, shape, known)
     const hasUnknownData = [...shape].some(([table, columns]) => {
       if (table === MANIFEST_TABLE) return false
       const knownColumns = known.get(table)?.map((column) => column.name)
@@ -278,6 +280,7 @@ async function changeArchive(input: {
   sourcePath: string
   origin: BackupOrigin
   busyTimeoutMs: number
+  ownCopy?: boolean
   change: (archive: Database.Database, source: Database.Database) => void
 }): Promise<void> {
   const { archivePath, sourcePath, origin } = input
@@ -286,7 +289,7 @@ async function changeArchive(input: {
   let safetyCopy: string | undefined
   try {
     source = openForReading(sourcePath)
-    checkArchive(source)
+    checkArchive(source, { ownCopy: input.ownCopy })
     if (archiveHealth(archivePath, input.busyTimeoutMs) === 'damaged')
       throw new ArchiveError('archive_damaged', 'The usage archive is damaged')
     archive = openUsageArchive(archivePath)
@@ -335,6 +338,7 @@ export async function undoRestore(input: {
     sourcePath: copy.path,
     origin,
     busyTimeoutMs,
+    ownCopy: true,
     change: replaceArchive
   })
 }

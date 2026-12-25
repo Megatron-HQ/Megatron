@@ -476,7 +476,11 @@ async function scanAndNotify(
         !paused && summary.outcome === 'complete' ? summary.completedAt : previousSuccess
     }
     if (!paused) {
-      reattachUsageArchive()
+      // The window refreshes usage only after a scan that read it, so counts recover in time for it.
+      if (
+        summary.sources.some(({ name, status }) => name === 'archivePrompts' && status !== 'failed')
+      )
+        reattachUsageArchive()
       if (projects) {
         try {
           themeStore.set('projectFolders', projects)

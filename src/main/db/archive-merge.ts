@@ -132,6 +132,22 @@ function covers(head: ModelTotals[], session: ModelTotals[]): boolean {
   })
 }
 
+// A later link can move the head an earlier one was checked against. Undoing one link can move
+// another's head again, so this goes on until every session counted before is still covered.
+function keepCounted(
+  current: SessionLinks,
+  combined: SessionLinks,
+  coveredBy: (head: ArchivedSession, id: string) => boolean
+): void {
+  const lowered = ([id, session]: [string, ArchivedSession]): boolean => {
+    if (combined.get(id) === session || terminalFor(id, current) === null) return false
+    const head = terminalFor(id, combined)
+    return head === null || !coveredBy(head, id)
+  }
+  let found: [string, ArchivedSession] | undefined
+  while ((found = [...current].find(lowered))) combined.set(...found)
+}
+
 // A session and its model totals are one unit, taken whole from the current archive when it has it.
 function combineSessions(archive: Database.Database, source: Database.Database): void {
   const current = readSessions(archive)
@@ -140,6 +156,10 @@ function combineSessions(archive: Database.Database, source: Database.Database):
   const combined: SessionLinks = new Map([...backup, ...current])
   const currentTotals = modelTotals(archive)
   const backupTotals = modelTotals(source)
+  const coveredBy = (head: ArchivedSession, id: string): boolean => {
+    const totalsOf = current.has(head.session_id) ? currentTotals : backupTotals
+    return covers(totalsOf(head.session_id), currentTotals(id))
+  }
   for (const session of backup.values()) {
     const next = recoverableLink(session, current, owners)
     if (next === null) continue
@@ -152,15 +172,14 @@ function combineSessions(archive: Database.Database, source: Database.Database):
       combined.set(id, unlinked)
       continue
     }
-    if (terminalFor(id, current) === null) continue
-    const headIsCurrent = current.has(head.session_id)
-    const headTotals = (headIsCurrent ? currentTotals : backupTotals)(head.session_id)
-    if (covers(headTotals, currentTotals(id))) continue
+    if (terminalFor(id, current) === null || coveredBy(head, id)) continue
     // The session went on after the backup, so linking it would lower what is counted now. It
     // becomes the head instead, which still counts the start it shares with the backup's head once.
     combined.set(id, unlinked)
-    if (!headIsCurrent) combined.set(head.session_id, { ...head, continued_in_session_id: id })
+    if (!current.has(head.session_id))
+      combined.set(head.session_id, { ...head, continued_in_session_id: id })
   }
+  keepCounted(current, combined, coveredBy)
 
   const relink = archive.prepare(
     'UPDATE history_sessions SET continued_in_session_id = ? WHERE session_id = ?'
@@ -182,7 +201,8 @@ function combineSessions(archive: Database.Database, source: Database.Database):
   }
 }
 
-// Megatron writes every moment in one spelling and compares them as text. Clamped to now: a clock that was ahead must not make days to come read as observed.
+// Megatron writes every moment in one spelling and compares them as text. Clamped to
+// now: a clock that was ahead must not make days to come read as observed.
 function combineCoverage(archive: Database.Database, source: Database.Database, now: Date): void {
   const limit = coverageEnd(now)
   for (const table of COVERAGE_TABLES) {
