@@ -283,24 +283,28 @@ describe('combining forked sessions', () => {
     expect(countedOutput(current)).toBe(1300)
   })
 
-  // The fork covers a, but not b, which then becomes the head and doesn't cover a.
-  it('never lowers any kind of token when two sessions share an older fork', () => {
+  // The fork covers a, but not b, which then becomes the head. b is no evidence of what a used,
+  // even when its totals happen to be larger.
+  it.each([
+    ["b doesn't cover a", 800, 10],
+    ['b covers a by itself', 300, 700]
+  ])('never lowers what two sessions sharing an older fork used: %s', (_case, ofA, ofB) => {
     const cached = (id: string, tokens: number): unknown =>
       current
         .prepare('UPDATE history_models SET cache_read_tokens = ? WHERE session_id = ?')
         .run(tokens, id)
     for (const id of ['a', 'b']) session(backup, id, { next: 'fork', output: 100 })
     session(backup, 'fork', { output: 450 })
-    backup.exec("UPDATE history_models SET cache_read_tokens = 900 WHERE session_id = 'fork'")
+    backup.exec("UPDATE history_models SET cache_read_tokens = 1000 WHERE session_id = 'fork'")
     session(current, 'a', { output: 100 })
-    cached('a', 800)
+    cached('a', ofA)
     session(current, 'b', { output: 600 })
-    cached('b', 10)
+    cached('b', ofB)
     combineArchives(current, backup, NOW)
     expect(countedOutput(current)).toBe(700)
     expect(
       rows(current, 'SELECT SUM(cache_read_tokens) AS cached FROM history_undated_tokens')
-    ).toEqual([{ cached: 810 }])
+    ).toEqual([{ cached: ofA + ofB }])
   })
 
   it('keeps the current link when both archives resolved the lineage', () => {

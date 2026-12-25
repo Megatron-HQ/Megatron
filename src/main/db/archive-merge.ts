@@ -133,16 +133,18 @@ function covers(head: ModelTotals[], session: ModelTotals[]): boolean {
 }
 
 // A later link can move the head an earlier one was checked against. Undoing one link can move
-// another's head again, so this goes on until every session counted before is still covered.
+// another's head again, so this goes on until every session counted before is still covered. A
+// session that outgrew the backup's head never stands in for another: it was counted beside it.
 function keepCounted(
   current: SessionLinks,
   combined: SessionLinks,
+  outgrown: Set<string>,
   coveredBy: (head: ArchivedSession, id: string) => boolean
 ): void {
   const lowered = ([id, session]: [string, ArchivedSession]): boolean => {
     if (combined.get(id) === session || terminalFor(id, current) === null) return false
     const head = terminalFor(id, combined)
-    return head === null || !coveredBy(head, id)
+    return head === null || outgrown.has(head.session_id) || !coveredBy(head, id)
   }
   let found: [string, ArchivedSession] | undefined
   while ((found = [...current].find(lowered))) combined.set(...found)
@@ -160,6 +162,8 @@ function combineSessions(archive: Database.Database, source: Database.Database):
     const totalsOf = current.has(head.session_id) ? currentTotals : backupTotals
     return covers(totalsOf(head.session_id), currentTotals(id))
   }
+  // Sessions that took the head's place from a backup that no longer covers them.
+  const outgrown = new Set<string>()
   for (const session of backup.values()) {
     const next = recoverableLink(session, current, owners)
     if (next === null) continue
@@ -176,10 +180,11 @@ function combineSessions(archive: Database.Database, source: Database.Database):
     // The session went on after the backup, so linking it would lower what is counted now. It
     // becomes the head instead, which still counts the start it shares with the backup's head once.
     combined.set(id, unlinked)
-    if (!current.has(head.session_id))
-      combined.set(head.session_id, { ...head, continued_in_session_id: id })
+    if (current.has(head.session_id)) continue
+    combined.set(head.session_id, { ...head, continued_in_session_id: id })
+    outgrown.add(id)
   }
-  keepCounted(current, combined, coveredBy)
+  keepCounted(current, combined, outgrown, coveredBy)
 
   const relink = archive.prepare(
     'UPDATE history_sessions SET continued_in_session_id = ? WHERE session_id = ?'
