@@ -31,6 +31,8 @@ Repo-wide. Subsystem decisions are locked in the owning doc — see the Docs tab
 
 Before any commit, push, PR, or release, invoke the `git-workflow` skill (`.claude/skills/git-workflow/`).
 
+**CodeRabbit reviews need a manual trigger until the repository has 10 GitHub stars.** Check with `gh repo view --json stargazerCount`. Below 10, comment `@coderabbitai review` on every PR once it is open, and again after pushing more commits to it; then read the review before asking to merge. At 10 or more, CodeRabbit starts by itself, so don't comment.
+
 ## Exploration budget
 
 Bound exploration by default: read the requested file plus a small number of directly related files. No blind repo-wide search unless blocked.
