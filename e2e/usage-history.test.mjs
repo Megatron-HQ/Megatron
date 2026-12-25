@@ -133,7 +133,7 @@ e2eTest(
     await restore.getByText('This backup is from /other/.claude, but Megatron is showing').waitFor()
     assert.equal(await button(restore, 'Restore').isDisabled(), true)
     // Main decides, whatever the window sends.
-    assert.deepEqual(await window.evaluate(() => window.api.restoreUsageBackup(false)), {
+    assert.deepEqual(await window.evaluate(() => window.api.restoreUsageBackup(1, false)), {
       outcome: 'failed',
       code: 'other_folder'
     })
@@ -142,6 +142,27 @@ e2eTest(
     await text(window, 'Backup restored.').waitFor()
   }
 )
+
+// The Usage view and Settings can each ask about a backup, but only one file is chosen at a time.
+e2eTest('restores only the backup its question described', { prepare }, async (session) => {
+  const { fixture } = session
+  await backUp(session)
+  await restart(session, () => {
+    damageArchive(fixture)
+    deleteClaudeHistory(fixture)
+  })
+  const { window } = session
+  await session.chooseInFolderPicker(backupPath(fixture))
+  await openSection(window, 'Usage')
+  await button(window, 'Restore…').click()
+  const restore = confirmation(window, 'Restore this backup?')
+  await restore.getByText('Your current usage history is damaged').waitFor()
+  assert.equal((await window.evaluate(() => window.api.chooseUsageBackup())).outcome, 'chosen')
+  await button(restore, 'Restore').click()
+  await restore.getByText('Another backup was chosen since').waitFor()
+  assert.equal(readFileSync(archivePath(fixture), 'utf8'), DAMAGED)
+  assert.equal(keptDamagedFile(fixture), undefined)
+})
 
 e2eTest('refuses a file that is not a backup', { prepare }, async (session) => {
   const { fixture, window } = session

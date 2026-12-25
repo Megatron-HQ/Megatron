@@ -253,15 +253,18 @@ canonical Claude Code folder, row count per table).
 - **Forks stay counted once.** If the current archive lost a session's link to its head, the
   backup's link is kept. If only the backup holds a session and the current archive files its
   responses under another, it is linked to that one. Neither applies when the link would form a
-  circle or end at a session without usable totals. Without this, restoring onto a fresh archive
-  counted a fork's shared start twice.
+  circle or end at a session without usable totals. A session that went on after the backup, so the
+  backup's head no longer covers its totals, becomes the head instead, at the cost of what only that
+  fork used. It never stands in for another current session, which keeps its own count. Without
+  these links, restoring onto a fresh archive counted a fork's shared start twice.
 - **The format number decides what is too new,** not unknown tables: a real archive held tables
   from an unreleased build. An archive table or column added later needs a higher
   `BACKUP_FORMAT_VERSION` and a combining rule; `usage-backup.test.ts` and `archive-merge.test.ts`
   fail without them. Unknown tables are left out of a backup, since nothing shows they are free of
   prompts.
 - **Values are checked before a restore.** SQLite stores any type in any column, and one negative
-  count would make every later Scan fail to update the archive.
+  count would make every later Scan fail to update the archive. Undo skips this check: a safety copy
+  only returns values the archive already held.
 - **Safety copies.** Every restore and undo first keeps the current archive as
   `<archive>.before-restore-<time>`; the two newest stay. A damaged archive is renamed to
   `<archive>.damaged-<time>` and never deleted. Only corruption counts as damage: a lock, a full
@@ -269,7 +272,8 @@ canonical Claude Code folder, row count per table).
 - **Known limits.** Combining two computers' archives joins their coverage, so time only one of them
   observed reads as covered. A folder at the same path on two computers looks like the same folder.
   A Scan still replaces a restored session total with the index's smaller one while that transcript
-  exists (#126).
+  exists (#126). A Scan keeps a link to an archived head whose transcript is gone, so usage added by
+  resuming another session of that lineage afterwards isn't counted.
 
 ### Additive-only shape
 

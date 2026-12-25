@@ -7,7 +7,7 @@ export const TOKEN_COLUMNS = [
   'cache_read_tokens',
   'cache_creation_tokens'
 ] as const
-type TokenColumn = (typeof TOKEN_COLUMNS)[number]
+export type TokenColumn = (typeof TOKEN_COLUMNS)[number]
 type RecordedTokens = Record<TokenColumn, number>
 export interface ArchivedSession {
   session_id: string

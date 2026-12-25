@@ -6,7 +6,7 @@ import { openIndex } from './schema'
 import { claudeConfig, securePrivateDataDirectory } from '../permissions'
 import { openUsageArchive, usageArchiveFilename } from './usage-archive'
 import { ownedDataFolder } from '../data-folder'
-import { attachUsageArchive, detachUsageArchive } from './known-calls'
+import { hasUsageArchive, attachUsageArchive, detachUsageArchive } from './known-calls'
 import { setDamagedArchiveAside } from '../usage-archive-files'
 
 let db: Database.Database | null = null
@@ -58,6 +58,13 @@ function attachArchiveForLifetimeCounts(index: Database.Database): void {
   } catch (error) {
     console.error('[db] usage archive not attached; counts cover retained transcripts only', error)
   }
+}
+
+// An attachment that failed, at launch or after Start fresh, would otherwise stay missing until the
+// next launch.
+export function reattachUsageArchive(): void {
+  const index = getDb()
+  if (!hasUsageArchive(index)) attachArchiveForLifetimeCounts(index)
 }
 
 // Keeps the damaged file under a new name, which it returns, and starts an empty archive. Scans must

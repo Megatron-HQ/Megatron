@@ -101,6 +101,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     }
     case IPC_CHANNELS.openSkill:
     case IPC_CHANNELS.openSkillMeta:
+    case IPC_CHANNELS.discardUsageBackup:
       valid = args.length === 1 && Number.isSafeInteger(value) && (value as number) > 0
       break
     case IPC_CHANNELS.openSkillHistory:
@@ -124,7 +125,6 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       break
     case IPC_CHANNELS.setAutoUpdateCheck:
     case IPC_CHANNELS.setSidebarCollapsed:
-    case IPC_CHANNELS.restoreUsageBackup:
       valid = args.length === 1 && typeof value === 'boolean'
       break
     case IPC_CHANNELS.revokeAllowedPath:
@@ -185,6 +185,13 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     case IPC_CHANNELS.updatePlugin:
     case IPC_CHANNELS.uninstallPlugin:
       valid = args.length === 1 && isPluginActionInput(value)
+      break
+    case IPC_CHANNELS.restoreUsageBackup:
+      valid =
+        args.length === 2 &&
+        Number.isSafeInteger(value) &&
+        (value as number) > 0 &&
+        typeof args[1] === 'boolean'
       break
     // The time a safety copy was made, as main listed it; main matches it against its own list.
     case IPC_CHANNELS.undoUsageRestore:

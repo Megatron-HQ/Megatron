@@ -110,9 +110,13 @@ export interface Api {
   // Main opens every dialog and never tells the window a path.
   backUpUsageHistory: () => Promise<UsageHistoryOutcome>
   chooseUsageBackup: () => Promise<ChosenBackup>
-  discardUsageBackup: () => Promise<void>
-  // Restores the file chosen last. True only when the user confirmed another or unknown folder.
-  restoreUsageBackup: (otherFolderConfirmed: boolean) => Promise<UsageHistoryOutcome>
+  discardUsageBackup: (selection: number) => Promise<void>
+  // Restores that choice, or fails if another file was chosen since. True only when the user
+  // confirmed another or unknown folder.
+  restoreUsageBackup: (
+    selection: number,
+    otherFolderConfirmed: boolean
+  ) => Promise<UsageHistoryOutcome>
   undoUsageRestore: (createdAt: string) => Promise<UsageHistoryOutcome>
   startFreshUsageHistory: () => Promise<UsageHistoryOutcome>
   getUpdateState: () => Promise<UpdateState>

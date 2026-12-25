@@ -140,8 +140,11 @@ function assertArchiveShape(shape: Shape, known: Shape): void {
   if (missing) throw new ArchiveError('not_an_archive', 'The file is not a usage archive')
 }
 
+const isYesOrNo = (column: Column): boolean => /^(is|has)_/.test(column.name)
+
 function isUsable(value: unknown, column: Column): boolean {
   if (value === null) return column.notnull === 0 && column.pk === 0
+  if (isYesOrNo(column)) return value === 0 || value === 1
   if (column.type === 'INTEGER') return Number.isSafeInteger(value) && (value as number) >= 0
   if (typeof value !== 'string') return false
   // A Scan stores a session's own start as it finds it, and nothing compares it.
@@ -184,7 +187,9 @@ interface CheckedArchive {
   hasUnknownData: boolean
 }
 
-function checkArchive(database: Database.Database): CheckedArchive {
+// `ownCopy`: a safety copy only returns the archive to values it already held, so checks meant for a
+// file from elsewhere must not take Undo away.
+function checkArchive(database: Database.Database, { ownCopy = false } = {}): CheckedArchive {
   try {
     assertIntact(database, 'damaged')
     const shape = shapeOf(database)
@@ -194,7 +199,7 @@ function checkArchive(database: Database.Database): CheckedArchive {
     const known = knownShape()
     assertArchiveShape(shape, known)
     if (manifest) assertCompleteRows(database, shape, manifest)
-    assertUsableValues(database, shape, known)
+    if (!ownCopy) assertUsableValues(database, shape, known)
     const hasUnknownData = [...shape].some(([table, columns]) => {
       if (table === MANIFEST_TABLE) return false
       const knownColumns = known.get(table)?.map((column) => column.name)
@@ -258,6 +263,16 @@ export function inspectBackup(input: {
   }
 }
 
+// The archive has already changed, so a file that can't be removed must not read as a failed change.
+// The next restore prunes safety copies again, and removeLeftovers takes the rest at launch.
+function tidyUp(remove: () => void): void {
+  try {
+    remove()
+  } catch (error) {
+    console.error('[usage-history] could not remove a file that is no longer needed', error)
+  }
+}
+
 // Shared by restore and undo: checks both files, keeps a safety copy, then changes the live archive
 // in one transaction. Megatron's own open connections see the result without a restart.
 async function changeArchive(input: {
@@ -265,6 +280,7 @@ async function changeArchive(input: {
   sourcePath: string
   origin: BackupOrigin
   busyTimeoutMs: number
+  ownCopy?: boolean
   change: (archive: Database.Database, source: Database.Database) => void
 }): Promise<void> {
   const { archivePath, sourcePath, origin } = input
@@ -273,7 +289,7 @@ async function changeArchive(input: {
   let safetyCopy: string | undefined
   try {
     source = openForReading(sourcePath)
-    checkArchive(source)
+    checkArchive(source, { ownCopy: input.ownCopy })
     if (archiveHealth(archivePath, input.busyTimeoutMs) === 'damaged')
       throw new ArchiveError('archive_damaged', 'The usage archive is damaged')
     archive = openUsageArchive(archivePath)
@@ -288,7 +304,7 @@ async function changeArchive(input: {
     source?.close()
     archive?.close()
   }
-  pruneSafetyCopies(archivePath)
+  tidyUp(() => pruneSafetyCopies(archivePath))
 }
 
 export async function restoreBackup(input: {
@@ -304,7 +320,7 @@ export async function restoreBackup(input: {
     busyTimeoutMs,
     change: (archive, source) => combineArchives(archive, source, origin.now)
   })
-  discardRestoreSource(archivePath)
+  tidyUp(() => discardRestoreSource(archivePath))
 }
 
 export async function undoRestore(input: {
@@ -322,6 +338,7 @@ export async function undoRestore(input: {
     sourcePath: copy.path,
     origin,
     busyTimeoutMs,
+    ownCopy: true,
     change: replaceArchive
   })
 }

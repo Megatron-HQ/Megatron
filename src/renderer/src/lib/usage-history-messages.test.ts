@@ -25,6 +25,13 @@ describe('usage history messages', () => {
     expect(usageHistoryFailure('archive_damaged')).toMatch(/Start fresh/)
   })
 
+  it('never says so once the damaged history was replaced', () => {
+    const text = usageHistoryFailure('disk_full', true)
+    expect(text).toMatch(/free disk space/)
+    expect(text).toMatch(/started a new one/)
+    expect(text).not.toMatch(/unchanged/)
+  })
+
   it('asks nothing more about a backup of the same folder', () => {
     expect(folderQuestion(summary({}), '/home/ada/.claude')).toBeNull()
   })
