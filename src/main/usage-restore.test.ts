@@ -436,7 +436,8 @@ describe('tidying up after a change', () => {
 
   it('reports a restore as done when its private copy cannot be removed', async () => {
     inspect()
-    block(`${restoreSourcePath(archivePath)}-journal`)
+    // The one sidecar SQLite never opens for a finished backup, which has no -wal file.
+    block(`${restoreSourcePath(archivePath)}-shm`)
     await restore()
     expect(promptIds()).toEqual(['backup'])
   })
