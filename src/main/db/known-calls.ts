@@ -37,6 +37,10 @@ export function attachUsageArchive(db: Database.Database, archivePath: string): 
   }
 }
 
+export function detachUsageArchive(db: Database.Database): void {
+  if (hasUsageArchive(db)) db.prepare(`DETACH DATABASE ${ARCHIVE_SCHEMA}`).run()
+}
+
 const INDEX_INVOCATIONS = `
   SELECT si.source_uuid, si.session_id, si.skill_name, si.invoked_at, si.trigger_type,
     si.agent_id, sm.cwd AS cwd, si.id AS index_id, si.args_text, si.preceding_user_text,

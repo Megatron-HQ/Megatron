@@ -9,7 +9,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('src/main/index.ts'),
-          'scan-worker': resolve('src/main/ingest/scan-worker.ts')
+          'scan-worker': resolve('src/main/ingest/scan-worker.ts'),
+          'usage-archive-worker': resolve('src/main/usage-archive-worker.ts')
         }
       }
     }

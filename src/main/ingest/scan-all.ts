@@ -128,6 +128,9 @@ export function createScanController(start: (scope: ScanScope) => ScanWorkerTask
   cancel: () => Promise<void>
   suspend: () => Promise<void>
   resume: () => void
+  // For work the scan worker must not write beside, such as restoring the usage archive. Unlike
+  // suspend, requests wait instead of failing, so nothing reports a failed Scan.
+  hold: () => Promise<() => void>
   waitForDatabaseLoad: () => void
 } {
   type Completion = {
@@ -148,9 +151,10 @@ export function createScanController(start: (scope: ScanScope) => ScanWorkerTask
   let cancellation: Promise<void> | null = null
   let permissionEpoch = 0
   let suspended = false
+  let holds = 0
 
   function startNext(): void {
-    if (suspended || current !== null || cancellation !== null) return
+    if (suspended || holds > 0 || current !== null || cancellation !== null) return
     const scope = (['plugins', 'all', 'inventory'] as const).find((candidate) =>
       completions.has(candidate)
     )
@@ -267,6 +271,24 @@ export function createScanController(start: (scope: ScanScope) => ScanWorkerTask
     resume() {
       suspended = false
       startNext()
+    },
+    async hold() {
+      let released = false
+      const release = (): void => {
+        if (released) return
+        released = true
+        holds--
+        startNext()
+      }
+      holds++
+      permissionEpoch++
+      try {
+        await cancelActive()
+      } catch (error) {
+        release()
+        throw error
+      }
+      return release
     },
     waitForDatabaseLoad() {
       current?.task.waitForDatabaseLoad()

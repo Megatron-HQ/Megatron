@@ -134,6 +134,32 @@ describe('private application cache', () => {
       for (const name of names) expect(statSync(join(directory, name)).mode & 0o777).toBe(0o600)
     }
   )
+  const RESTORE_FILES = ['usage-history.db', 'usage-history-0123456789abcdef.db'].flatMap(
+    (archive) => [
+      `${archive}.restore-source`,
+      `${archive}.restore-source-wal`,
+      `${archive}.before-restore-20261224T120000000Z`,
+      `${archive}.before-restore-20261224T120000000Z.1798113600000.partial`,
+      `${archive}.damaged-20261224T120000000Z`,
+      `${archive}.damaged-20261224T120000000Z-shm`
+    ]
+  )
+  it.runIf(process.platform !== 'win32')(
+    'restricts every file a backup or restore leaves to the owner',
+    () => {
+      const directory = join(root, 'profile')
+      mkdirSync(directory)
+      for (const name of RESTORE_FILES) writeFileSync(join(directory, name), '', { mode: 0o644 })
+      api.securePrivateDataDirectory(directory)
+      for (const name of RESTORE_FILES)
+        expect(statSync(join(directory, name)).mode & 0o777, name).toBe(0o600)
+    }
+  )
+  it.each(RESTORE_FILES)('rejects a special file named %s', (name) => {
+    const directory = join(root, 'profile')
+    mkdirSync(join(directory, name), { recursive: true })
+    expect(() => api.securePrivateDataDirectory(directory)).toThrow(/linked/)
+  })
   it('rejects a special per-folder usage archive path before opening it', () => {
     const directory = join(root, 'profile')
     mkdirSync(join(directory, 'usage-history-0123456789abcdef.db'), { recursive: true })
