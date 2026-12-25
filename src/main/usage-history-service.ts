@@ -1,3 +1,4 @@
+import { join } from 'path'
 import type {
   ArchiveErrorCode,
   ArchiveSummary,
@@ -47,6 +48,15 @@ function suggestedName(now: Date): string {
     String(part).padStart(2, '0')
   )
   return `megatron-usage-${now.getFullYear()}-${month}-${day}.db`
+}
+
+// Without a folder the dialog opens where it last was, so a missing one never blocks a backup.
+export function suggestedBackupPath(name: string, documentsFolder: () => string): string {
+  try {
+    return join(documentsFolder(), name)
+  } catch {
+    return name
+  }
 }
 
 const failed = (code: ArchiveErrorCode): UsageHistoryFailure => ({ outcome: 'failed', code })

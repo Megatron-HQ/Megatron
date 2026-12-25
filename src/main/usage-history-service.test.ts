@@ -14,7 +14,7 @@ import { openUsageArchive } from './db/usage-archive'
 import { archiveHealth, setDamagedArchiveAside } from './usage-archive-files'
 import type { ArchiveRequest } from './usage-archive-tasks'
 import { writeBackup } from './usage-backup'
-import { createUsageHistory, type UsageHistory } from './usage-history-service'
+import { createUsageHistory, suggestedBackupPath, type UsageHistory } from './usage-history-service'
 import { inspectBackup, restoreBackup, undoRestore } from './usage-restore'
 
 const DAMAGED = 'damaged '.repeat(1024)
@@ -100,6 +100,18 @@ const privateCopies = (): string[] =>
   readdirSync(join(root, 'megatron')).filter((name) => name.includes('restore-source'))
 
 describe('backing up', () => {
+  it('suggests the Documents folder', () => {
+    expect(suggestedBackupPath('backup.db', () => root)).toBe(join(root, 'backup.db'))
+  })
+
+  // Electron throws when Windows has no such folder: deleted, or moved to a drive that is gone.
+  it('still suggests a name when there is no Documents folder', () => {
+    const missing = (): string => {
+      throw new Error("Failed to get 'documents' path")
+    }
+    expect(suggestedBackupPath('backup.db', missing)).toBe('backup.db')
+  })
+
   it('saves the file, remembers when, and leaves scans alone', async () => {
     setPrompts('a')
     let suggested = ''

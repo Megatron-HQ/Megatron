@@ -27,7 +27,7 @@ import windowsIcon from '../../resources/icon.ico?asset'
 import { getDb, getUsageArchive, startFreshArchive, usageArchivePath } from './db'
 import { removeLeftovers } from './usage-archive-files'
 import { startArchiveTask } from './usage-archive-tasks'
-import { createUsageHistory } from './usage-history-service'
+import { createUsageHistory, suggestedBackupPath } from './usage-history-service'
 import { expectedConfigDirectory } from './config-root'
 import {
   getUsageOverviewData,
@@ -1012,7 +1012,7 @@ app.whenReady().then(() => {
       const window = BrowserWindow.fromWebContents(event.sender)
       const options: Electron.SaveDialogOptions = {
         title: 'Back up usage history',
-        defaultPath: join(app.getPath('documents'), suggestedName),
+        defaultPath: suggestedBackupPath(suggestedName, () => app.getPath('documents')),
         filters: [{ name: 'Megatron usage backup', extensions: ['db'] }]
       }
       const result = window
