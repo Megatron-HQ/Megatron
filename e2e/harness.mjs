@@ -36,7 +36,7 @@ const INHERITED_VARIABLES = IS_WINDOWS
   ? ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP']
   : ['TMPDIR', 'LANG', 'USER', 'LOGNAME', 'SHELL']
 
-const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2))
+export const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2))
 export const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 
 export async function waitUntil(read, description) {
@@ -49,13 +49,13 @@ export async function waitUntil(read, description) {
   }
 }
 
-function folder(...parts) {
+export function folder(...parts) {
   const path = join(...parts)
   mkdirSync(path, { recursive: true })
   return path
 }
 
-function writeSkill(directory, name, description) {
+export function writeSkill(directory, name, description) {
   writeFileSync(
     join(folder(directory), 'SKILL.md'),
     `---\nname: ${name}\ndescription: ${description}\n---\nFixture instructions for ${name}.\n`
@@ -68,7 +68,8 @@ function installFixtureCli(root) {
   const paths = {
     logFile: join(root, 'cli-log.jsonl'),
     behaviorFile: join(root, 'cli-behavior.json'),
-    releaseFile: join(root, 'cli-release')
+    releaseFile: join(root, 'cli-release'),
+    signedInFile: join(root, 'cli-signed-in.json')
   }
   // Windows needs Developer Mode for a symlink. macOS needs one: a copied Homebrew Node can't find
   // the libraries it loads from beside itself.
@@ -77,6 +78,7 @@ function installFixtureCli(root) {
   copyFileSync(join(import.meta.dirname, 'fixture-cli.mjs'), join(cli, 'cli.js'))
   writeJson(join(cli, 'package.json'), { type: 'module' })
   writeJson(join(cli, 'fixture-cli.json'), paths)
+  writeJson(paths.signedInFile, {})
   return { bin, node: realpathSync(join(bin, IS_WINDOWS ? 'node.exe' : 'node')), ...paths }
 }
 
@@ -117,7 +119,7 @@ function installPlugins(config, project, plugins) {
   writeJson(join(config, 'plugins', 'installed_plugins.json'), { version: 2, plugins: registry })
 }
 
-function createFixture({ plugins = [], pathPrefix = () => [] }) {
+function createFixture({ plugins = [], pathPrefix = () => [], prepare = () => {} }) {
   // The long, link-free spelling: CI's temp folder is a short name on Windows and a link on macOS,
   // while child processes report the real path.
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'megatron-e2e-')))
@@ -144,6 +146,8 @@ function createFixture({ plugins = [], pathPrefix = () => [] }) {
     // and changes nothing.
     setCli: (mode, message = '') => writeJson(cli.behaviorFile, { mode, message }),
     releaseCli: () => writeFileSync(cli.releaseFile, ''),
+    // What finishing a sign-in in the terminal and browser leaves behind.
+    signIn: (server) => writeJson(cli.signedInFile, { [server]: true }),
     cliCalls: () =>
       existsSync(cli.logFile)
         ? readFileSync(cli.logFile, 'utf8').trim().split('\n').map(JSON.parse)
@@ -162,6 +166,7 @@ function createFixture({ plugins = [], pathPrefix = () => [] }) {
     CLAUDE_CONFIG_DIR: config,
     PATH: [...pathPrefix(fixture), cli.bin].join(delimiter)
   }
+  prepare(fixture)
   return fixture
 }
 
@@ -192,6 +197,7 @@ function assertOnlyExpectedActivity(observed, fixture) {
   assert.deepEqual(unexpected, [], 'Megatron started an unexpected program')
   assert.deepEqual(observed.requests, [], 'Megatron made a network request')
   assert.deepEqual(observed.externalOpens, [], 'Megatron opened something outside the app')
+  assert.deepEqual(observed.terminals, [], 'Megatron opened a terminal')
 }
 
 class Session {
@@ -256,6 +262,11 @@ class Session {
     await this.scansSettled()
   }
 
+  // The scripts of the terminals opened since the last call; quit() fails on any left unread.
+  takeTerminals() {
+    return this.app.evaluate(() => globalThis.megatronE2eObserved.terminals.splice(0))
+  }
+
   observed() {
     return this.app.evaluate(() => globalThis.megatronE2eObserved)
   }
@@ -291,12 +302,13 @@ class Session {
   }
 }
 
-export function e2eTest(name, fixtureOptions, body) {
+// `onboarded: false` leaves the welcome open, as on a first launch.
+export function e2eTest(name, { onboarded, ...fixtureOptions }, body) {
   test(name, { timeout: TEST_TIMEOUT_MS }, async () => {
     assert.ok(existsSync(APP_ENTRY), 'Build the app first: npm run build')
     const session = new Session(createFixture(fixtureOptions))
     try {
-      await session.start()
+      await session.start({ onboarded })
       await session.scansSettled()
       await body(session)
       if (session.app) await session.quit()
