@@ -236,6 +236,41 @@ delete it, and nothing syncs off device.
   the configured alias is unavailable uses its last known target to find the cached data. A
   restart on a new target rebuilds the derived index even if the configured alias was unchanged.
 
+### Backup and restore
+
+One SQLite file holds a backup (`usage-backup.ts`): the archive's known tables plus a
+`backup_manifest` table that never exists in the live archive (format version, app version, time,
+canonical Claude Code folder, row count per table).
+
+- **Combine, never replace.** A restore adds the backup to the current archive, so restoring an old
+  backup can't drop the time since. It can't remove wrong rows; undoing a restore covers that.
+  Rejected: swapping files at the next launch, which needs a relaunch and crash recovery between
+  two renames. One transaction on the live file needs neither, and open connections see the result.
+- **Rules** (`db/archive-merge.ts`). The current archive wins where both hold a record, except:
+  larger prompt multiplicity and response token counts, the earliest plugin sighting, blanks filled
+  in a call or Skill Invocation, and joined coverage, clamped to now. A session and its model totals
+  are one unit. Token shares are recalculated, never copied.
+- **Forks stay counted once.** If the current archive lost a session's link to its head, the
+  backup's link is kept. If only the backup holds a session and the current archive files its
+  responses under another, it is linked to that one. Neither applies when the link would form a
+  circle or end at a session without usable totals. Without this, restoring onto a fresh archive
+  counted a fork's shared start twice.
+- **The format number decides what is too new,** not unknown tables: a real archive held tables
+  from an unreleased build. An archive table or column added later needs a higher
+  `BACKUP_FORMAT_VERSION` and a combining rule; `usage-backup.test.ts` and `archive-merge.test.ts`
+  fail without them. Unknown tables are left out of a backup, since nothing shows they are free of
+  prompts.
+- **Values are checked before a restore.** SQLite stores any type in any column, and one negative
+  count would make every later Scan fail to update the archive.
+- **Safety copies.** Every restore and undo first keeps the current archive as
+  `<archive>.before-restore-<time>`; the two newest stay. A damaged archive is renamed to
+  `<archive>.damaged-<time>` and never deleted. Only corruption counts as damage: a lock, a full
+  disk or a permission problem can pass by itself.
+- **Known limits.** Combining two computers' archives joins their coverage, so time only one of them
+  observed reads as covered. A folder at the same path on two computers looks like the same folder.
+  A Scan still replaces a restored session total with the index's smaller one while that transcript
+  exists (#126).
+
 ### Additive-only shape
 
 Shipped builds update in place, so every archive a user has written must open under every later

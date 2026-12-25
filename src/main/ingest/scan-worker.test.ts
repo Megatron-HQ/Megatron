@@ -59,6 +59,69 @@ describe('isolated scans', () => {
     expect(starts).toBe(2)
   })
 
+  it('stops the active scan for a hold, and runs it and later requests after release', async () => {
+    const starts: string[] = []
+    const finishes: ((summary: ScanSummary) => void)[] = []
+    let stopped = 0
+    const controller = scans.createScanController((scope) => {
+      starts.push(scope)
+      return {
+        ...idleTask,
+        result: new Promise<ScanSummary>((resolve) => finishes.push(resolve)),
+        cancel: async () => {
+          stopped++
+        }
+      }
+    })
+    const active = controller.request()
+    const release = await controller.hold()
+    expect(stopped).toBe(1)
+    const queued = controller.request({ scope: 'inventory' })
+    controller.resume()
+    await controller.cancel()
+    expect(starts).toEqual(['all'])
+    release()
+    expect(starts).toEqual(['all', 'all'])
+    finishes[1](summary)
+    expect(await active).toEqual(summary)
+    expect(starts).toEqual(['all', 'all', 'inventory'])
+    finishes[2](summary)
+    expect(await queued).toEqual(summary)
+  })
+
+  it('waits for every hold, and a hold released twice counts once', async () => {
+    let starts = 0
+    const controller = scans.createScanController(() => {
+      starts++
+      return idleTask
+    })
+    const first = await controller.hold()
+    const second = await controller.hold()
+    void controller.request()
+    first()
+    first()
+    expect(starts).toBe(0)
+    second()
+    expect(starts).toBe(1)
+  })
+
+  it('goes on scanning when the active scan could not be stopped for a hold', async () => {
+    const finishes: ((summary: ScanSummary) => void)[] = []
+    const controller = scans.createScanController(() => ({
+      ...idleTask,
+      result: new Promise<ScanSummary>((resolve) => finishes.push(resolve)),
+      cancel: async () => {
+        throw new Error('stuck')
+      }
+    }))
+    const active = controller.request()
+    await expect(controller.hold()).rejects.toThrow('stuck')
+    finishes[0](summary)
+    expect(await active).toEqual(summary)
+    void controller.request()
+    expect(finishes).toHaveLength(2)
+  })
+
   it('runs an inventory-only snapshot after a full scan without losing its queued request', async () => {
     const starts: string[] = []
     const finishes: ((summary: ScanSummary) => void)[] = []

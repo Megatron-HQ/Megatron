@@ -6,7 +6,8 @@ import { openIndex } from './schema'
 import { claudeConfig, securePrivateDataDirectory } from '../permissions'
 import { openUsageArchive, usageArchiveFilename } from './usage-archive'
 import { ownedDataFolder } from '../data-folder'
-import { attachUsageArchive } from './known-calls'
+import { attachUsageArchive, detachUsageArchive } from './known-calls'
+import { setDamagedArchiveAside } from '../usage-archive-files'
 
 let db: Database.Database | null = null
 let usageArchive: Database.Database | null = null
@@ -56,5 +57,19 @@ function attachArchiveForLifetimeCounts(index: Database.Database): void {
     attachUsageArchive(index, usageArchivePath())
   } catch (error) {
     console.error('[db] usage archive not attached; counts cover retained transcripts only', error)
+  }
+}
+
+// Keeps the damaged file under a new name, which it returns, and starts an empty archive. Scans must
+// be held: Windows won't rename a file any connection has open, and this process has two.
+export function startFreshArchive(now: Date): string {
+  const index = getDb()
+  detachUsageArchive(index)
+  usageArchive?.close()
+  usageArchive = null
+  try {
+    return setDamagedArchiveAside(usageArchivePath(), now)
+  } finally {
+    attachArchiveForLifetimeCounts(index)
   }
 }
