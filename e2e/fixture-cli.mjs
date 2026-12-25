@@ -11,11 +11,12 @@ const LONGEST_HOLD_MS = 60_000
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2))
 
-const { logFile, behaviorFile, releaseFile } = readJson(
+const { logFile, behaviorFile, releaseFile, signedInFile } = readJson(
   join(import.meta.dirname, 'fixture-cli.json')
 )
 const args = process.argv.slice(2)
 const configFolder = process.env.CLAUDE_CONFIG_DIR
+const claudeJsonPath = join(configFolder, '.claude.json')
 const registryPath = join(configFolder, 'plugins', 'installed_plugins.json')
 
 function optionValue(name) {
@@ -59,9 +60,65 @@ function availableVersion(id) {
   return catalog.plugins.find((plugin) => plugin.name === name).version
 }
 
+function changeJson(path, change) {
+  const current = existsSync(path) ? readJson(path) : {}
+  change(current)
+  writeJson(path, current)
+}
+
+// Runs change on the object that holds the servers one scope declares.
+function changeMcpServers(scope, change) {
+  const changeServers = (holder) => change((holder.mcpServers ??= {}))
+  if (scope === 'project') return changeJson(join(process.cwd(), '.mcp.json'), changeServers)
+  changeJson(claudeJsonPath, (config) =>
+    changeServers(scope === 'user' ? config : currentProject(config))
+  )
+}
+
+function currentProject(config) {
+  const projects = (config.projects ??= {})
+  const key = Object.keys(projects).find((path) => resolve(path) === resolve(process.cwd()))
+  return (projects[key ?? process.cwd()] ??= {})
+}
+
+async function standardInput() {
+  let input = ''
+  for await (const chunk of process.stdin) input += chunk
+  return input
+}
+
+async function applyMcpCommand(verb, scope) {
+  const name = args[args.indexOf('--') + 1]
+  switch (verb) {
+    case 'add-json': {
+      const server = JSON.parse(await standardInput())
+      return changeMcpServers(scope, (servers) => {
+        servers[name] = server
+      })
+    }
+    case 'remove':
+      return changeMcpServers(scope, (servers) => delete servers[name])
+    case 'logout':
+      return changeJson(signedInFile, (signedIn) => delete signedIn[name])
+    case 'get':
+      return console.log(
+        `${name}:\n  Status: ${readJson(signedInFile)[name] ? '✔ Connected' : '! Needs authentication'}`
+      )
+    case 'reset-project-choices':
+      return changeJson(claudeJsonPath, (config) => {
+        const project = currentProject(config)
+        project.enabledMcpjsonServers = []
+        project.disabledMcpjsonServers = []
+      })
+    default:
+      throw new Error(`The fixture CLI does not implement: ${args.join(' ')}`)
+  }
+}
+
 function applyCommand() {
   const [group, verb, id] = args
   const scope = optionValue('--scope')
+  if (group === 'mcp') return applyMcpCommand(verb, scope)
   if (group !== 'plugin') throw new Error(`The fixture CLI does not implement: ${args.join(' ')}`)
   switch (verb) {
     case 'enable':
@@ -98,4 +155,4 @@ if (mode === 'hold') await holdUntilReleased()
 if (mode === 'fail') {
   console.error(message)
   process.exitCode = 1
-} else if (mode !== 'ignore') applyCommand()
+} else if (mode !== 'ignore') await applyCommand()

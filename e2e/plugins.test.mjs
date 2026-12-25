@@ -1,20 +1,14 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { MARKETPLACE, e2eTest, folderContents, readJson, waitUntil } from './harness.mjs'
+import { button, openRow, text } from './screen.mjs'
 
 const DEMO = { name: 'demo', version: '1.0.0' }
 const DEMO_ID = `demo@${MARKETPLACE}`
 const COMMIT = '41f619d61b999adec1a1c8deb97d1a5b6ac35bb6'
 
-const button = (window, name) => window.getByRole('button', { name, exact: true })
-const text = (window, value) => window.getByText(value, { exact: true })
-
 async function openPlugin(window, name) {
-  await button(window, 'Plugins').click()
-  await window
-    .locator('tbody tr')
-    .filter({ has: text(window, name) })
-    .click()
+  await openRow(window, 'Plugins', name)
   await button(window, 'Back to plugins').waitFor()
 }
 

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MARKETPLACE, e2eTest, folderContents, waitUntil } from './harness.mjs'
+import { openSection } from './screen.mjs'
 
 const APP_URL = 'megatron://app/index.html'
 const PRELOAD = resolve(import.meta.dirname, '..', 'out', 'preload', 'index.cjs')
@@ -66,9 +67,8 @@ e2eTest(
     assert.equal(claudeFolder.options.find(({ active }) => active).path, fixture.config)
     assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), fixture.profile)
 
-    const navigation = window.getByLabel('Main navigation')
     for (const section of ['Plugins', 'MCP servers', 'Usage', 'Skills'])
-      await navigation.getByRole('button', { name: section, exact: true }).click()
+      await openSection(window, section)
     await window.evaluate(() => window.api.rescan())
     await session.scansSettled()
 
