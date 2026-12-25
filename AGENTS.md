@@ -6,7 +6,7 @@ Local-first desktop app that inventories, lints, and tracks usage of every Claud
 
 ## Gotchas
 
-- `npm test` is vitest only. Tests for the release and packaging scripts (`scripts/*.test.mjs`) run under `npm run test:package-security`; tests for the visual-verify harness and the Electron launch helpers run under `npm run test:visual-verify`, which CI does not run.
+- `npm test` is vitest only. Tests for the release and packaging scripts (`scripts/*.test.mjs`) run under `npm run test:package-security`; tests for the visual-verify harness and the Electron launch helpers run under `npm run test:visual-verify`, which CI does not run. End-to-end tests (`e2e/`) run under `npm run test:e2e` against the built `out/`, so build first; CI runs them on both OSes.
 - `npm run db:reset` deletes only the derived index (`megatron.db`). `usage-history.db` and the folder grants in `preferences.json` survive. A `schema.sql` change rebuilds the index without it.
 - `npm run dev` uses its own data folder (`megatron-dev`), not the installed app's `megatron`, so onboarding, folder grants and the usage archive start empty there.
 - `src/renderer/src/components/ui/` is shadcn-vendored — don't hand-edit.
@@ -43,7 +43,9 @@ TDD is required for new code in `src/main/`, `src/preload/`, and `src/shared/` �
 
 Exceptions: pure type definitions, constants, thin IPC pass-through wiring. `src/renderer/` is excluded entirely — no `.tsx`/jsdom in `vitest.config.ts`, intentionally. Existing untested code isn't retroactively in scope.
 
-Renderer changes are verified by running the app (`npm run dev`) or the `visual-verify` skill — a rendering/regression smoke check, not an assertion suite. Behavioral E2E assertions are **not built**; don't claim an automated gate that doesn't exist.
+Renderer changes are verified by running the app (`npm run dev`) or the `visual-verify` skill — a rendering/regression smoke check, not an assertion suite.
+
+Behavioral E2E tests (`npm run test:e2e`) drive the built app with invented data and a fixture `claude`. They cover plugin actions and the security boundaries only; onboarding, folder grants through the UI, skills, MCP and Usage are **not covered yet** (#100), so don't claim a gate for them. `e2e/harness.mjs` passes the app a listed environment, never the inherited one, and fails any test in which Megatron starts an unexpected program or makes a network request. Wait for app state there, never a fixed delay.
 
 ## Lint hygiene
 
