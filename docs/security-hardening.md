@@ -44,7 +44,8 @@ Release and updates section here covers their security consequences.
   `permissions.ts`, each capped at 256 KiB, and never runs `git` (`git-ignore-rules.ts`). Threat: a
   cloned repository's own config (`core.fsmonitor`, hooks) executes code whenever Git runs in it.
 - Usage history backup and restore read and write one file outside `isPathAllowed()`, which only a
-  native dialog opened by main may name; the renderer never sends a path. A backup can't be saved in
+  native dialog opened by main may name; the renderer never sends a path, only yes or no to the
+  backup main inspected, or the time of a safety copy main listed. A backup can't be saved in
   Megatron's data folder, where it could replace the live archive. A chosen file must have SQLite's
   header, is copied into the private data folder and is opened only there, with
   `trusted_schema = OFF`. Rows are copied by known table and column name after their types and

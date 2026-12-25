@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -16,6 +17,7 @@ import {
   archiveHealth,
   listSafetyCopies,
   pruneSafetyCopies,
+  removeLeftovers,
   safetyCopyPath,
   setDamagedArchiveAside
 } from './usage-archive-files'
@@ -100,6 +102,27 @@ describe('setting a damaged archive aside', () => {
     writeArchive()
     expect(() => setDamagedArchiveAside(archivePath, NOW)).toThrow(/not damaged/)
     expect(archiveHealth(archivePath)).toBe('ok')
+  })
+})
+
+describe('what a closed or crashed app leaves behind', () => {
+  it('removes half-made files for every archive and keeps everything finished', () => {
+    const leftovers = [
+      'usage-history.db.restore-source',
+      'usage-history.db.restore-source-wal',
+      'usage-history-0123456789abcdef.db.restore-source',
+      'usage-history.db.before-restore-20261224T120000000Z.1798113600000.partial',
+      'usage-history.db.before-restore-20261224T120000000Z.1798113600000.partial-journal'
+    ]
+    const kept = [
+      'usage-history.db',
+      'usage-history.db.before-restore-20261224T120000000Z',
+      'usage-history.db.damaged-20261224T120000000Z-wal',
+      'notes.partial'
+    ]
+    for (const name of [...leftovers, ...kept]) writeFileSync(join(root, name), '')
+    removeLeftovers(root)
+    expect(readdirSync(root).sort()).toEqual(kept.sort())
   })
 })
 
