@@ -144,3 +144,14 @@ export function pruneSafetyCopies(archivePath: string): void {
   for (const copy of listSafetyCopies(archivePath).slice(KEPT_SAFETY_COPIES))
     removeDatabaseFile(copy.path)
 }
+
+// Only while no other job can be running: at launch, by the one instance that owns this folder.
+export function removeLeftovers(privateDirectory: string): void {
+  for (const name of readdirSync(privateDirectory))
+    if (
+      /^usage-history(-[0-9a-f]{16})?\.db\..*(restore-source|\.partial)(-wal|-shm|-journal)?$/.test(
+        name
+      )
+    )
+      rmSync(join(privateDirectory, name), { force: true })
+}

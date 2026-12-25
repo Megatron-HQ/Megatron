@@ -1,3 +1,4 @@
+import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from '../shared/usage-archive'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/api'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
@@ -149,6 +150,19 @@ const api = {
   revealDataFolder: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.revealDataFolder),
   getVersion: (): string => ipcRenderer.sendSync(IPC_CHANNELS.getVersion),
   getHomePath: (): string => ipcRenderer.sendSync(IPC_CHANNELS.getHomePath),
+  getUsageHistoryStatus: (): Promise<UsageHistoryStatus> =>
+    ipcRenderer.invoke(IPC_CHANNELS.usageHistoryStatus),
+  backUpUsageHistory: (): Promise<UsageHistoryOutcome> =>
+    ipcRenderer.invoke(IPC_CHANNELS.backUpUsageHistory),
+  chooseUsageBackup: (): Promise<ChosenBackup> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chooseUsageBackup),
+  discardUsageBackup: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.discardUsageBackup),
+  restoreUsageBackup: (otherFolderConfirmed: boolean): Promise<UsageHistoryOutcome> =>
+    ipcRenderer.invoke(IPC_CHANNELS.restoreUsageBackup, otherFolderConfirmed),
+  undoUsageRestore: (createdAt: string): Promise<UsageHistoryOutcome> =>
+    ipcRenderer.invoke(IPC_CHANNELS.undoUsageRestore, createdAt),
+  startFreshUsageHistory: (): Promise<UsageHistoryOutcome> =>
+    ipcRenderer.invoke(IPC_CHANNELS.startFreshUsageHistory),
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke(IPC_CHANNELS.getUpdateState),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.checkForUpdates),
   installUpdate: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.installUpdate),

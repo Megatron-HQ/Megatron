@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "Back up your usage history",
+    "highlights": [
+      {
+        "title": "Keep your usage history safe",
+        "body": "Settings › General can now back up your usage history to one file, restore it on any computer, and undo a restore.",
+        "action": {
+          "kind": "settings",
+          "pane": "general"
+        }
+      }
+    ]
+  },
   "0.6.6": {
     "title": "Megatron on GitHub",
     "highlights": [

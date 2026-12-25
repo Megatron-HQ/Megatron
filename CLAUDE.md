@@ -45,7 +45,7 @@ Exceptions: pure type definitions, constants, thin IPC pass-through wiring. `src
 
 Renderer changes are verified by running the app (`npm run dev`) or the `visual-verify` skill — a rendering/regression smoke check, not an assertion suite.
 
-Behavioral E2E tests (`npm run test:e2e`) drive the built app with invented data and a fixture `claude`. They cover onboarding, folder grants, skills, plugin and MCP server actions, Usage and the security boundaries. **Not covered:** the live MCP check, measuring Resident tax, updates, and choosing another Claude Code folder, so don't claim a gate for them. `e2e/harness.mjs` passes the app a listed environment, never the inherited one, and fails any test in which Megatron starts an unexpected program, opens a terminal or makes a network request. Wait for app state there, never a fixed delay.
+Behavioral E2E tests (`npm run test:e2e`) drive the built app with invented data and a fixture `claude`. They cover onboarding, folder grants, skills, plugin and MCP server actions, Usage, usage history backup and restore, and the security boundaries. **Not covered:** the live MCP check, measuring Resident tax, updates, and choosing another Claude Code folder, so don't claim a gate for them. `e2e/harness.mjs` passes the app a listed environment, never the inherited one, and fails any test in which Megatron starts an unexpected program, opens a terminal or makes a network request. Wait for app state there, never a fixed delay.
 
 ## Lint hygiene
 

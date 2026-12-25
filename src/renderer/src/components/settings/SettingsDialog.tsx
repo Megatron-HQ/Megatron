@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ClaudeCodePane } from '@/components/settings/ClaudeCodePane'
 import { SettingRow, SettingsGroup } from '@/components/settings/SettingsGroup'
+import { UsageHistoryGroup } from '@/components/settings/UsageHistoryGroup'
 import { settingsTargetId, type SettingsTarget } from '@/lib/settings-target'
 import { useElementGlideHighlight } from '@/lib/use-glide-highlight'
 import { cn } from '@/lib/utils'
@@ -289,6 +290,7 @@ export function SettingsDialog({
                   </div>
                 </SettingRow>
               </SettingsGroup>
+              <UsageHistoryGroup />
             </div>
           </Tabs.Content>
 

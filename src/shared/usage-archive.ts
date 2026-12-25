@@ -8,6 +8,8 @@ export type ArchiveErrorCode =
   | 'disk_full'
   | 'in_use' // another program holds the file
   | 'file_access' // missing, or no permission to read or write it
+  | 'busy' // another backup, restore or undo is still running
+  | 'other_folder' // from another or unknown Claude Code folder, and not confirmed
   | 'unexpected'
 
 export interface ArchiveSummary {
@@ -26,3 +28,26 @@ export interface ArchiveSummary {
   skillUses: number
   mcpCalls: number
 }
+
+export interface UsageHistoryStatus {
+  // damaged: only corruption, never a lock or a permission problem that can pass by itself.
+  health: 'ok' | 'damaged' | 'unavailable'
+  lastBackupAt: string | null
+  // When each safety copy was made, newest first. The window names one by this time, never a path.
+  safetyCopies: string[]
+}
+
+export type UsageHistoryFailure = { outcome: 'failed'; code: ArchiveErrorCode }
+export type UsageHistoryOutcome =
+  { outcome: 'done' } | { outcome: 'canceled' } | UsageHistoryFailure
+
+export type ChosenBackup =
+  | { outcome: 'canceled' }
+  | UsageHistoryFailure
+  | {
+      outcome: 'chosen'
+      summary: ArchiveSummary
+      currentClaudeFolder: string
+      // The backup then starts a new archive, since a damaged one can't be combined with.
+      archiveDamaged: boolean
+    }

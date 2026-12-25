@@ -45,8 +45,11 @@ const back = (target = destination): Promise<unknown> =>
   })
 function addPrompts(count: number, prefix = 's'): void {
   const insert = archive.prepare('INSERT INTO history_prompts VALUES (?, ?, ?, 0, 1)')
-  for (let index = 0; index < count; index++)
-    insert.run(`${prefix}${index}`, '/repo', '2026-11-01T00:00:00.000Z')
+  // One transaction: a commit per row took the slowest CI disk past the test's time limit.
+  archive.transaction(() => {
+    for (let index = 0; index < count; index++)
+      insert.run(`${prefix}${index}`, '/repo', '2026-11-01T00:00:00.000Z')
+  })()
 }
 function open(path = destination): Database.Database {
   return new Database(path, { readonly: true })

@@ -24,7 +24,11 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 // The .ico, not the PNG, so Windows can pick the hand-tuned no-sparkle art at 16/24 px.
 import windowsIcon from '../../resources/icon.ico?asset'
-import { getDb, getUsageArchive, usageArchivePath } from './db'
+import { getDb, getUsageArchive, startFreshArchive, usageArchivePath } from './db'
+import { removeLeftovers } from './usage-archive-files'
+import { startArchiveTask } from './usage-archive-tasks'
+import { createUsageHistory, suggestedBackupPath } from './usage-history-service'
+import { expectedConfigDirectory } from './config-root'
 import {
   getUsageOverviewData,
   getProjectUsageCalendar,
@@ -186,6 +190,13 @@ separateDevDataFolder(app)
 const isPrimaryInstance = claimSingleInstance(app, () => BrowserWindow.getAllWindows())
 
 if (isPrimaryInstance) securePrivateDataDirectory(app.getPath('userData'), ownedDataFolder(app))
+if (isPrimaryInstance) {
+  try {
+    removeLeftovers(app.getPath('userData'))
+  } catch (error) {
+    console.error('[usage-history] could not remove unfinished files', error)
+  }
+}
 const themeStore: ThemeStore = new Store({ name: 'preferences' })
 
 // Before anything reads Claude Code's data: every reader, Tier 1, the scan worker and the CLI follow
@@ -199,7 +210,7 @@ const claudeFolder = createClaudeFolder({
   // reconnecting), and it costs one stat every 2 seconds.
   watch: (path, onChange) => watchFile(path, { interval: 2000, persistent: false }, onChange),
   cliActionsIdle: async () => {
-    await Promise.all([pluginActionsIdle(), mcpActionsIdle()])
+    await Promise.all([pluginActionsIdle(), mcpActionsIdle(), usageHistory.idle()])
   },
   stopScans: () => scans.cancel(),
   suspendScans: () => {
@@ -364,6 +375,38 @@ const scans = createScanController((scope) =>
     }
   )
 )
+
+const archiveTasks = new Set<{ waitForDatabaseLoad: () => void }>()
+const usageHistory = createUsageHistory({
+  archivePath: usageArchivePath,
+  privateDirectory: app.getPath('userData'),
+  claudeFolder: () => {
+    const { directory, canonicalDirectory } = claudeConfig()
+    return { key: canonicalDirectory ?? expectedConfigDirectory(directory), path: directory }
+  },
+  appVersion,
+  now: () => new Date(),
+  run: async (request) => {
+    const task = startArchiveTask(join(import.meta.dirname, 'usage-archive-worker.js'), request)
+    archiveTasks.add(task)
+    try {
+      return await task.result
+    } finally {
+      archiveTasks.delete(task)
+    }
+  },
+  holdScans: () => scans.hold(),
+  startFreshArchive,
+  lastBackup: {
+    read: () => themeStore.get('usageBackups')?.[basename(usageArchivePath())] ?? null,
+    write: (at) =>
+      themeStore.set('usageBackups', {
+        ...themeStore.get('usageBackups'),
+        [basename(usageArchivePath())]: at
+      })
+  },
+  changed: () => void scanAndNotify('announce', true)
+})
 
 // The mcp-command-not-found lint's PATH lookup (docs/mcp-servers.md, Lint). Fresh for each read,
 // so a command installed since the last one is found; it memoizes within that read.
@@ -628,7 +671,7 @@ app.whenReady().then(() => {
   })
   secureIpc.handle(IPC_CHANNELS.listProjects, () => grantedProjectFolders())
 
-  async function pickFolders(
+  async function pickPaths(
     sender: Electron.WebContents,
     options: Electron.OpenDialogOptions,
     properties: Electron.OpenDialogOptions['properties'] = ['openDirectory', 'multiSelections']
@@ -695,7 +738,7 @@ app.whenReady().then(() => {
         : undefined
     if (aimed) {
       const name = basename(aimed)
-      const picks = await pickFolders(event.sender, {
+      const picks = await pickPaths(event.sender, {
         title: `Add ${name}`,
         buttonLabel: 'Add',
         message: `Click Add to let Megatron read ${name}, or go up to choose a parent folder.`,
@@ -721,7 +764,7 @@ app.whenReady().then(() => {
       grants,
       homedir()
     )
-    const picks = await pickFolders(event.sender, {
+    const picks = await pickPaths(event.sender, {
       title: 'Grant Project or Parent Folder',
       message: GRANT_GUIDANCE,
       ...(defaultPath ? { defaultPath } : {})
@@ -753,7 +796,7 @@ app.whenReady().then(() => {
     // dialog, so the renderer still can never name a folder to grant.
     const grant = listAllowedPaths(themeStore).find((row) => row.path === path)
     if (!grant) throw new Error('Folder is not granted')
-    const picks = await pickFolders(event.sender, {
+    const picks = await pickPaths(event.sender, {
       title: 'Choose Folders to Keep',
       message: `Choose the folders inside ${basename(grant.path)} to keep. Everything else in it loses access.`,
       defaultPath: grant.path
@@ -773,7 +816,7 @@ app.whenReady().then(() => {
   secureIpc.handle(IPC_CHANNELS.chooseClaudeFolder, (_event, id: string) => claudeFolder.choose(id))
   secureIpc.handle(IPC_CHANNELS.pickClaudeFolder, (event) =>
     claudeFolder.pickFolder(async () => {
-      const [path] = await pickFolders(
+      const [path] = await pickPaths(
         event.sender,
         {
           title: 'Choose Claude Code Folder',
@@ -963,6 +1006,45 @@ app.whenReady().then(() => {
   secureIpc.handle(IPC_CHANNELS.usageDay, (_event, date: string) =>
     getProjectUsageDay(getUsageArchive(), date, projectIdentity.identity())
   )
+  secureIpc.handle(IPC_CHANNELS.usageHistoryStatus, () => usageHistory.status())
+  secureIpc.handle(IPC_CHANNELS.backUpUsageHistory, (event) =>
+    usageHistory.backUp(async (suggestedName) => {
+      const window = BrowserWindow.fromWebContents(event.sender)
+      const options: Electron.SaveDialogOptions = {
+        title: 'Back up usage history',
+        defaultPath: suggestedBackupPath(suggestedName, () => app.getPath('documents')),
+        filters: [{ name: 'Megatron usage backup', extensions: ['db'] }]
+      }
+      const result = window
+        ? await dialog.showSaveDialog(window, options)
+        : await dialog.showSaveDialog(options)
+      return result.canceled || !result.filePath ? null : result.filePath
+    })
+  )
+  secureIpc.handle(IPC_CHANNELS.chooseUsageBackup, (event) =>
+    usageHistory.chooseBackup(async () => {
+      const [path] = await pickPaths(
+        event.sender,
+        {
+          title: 'Choose a usage history backup',
+          filters: [
+            { name: 'Megatron usage backup', extensions: ['db'] },
+            { name: 'All files', extensions: ['*'] }
+          ]
+        },
+        ['openFile']
+      )
+      return path ?? null
+    })
+  )
+  secureIpc.handle(IPC_CHANNELS.discardUsageBackup, () => usageHistory.discardBackup())
+  secureIpc.handle(IPC_CHANNELS.restoreUsageBackup, (_event, otherFolderConfirmed: boolean) =>
+    usageHistory.restore(otherFolderConfirmed)
+  )
+  secureIpc.handle(IPC_CHANNELS.undoUsageRestore, (_event, createdAt: string) =>
+    usageHistory.undo(createdAt)
+  )
+  secureIpc.handle(IPC_CHANNELS.startFreshUsageHistory, () => usageHistory.startFresh())
   secureIpc.handle(IPC_CHANNELS.usageProjects, () => usageProjectCatalogWithChats())
   // Errors, including a failed write, go back to the renderer: nothing changed.
   secureIpc.handle(
@@ -1140,7 +1222,10 @@ app.on('before-quit', () => {
 })
 
 // The last moment before exit tears the scan worker down.
-app.on('quit', () => scans.waitForDatabaseLoad())
+app.on('quit', () => {
+  scans.waitForDatabaseLoad()
+  for (const task of archiveTasks) task.waitForDatabaseLoad()
+})
 
 // In this file you can include the rest of your app's specific main process
 // code. You can also put them in separate files and require them here.

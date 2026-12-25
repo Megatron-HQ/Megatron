@@ -256,6 +256,13 @@ class Session {
     }, filePaths)
   }
 
+  // Answers every native save dialog from now on.
+  chooseInSaveDialog(filePath) {
+    return this.app.evaluate(({ dialog }, path) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
+    }, filePath)
+  }
+
   async grantProject() {
     await this.chooseInFolderPicker(this.fixture.project)
     await this.window.evaluate(() => window.api.pickAndAddFolders())
