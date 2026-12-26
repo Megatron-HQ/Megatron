@@ -188,7 +188,7 @@ Claude app chats (folderless Claude desktop chats) fold into one "Claude app cha
 
 ### Quit wait (dialog)
 
-- `QuitDialog` shows only while a quit waits for a running plugin or MCP change. It opens as "Finishing plugin update…" with `Loader2` and no buttons, and the app closes by itself when the change ends. After 10 seconds it becomes "A change is still running", with **Keep waiting** (default button, focused) and **Quit anyway** (destructive). After Keep waiting it goes back to "Finishing…" and keeps **Quit anyway**, so a long command never traps the user. Escape means Keep waiting. On macOS with no window, the same question is a native dialog.
+- `QuitDialog` shows only while a quit waits for a running plugin or MCP change. It opens as "Finishing plugin update…" with `Loader2` and no buttons, and the app closes by itself when the change ends. After 10 seconds it becomes "A change is still running", with **Keep waiting** (default button, focused) and **Quit anyway** (destructive). After Keep waiting it goes back to "Finishing…" and keeps **Quit anyway**, so a long command never traps the user. Escape means Keep waiting. Quitting again after Keep waiting only brings the window forward. With no usable window (macOS with it closed, or a crash), the same question is a native dialog.
 
 ### Onboarding (dialog)
 

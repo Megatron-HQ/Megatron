@@ -11,8 +11,8 @@ export interface QuitGuardOptions {
   // Resolves once nothing in running() is left.
   idle: () => Promise<void>
   broadcast: (state: QuitState | null) => void
-  // Brings the window that shows the question forward; false when no window can show it.
-  askInWindow: () => boolean
+  // Brings the window that shows the state forward; false when no window can show it.
+  showWindow: () => boolean
   // The signal takes the question away once its answer no longer matters.
   askNatively: (signal: AbortSignal) => Promise<QuitAnswer>
 }
@@ -23,6 +23,8 @@ export interface QuitGuard {
   state(): QuitState | null
   keepWaiting(): void
   quitAnyway(): void
+  // The window crashed, and any question in it with it.
+  windowLost(): void
   // The computer is shutting down, which Megatron never delays.
   sessionEnding(): void
 }
@@ -39,7 +41,7 @@ export function createQuitGuard({
   running,
   idle,
   broadcast,
-  askInWindow,
+  showWindow,
   askNatively
 }: QuitGuardOptions): QuitGuard {
   let hold: Hold | null = null
@@ -58,21 +60,29 @@ export function createQuitGuard({
     if (hold) hold.question = null
   }
 
-  function release(): void {
+  function drop(): void {
     if (!hold) return
-    const { proceed, timer } = hold
-    clearTimeout(timer)
+    clearTimeout(hold.timer)
     withdrawQuestion()
     hold = null
     state = null
     broadcast(null)
-    proceed()
+  }
+
+  function release(): void {
+    const proceed = hold?.proceed
+    drop()
+    proceed?.()
   }
 
   function ask(): void {
-    if (!hold) return
     setPhase('asking')
-    if (askInWindow()) return
+    if (!showWindow()) askOutsideWindow()
+  }
+
+  function askOutsideWindow(): void {
+    if (!hold) return
+    withdrawQuestion()
     const question = new AbortController()
     hold.question = question
     void askNatively(question.signal).then((answer) => {
@@ -105,7 +115,11 @@ export function createQuitGuard({
     holds(proceed) {
       if (shuttingDown || quitChosen) return false
       if (hold) {
-        if (state?.phase === 'kept') ask()
+        // The window still offers "Quit anyway", so only without one is the question repeated.
+        if (state?.phase === 'kept' && !showWindow()) {
+          setPhase('asking')
+          askOutsideWindow()
+        }
         return true
       }
       if (running().length === 0) return false
@@ -117,9 +131,14 @@ export function createQuitGuard({
     state: () => state,
     keepWaiting,
     quitAnyway,
+    windowLost() {
+      if (state?.phase === 'asking') ask()
+    },
+    // Dropped, not released: the held request may be an update's restart, and a shutdown must not
+    // start an installer.
     sessionEnding() {
       shuttingDown = true
-      release()
+      drop()
     }
   }
 }

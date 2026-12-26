@@ -36,7 +36,7 @@ beforeEach(() => {
         ? Promise.resolve()
         : new Promise((resolve) => idleWaiters.push(resolve)),
     broadcast,
-    askInWindow: () => windowCanAsk,
+    showWindow: () => windowCanAsk,
     askNatively: (signal) => {
       nativeQuestions += 1
       return new Promise((answer) => (nativeQuestion = { signal, answer }))
@@ -147,10 +147,20 @@ describe('when the change outlasts the wait', () => {
     expect(proceed).toHaveBeenCalledOnce()
   })
 
-  it('asks again when the user quits again after "Keep waiting"', () => {
+  it('does not repeat the question when asked to quit again after "Keep waiting"', () => {
     guard.keepWaiting()
     expect(guard.holds(proceed)).toBe(true)
-    expect(guard.state()?.phase).toBe('asking')
+    expect(guard.state()?.phase).toBe('kept')
+    expect(nativeQuestions).toBe(0)
+  })
+
+  it('asks on its own when the window showing the question is lost', async () => {
+    windowCanAsk = false
+    guard.windowLost()
+    expect(nativeQuestions).toBe(1)
+    nativeQuestion?.answer('quit')
+    await settle()
+    expect(proceed).toHaveBeenCalledOnce()
   })
 
   it('can still quit anyway after "Keep waiting"', () => {
@@ -192,6 +202,13 @@ describe('when no window can show the question', () => {
     expect(proceed).toHaveBeenCalledOnce()
   })
 
+  it('asks again when asked to quit again after "Keep waiting"', () => {
+    guard.keepWaiting()
+    guard.holds(proceed)
+    expect(nativeQuestions).toBe(2)
+    expect(guard.state()?.phase).toBe('asking')
+  })
+
   it('ignores an old answer once the question is asked again', async () => {
     const first = nativeQuestion
     guard.keepWaiting()
@@ -200,6 +217,16 @@ describe('when no window can show the question', () => {
     await settle()
     expect(proceed).not.toHaveBeenCalled()
     expect(guard.state()?.phase).toBe('asking')
+  })
+})
+
+describe('when a window is lost with no question showing', () => {
+  it('asks nothing', () => {
+    guard.windowLost()
+    guard.holds(proceed)
+    guard.windowLost()
+    expect(guard.state()?.phase).toBe('waiting')
+    expect(nativeQuestions).toBe(0)
   })
 })
 
@@ -226,11 +253,13 @@ describe('when the computer shuts down', () => {
     expect(guard.holds(proceed)).toBe(false)
   })
 
-  it('lets go of a quit it was already holding', async () => {
+  // The held request may be "Update and restart", and a shutdown must not start an installer.
+  it('drops a quit it was already holding without running it', async () => {
     guard.holds(proceed)
     guard.sessionEnding()
-    expect(proceed).toHaveBeenCalledOnce()
+    expect(guard.state()).toBeNull()
+    expect(guard.holds(proceed)).toBe(false)
     await finish('plugin update')
-    expect(proceed).toHaveBeenCalledOnce()
+    expect(proceed).not.toHaveBeenCalled()
   })
 })

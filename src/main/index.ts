@@ -308,7 +308,7 @@ const quitGuard = createQuitGuard({
     for (const window of BrowserWindow.getAllWindows())
       window.webContents.send(IPC_CHANNELS.quitState, state)
   },
-  askInWindow: () => {
+  showWindow: () => {
     const window = BrowserWindow.getAllWindows().find(
       (candidate) => !candidate.webContents.isCrashed()
     )
@@ -611,6 +611,7 @@ function createWindow(): void {
     if (held) event.preventDefault()
   })
   mainWindow.on('session-end', () => quitGuard.sessionEnding())
+  mainWindow.webContents.on('render-process-gone', () => quitGuard.windowLost())
 
   // If the scan started or finished before the renderer subscribed, replay the current
   // fact so the banner and the post-scan refresh aren't stuck on a missed event.

@@ -287,11 +287,23 @@ class Session {
   // Asks Megatron to quit, or closes its window as the title bar does, without waiting for either.
   // Resolves to a function that waits for the exit and makes the same checks as quit().
   async startQuitting({ closeWindow = false } = {}) {
-    const observed = await this.observed()
-    await this.app.evaluate(({ app, BrowserWindow }, close) => {
-      setImmediate(() => (close ? BrowserWindow.getAllWindows()[0].close() : app.quit()))
-    }, closeWindow)
-    return () => this.#assertCleanExit(observed)
+    // Written at the very end, so what Megatron does while it waits is checked too.
+    const observedFile = join(this.fixture.root, 'observed.json')
+    await this.app.evaluate(
+      ({ app, BrowserWindow }, { close, path }) => {
+        app.once('quit', () =>
+          process
+            .getBuiltinModule('fs')
+            .writeFileSync(path, JSON.stringify(globalThis.megatronE2eObserved))
+        )
+        setImmediate(() => (close ? BrowserWindow.getAllWindows()[0].close() : app.quit()))
+      },
+      { close: closeWindow, path: observedFile }
+    )
+    return async () => {
+      await this.exited
+      await this.#assertCleanExit(readJson(observedFile))
+    }
   }
 
   async #assertCleanExit(observed) {

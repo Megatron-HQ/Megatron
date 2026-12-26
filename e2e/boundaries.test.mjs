@@ -319,6 +319,22 @@ e2eTest(
   }
 )
 
+e2eTest(
+  'asks in a dialog of its own when the window crashes',
+  { plugins: [DEMO] },
+  async (session) => {
+    const { window } = session
+    await startHeldChange(session)
+    const exited = await session.startQuitting()
+    await text(window, 'A change is still running').waitFor()
+    await session.app.evaluate(({ BrowserWindow, dialog }) => {
+      dialog.showMessageBox = async ({ buttons }) => ({ response: buttons.indexOf('Quit anyway') })
+      BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer()
+    })
+    await exited()
+  }
+)
+
 // Only macOS keeps running with its window closed.
 if (process.platform === 'darwin')
   e2eTest(
