@@ -65,7 +65,9 @@ jobs:
           failed_reruns=0
 
           while true; do
-            until [ "$(run_field .status || true)" = completed ]; do sleep "$POLL_SECONDS"; done
+            while status="$(run_field .status)" || exit 1; [ "$status" != completed ]; do
+              sleep "$POLL_SECONDS"
+            done
 
             conclusion="$(run_field .conclusion)"
             if [ "$conclusion" = success ]; then
