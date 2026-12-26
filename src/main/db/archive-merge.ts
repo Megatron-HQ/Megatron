@@ -245,19 +245,39 @@ function combineReadings(mine: SessionCounter, theirs: SessionCounter): SessionC
   }
 }
 
+// Which of several runs a reading without a start time belongs to can't be known. Taking it for the
+// largest adds the least any of them could, so the total stays a floor and never drops below it.
+function placeUnstamped(
+  readings: Map<string, SessionCounter>,
+  counters: Map<string, SessionCounter>
+): void {
+  const runsOf = new Map<string, SessionCounter[]>()
+  for (const counter of counters.values()) {
+    if (counter.counter_start === '') continue
+    runsOf.set(counter.session_id, [...(runsOf.get(counter.session_id) ?? []), counter])
+  }
+  for (const [id, runs] of runsOf) {
+    const unstamped = readings.get(counterKey(id, ''))
+    if (runs.length === 1 || !unstamped) continue
+    const largest = runs.reduce((a, b) => (b.total_cost_usd > a.total_cost_usd ? b : a))
+    readings.delete(counterKey(id, ''))
+    counters.set(counterKey(id, largest.counter_start), {
+      ...keepStart(laterReading(unstamped, largest), largest),
+      counter_start: largest.counter_start,
+      is_partial: largest.is_partial
+    })
+  }
+}
+
 function combineCounters(archive: Database.Database, source: Database.Database): void {
   const combined = readCounters(archive)
   const incoming = readCounters(source)
-  const runs = new Map<string, number>()
-  for (const { session_id } of incoming.values())
-    runs.set(session_id, (runs.get(session_id) ?? 0) + 1)
+  placeUnstamped(combined, incoming)
+  placeUnstamped(incoming, combined)
   for (const theirs of incoming.values()) {
-    const unstamped = counterKey(theirs.session_id, '')
-    // Which of several runs a reading without a start time belongs to can't be known.
-    if (runs.get(theirs.session_id)! > 1) combined.delete(unstamped)
     const mine = earlierReading(combined, theirs)
     const counter = mine ? combineReadings(mine, theirs) : theirs
-    combined.delete(unstamped)
+    combined.delete(counterKey(theirs.session_id, ''))
     combined.set(counterKey(counter.session_id, counter.counter_start), counter)
   }
   breakCircles(combined)

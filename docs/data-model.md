@@ -268,9 +268,10 @@ canonical Claude Code folder, row count per table).
   larger prompt multiplicity and response token counts, the earliest plugin sighting, blanks filled
   in a call, Skill Invocation or response's effort, agent and skill, and joined coverage, clamped to
   now. Counters combine one by one: the later reading, and a known start over an unknown one; a
-  circle of starts is cut at its smallest counter. A response's effort, agent and skill follow the
-  key the current archive gave it. A session and its model totals are one unit where no
-  counter was kept. Token and cost shares are recalculated, never copied.
+  circle of starts is cut at its smallest counter. A reading without a start time, of a session with
+  several counters, is taken for the largest: the least it can add. A response's effort, agent and
+  skill follow the key the current archive gave it. A session and its model totals are one unit
+  where no counter was kept. Token and cost shares are recalculated, never copied.
 - **Forks stay counted once.** If the current archive lost a session's link to its head, the
   backup's link is kept. If only the backup holds a session and the current archive files its
   responses under another, it is linked to that one. Neither applies when the link would form a
@@ -296,7 +297,8 @@ canonical Claude Code folder, row count per table).
 - **Known limits.** Combining two computers' archives joins their coverage, so time only one of them
   observed reads as covered. A folder at the same path on two computers looks like the same folder.
   Where a lineage's total predates recorded cost, usage added by resuming one of its sessions counts
-  only once it exceeds that total.
+  only once it exceeds that total. Restoring several backups of a session read without a start time
+  can give another total in another order, but none lowers it.
 
 ### Additive-only shape
 

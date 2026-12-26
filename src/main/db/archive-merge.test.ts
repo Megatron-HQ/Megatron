@@ -525,8 +525,8 @@ describe('combining recorded cost', () => {
     ])
   })
 
-  // The $5 could be a reading of either run, so it can't stand in for one of them.
-  it('never guesses which run of a session a reading without a start time belongs to', () => {
+  // Whichever run the $5 was a reading of, it adds nothing the $6 doesn't already hold.
+  it('adds nothing for a reading without a start time that the largest run covers', () => {
     session(current, 's', { output: 500 })
     counter(current, 's', { usd: 5, start: '' })
     session(backup, 's', { output: 700 })
@@ -534,6 +534,58 @@ describe('combining recorded cost', () => {
     counter(backup, 's', { usd: 6, start: DECEMBER })
     combineArchives(current, backup, NOW)
     expect(countedCost(current)).toBe(7)
+  })
+
+  // One of the runs reached $10. If it was the $6 one, they add up to $11, and to more otherwise.
+  it.each([
+    ['the current archive', () => [current, backup]],
+    ['the backup', () => [backup, current]]
+  ])('never lowers a reading without a start time that only %s holds', (_where, archives) => {
+    const [unstamped, stamped] = archives()
+    session(unstamped, 's', { output: 1000 })
+    counter(unstamped, 's', { usd: 10, start: '' })
+    session(stamped, 's', { output: 700 })
+    counter(stamped, 's', { usd: 1 })
+    counter(stamped, 's', { usd: 6, start: DECEMBER })
+    for (let restore = 0; restore < 2; restore++) {
+      combineArchives(current, backup, NOW)
+      expect(countedCost(current)).toBe(11)
+      expect(countedOutput(current)).toBe(1100)
+    }
+  })
+
+  it('keeps counting a reading without a start time once the session was continued', () => {
+    session(current, 's', { output: 1000 })
+    counter(current, 's', { usd: 10, start: '' })
+    session(backup, 's', { next: 'later', output: 700 })
+    counter(backup, 's', { usd: 1 })
+    counter(backup, 's', { usd: 6, start: DECEMBER })
+    session(backup, 'later', { output: 1300 })
+    counter(backup, 'later', { usd: 12, start: DECEMBER, parent: 's', from: 6 })
+    combineArchives(current, backup, NOW)
+    // $1 and $10 in s, and the $6 that the later session added to the $6 it started from.
+    expect(countedCost(current)).toBe(17)
+    expect(countedOutput(current)).toBe(1700)
+  })
+
+  it('keeps what a run started from when it takes a reading without a start time', () => {
+    session(current, 's', { output: 1000 })
+    counter(current, 's', { usd: 10, start: '' })
+    session(backup, 'source', { next: 's', output: 200 })
+    counter(backup, 'source', { usd: 2, start: DECEMBER })
+    session(backup, 's', { output: 700 })
+    counter(backup, 's', { usd: 1 })
+    counter(backup, 's', { usd: 6, start: DECEMBER, parent: 'source', from: 2 })
+    backup.exec('UPDATE history_costs SET is_partial = 1 WHERE total_cost_usd = 6')
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(11)
+    expect(
+      rows(
+        current,
+        `SELECT parent_session_id AS parent, inherited_cost_usd AS inherited, is_partial
+         FROM history_costs WHERE total_cost_usd = 10`
+      )
+    ).toEqual([{ parent: 'source', inherited: 2, is_partial: 1 }])
   })
 
   it('files what a response ran as under the key the current archive gave it', () => {
