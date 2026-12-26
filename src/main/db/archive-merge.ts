@@ -1,13 +1,26 @@
 import type Database from 'better-sqlite3'
 import {
-  coverageEnd,
-  rebuildTokenShares,
-  recordCoverage,
+  countLineageTokens,
+  counterKey,
+  counterWriter,
+  descendsFrom,
+  keepStart,
+  readCounters,
+  readSessions,
+  settleSharedStarts,
   terminalFor,
   TOKEN_COLUMNS,
+  unexplainedTotals,
   type ArchivedSession,
-  type CoverageTable,
+  type SessionCounter,
   type TokenColumn
+} from '../ingest/archived-lineages'
+import {
+  coverageEnd,
+  DERIVED_TABLES,
+  rebuildShares,
+  recordCoverage,
+  type CoverageTable
 } from '../ingest/usage-history'
 
 // How a backup joins the current archive (docs/data-model.md, Backup and restore). Both functions
@@ -17,8 +30,6 @@ import {
 type Row = Record<string, string | number | null>
 type SessionLinks = Map<string, ArchivedSession>
 
-// Calculated from the other tables, so never copied.
-export const DERIVED_TABLES = ['history_token_shares', 'history_undated_tokens']
 const COVERAGE_TABLES: CoverageTable[] = ['history_coverage', 'history_transcript_coverage']
 
 const INDEPENDENT_TABLES: { table: string; onConflict: string }[] = [
@@ -41,6 +52,12 @@ const INDEPENDENT_TABLES: { table: string; onConflict: string }[] = [
   {
     table: 'history_mcp_calls',
     onConflict: ['is_error', 'is_denied', 'result_chars', 'result_images']
+      .map((column) => `${column} = COALESCE(${column}, excluded.${column})`)
+      .join()
+  },
+  {
+    table: 'history_turn_facts',
+    onConflict: ['effort', 'agent_id', 'active_skill']
       .map((column) => `${column} = COALESCE(${column}, excluded.${column})`)
       .join()
   }
@@ -68,14 +85,6 @@ function copyRows(
   )
   const rows = source.prepare(`SELECT ${columns.join()} FROM ${table}`)
   for (const row of rows.iterate() as Iterable<Row>) insert.run(row)
-}
-
-function readSessions(database: Database.Database): SessionLinks {
-  return new Map(
-    (database.prepare('SELECT * FROM history_sessions').all() as ArchivedSession[]).map(
-      (session) => [session.session_id, session]
-    )
-  )
 }
 
 // A fork's transcript replays its source's responses, so the archive that saw only the fork files
@@ -206,6 +215,34 @@ function combineSessions(archive: Database.Database, source: Database.Database):
   }
 }
 
+// Counters only grow, so of two readings the larger is the later one. What a session started from
+// is known where its source was read; a circle of sources would count nothing for either.
+function combineCounters(archive: Database.Database, source: Database.Database): void {
+  const combined = readCounters(archive)
+  const write = counterWriter(archive)
+  for (const [key, theirs] of readCounters(source)) {
+    const mine = combined.get(key)
+    const parentOf = (id: string): string | null | undefined =>
+      combined.get(counterKey(id, theirs.counter_start))?.parent_session_id
+    const learnsStart =
+      mine?.parent_session_id === null &&
+      theirs.parent_session_id !== null &&
+      !descendsFrom(theirs.parent_session_id, theirs.session_id, parentOf)
+    const counter: SessionCounter =
+      mine === undefined
+        ? theirs
+        : {
+            ...keepStart(
+              theirs.total_cost_usd > mine.total_cost_usd ? theirs : mine,
+              learnsStart ? theirs : mine
+            ),
+            is_partial: Math.min(mine.is_partial, theirs.is_partial)
+          }
+    write(counter)
+    combined.set(key, counter)
+  }
+}
+
 // Megatron writes every moment in one spelling and compares them as text. Clamped to
 // now: a clock that was ahead must not make days to come read as observed.
 function combineCoverage(archive: Database.Database, source: Database.Database, now: Date): void {
@@ -231,12 +268,20 @@ export function combineArchives(
 ): void {
   archive
     .transaction(() => {
+      const mine = unexplainedTotals(archive)
+      const theirs = unexplainedTotals(source)
       // Before the turns, whose owners in the current archive reveal forks.
       combineSessions(archive, source)
+      combineCounters(archive, source)
+      settleSharedStarts(archive)
+      const sessions = readSessions(archive)
+      // One that no longer ends its lineage includes usage now counted under another session.
+      const stillEnds = [...theirs].filter(([id]) => terminalFor(id, sessions)?.session_id === id)
+      countLineageTokens(archive, new Map([...stillEnds, ...mine]))
       for (const { table, onConflict } of INDEPENDENT_TABLES)
         copyRows(archive, source, table, onConflict)
       combineCoverage(archive, source, now)
-      rebuildTokenShares(archive)
+      rebuildShares(archive)
     })
     .immediate()
 }
@@ -255,7 +300,7 @@ export function replaceArchive(archive: Database.Database, source: Database.Data
         archive.prepare(`DELETE FROM ${table}`).run()
         copyRows(archive, source, table)
       }
-      rebuildTokenShares(archive)
+      rebuildShares(archive)
     })
     .immediate()
 }

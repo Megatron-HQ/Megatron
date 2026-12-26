@@ -106,7 +106,8 @@ these; this is why cost reads `cost-state` rather than computing it.
    none of which leave a link. Summing every file overstated real local data by about $15 of $496
    (verified 2026-11-12). `src/main/ingest/cost-lineage.ts` counts each lineage once:
    - **Group.** Priced, non-zeroed members share `cost-state.startTime` **and** the first `cwd`
-     record's timestamp; a `continued-in` edge also joins. `/clear` resets `startTime`, and the
+     record's timestamp; a `continued-in` edge also joins. Only members sharing
+     `startTime` can be each other's parent. `/clear` resets `startTime`, and the
      second key keeps apart sessions that start in the same millisecond. Sessions without
      `startTime`, and `hasUnknownModelCost` ones, keep the plain `continued-in` terminal rule.
    - **Parent.** An explicit `continued-in` source, else the strictly earlier member (by
@@ -115,8 +116,10 @@ these; this is why cost reads `cost-state` rather than computing it.
      counters exist (Rotto Assessment has two), so the strict order is what prevents cycles.
    - **Cost** = Σ (member − parent) per model; for a chain that is the last counter. **Head** = the
      highest `(total, session_id)`; every member resolves to it.
-   - **Pruned ancestor.** More than one root means Claude Code's cleanup deleted a shared
-     ancestor; the head's own counter stands in, flagged as an estimate.
+   - **Unknown ancestor.** Two roots with one `startTime` share a start nobody can measure: Claude
+     Code's cleanup deleted their source, or the source went on after the fork. The head's own
+     counter stands in, flagged as an estimate. The archive, which read the source in time, stays
+     exact (`docs/data-model.md`).
 
    Rejected: counting the max or dominant counter (a real `--fork-session` experiment produced a
    branch whose counter sits under its sibling's on every field, so dominance mistakes it for an
@@ -144,7 +147,8 @@ these; this is why cost reads `cost-state` rather than computing it.
     2.1.334 to 2.1.349): 8 of 68 local sessions with a `cost-state`, 4 of them restarted to $0 after
     233 to 554 turns. The earlier spend is not in the file, so the recorded figure is a floor, and a
     restart to $0 reads as "not tracked" like hazard 6. A fork can restart the same way (2.1.337): its
-    `startTime` then differs from its source's, the two are not grouped, and adding both is correct.
+    `startTime` then differs from its source's, so adding both is correct, also when a `continued-in`
+    link joins them (one local session, verified 2026-12-25).
     What makes Claude Code restart the counter is not known.
 
 ## Is `cost-state` stable enough to build on?

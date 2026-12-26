@@ -110,12 +110,17 @@ function residual(m: Member, s: Member, turns: Map<string, LineageTurn>): number
   return total
 }
 
+// Counters that started at different moments share nothing: Claude Code began the later one from
+// zero, even for a session that continues the other (hazard 11).
+const sharesCounter = (a: Member, b: Member): boolean =>
+  a.cost.cost_state_start_time === b.cost.cost_state_start_time
+
 function findParent(m: Member, group: Member[], turns: Map<string, LineageTurn>): Member | null {
-  const explicit = group.filter((s) => s.continued_in_session_id === m.session_id && precedes(s, m))
+  const sources = group.filter((s) => sharesCounter(s, m) && precedes(s, m))
+  const explicit = sources.filter((s) => s.continued_in_session_id === m.session_id)
   if (explicit.length > 0) return explicit.reduce((a, b) => (precedes(a, b) ? b : a))
   let best: { session: Member; residual: number } | null = null
-  for (const s of group) {
-    if (!precedes(s, m)) continue
+  for (const s of sources) {
     const gap = residual(m, s, turns)
     if (gap === null) continue
     if (
@@ -182,10 +187,11 @@ export function resolveCostLineages(
     const parents = new Map(group.map((m) => [m.session_id, findParent(m, group, turns)]))
     const models = new Map<string, ModelCost>()
     let total = 0
-    const isEstimate = [...parents.values()].filter((p) => p === null).length > 1
+    const roots = group.filter((m) => parents.get(m.session_id) === null)
+    const isEstimate = roots.some((a) => roots.some((b) => a !== b && sharesCounter(a, b)))
     if (isEstimate) {
-      // A shared ancestor was pruned, so its counter can't be subtracted twice; the head's own
-      // counter still contains it and is the closest figure left.
+      // What the roots share is unknown: their source was pruned, or went on after the fork. The
+      // head's own counter still contains it and is the closest figure left.
       addModels(models, head.cost.models, 1)
       total = head.cost.total_cost_usd
     }

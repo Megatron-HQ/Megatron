@@ -187,10 +187,10 @@ The one deliberate exception to the derived-cache rule: a private, local-only ar
 delete it, and nothing syncs off device.
 
 - **Metadata only.** Successful scans copy prompt multiplicities, session/project/model
-  identifiers, timestamps, continuation links, and numeric token counters. A fork lineage arrives
-  as plain continuation links: each member points at its head, and the head's models row holds the
-  lineage's tokens. A link to a head since pruned from the index is kept, so its surviving branches
-  aren't counted a second time; rows archived before this rule are left as they are. Full scans also record
+  identifiers, timestamps, continuation links, numeric token and cost counters, and each response's
+  effort, subagent id and active skill. A fork lineage arrives as plain continuation links: each
+  member points at its head, and the head's models row holds the lineage's tokens. A link to a head
+  since pruned from the index is kept. Full scans also record
   when each plugin skill was first seen, keyed by plugin identity (`name@marketplace`) and the
   namespaced skill name, never the version-addressed `source_path`. Complete transcript scans also
   copy one row per Skill Invocation (`source_uuid`) and per MCP tool call (`tool_use_id`): skill or
@@ -205,6 +205,24 @@ delete it, and nothing syncs off device.
   archive on every scan. Archive writes and the recomputed token shares commit in one transaction. Plugin sightings are the exception: they are recorded from whatever
   plugin rows the index holds, because a late sighting only delays the stale signal
   (`docs/usage-analytics.md`, Stale skills).
+- **Cost is kept per session, not per lineage** (`archived-lineages.ts`, `cost-history.ts`). A
+  lineage's total can't be worked out again once Claude Code deletes its source, so each session
+  keeps its own counter and what that counter started from. Counter minus start is what the session
+  itself used, and every total (cost and tokens) is a sum of those, which deleting, resuming or
+  restoring a member can't shrink or count twice. Rejected: archiving lineage totals, where a
+  pruned source lowered an exact total to the index's estimate.
+  - A start is learned while the index can read the source. Afterwards only a source that explains
+    more of it replaces it: once the real one is deleted, goes on or restarts, the index names an
+    older relative.
+  - A counter that restarts (`docs/usage-analytics.md`, hazard 11) is another row for the same
+    session, and both count. Of two readings of one counter the larger is the later one.
+  - A fork first read after its source was deleted has an unknown start. All it could share is
+    assumed shared, so its cost is a low estimate (`is_estimate`).
+  - `is_partial` means the figure is a floor: responses came before the counter began, or a
+    session was archived by a version that kept no cost. Such a version's token totals are never
+    lowered. Cost it didn't keep is unknown, never zero.
+  - `history_lineage_costs` and `history_cost_shares` are calculated from the rest, like the token
+    shares. Nothing reads them yet (#126).
 - **Idempotent identity.** A prompt is identified by session, project, timestamp, and slash
   classification, keeping the maximum observed multiplicity, so rescans neither inflate counts nor
   collapse distinct same-timestamp entries. Responses reuse the scanner's global turn identities.
@@ -248,8 +266,10 @@ canonical Claude Code folder, row count per table).
   two renames. One transaction on the live file needs neither, and open connections see the result.
 - **Rules** (`db/archive-merge.ts`). The current archive wins where both hold a record, except:
   larger prompt multiplicity and response token counts, the earliest plugin sighting, blanks filled
-  in a call or Skill Invocation, and joined coverage, clamped to now. A session and its model totals
-  are one unit. Token shares are recalculated, never copied.
+  in a call, Skill Invocation or response's effort, agent and skill, and joined coverage, clamped to
+  now. Counters combine one by one: the larger reading, and a known start over an unknown one unless
+  two sessions would become each other's start. A session and its model totals are one unit where no
+  counter was kept. Token and cost shares are recalculated, never copied.
 - **Forks stay counted once.** If the current archive lost a session's link to its head, the
   backup's link is kept. If only the backup holds a session and the current archive files its
   responses under another, it is linked to that one. Neither applies when the link would form a
@@ -271,9 +291,8 @@ canonical Claude Code folder, row count per table).
   disk or a permission problem can pass by itself.
 - **Known limits.** Combining two computers' archives joins their coverage, so time only one of them
   observed reads as covered. A folder at the same path on two computers looks like the same folder.
-  A Scan still replaces a restored session total with the index's smaller one while that transcript
-  exists (#126). A Scan keeps a link to an archived head whose transcript is gone, so usage added by
-  resuming another session of that lineage afterwards isn't counted.
+  Where a lineage's total predates recorded cost, usage added by resuming one of its sessions counts
+  only once it exceeds that total.
 
 ### Additive-only shape
 
@@ -282,6 +301,8 @@ build. There is no migration framework and no downgrade guard; the shape only gr
 
 - **Allowed:** new tables; new nullable or defaulted columns added by a guarded
   `ALTER TABLE … ADD COLUMN` in `openUsageArchive()` after its `CREATE TABLE IF NOT EXISTS` block.
+  Not on prompts, sessions, models, turns, token shares or undated tokens: shipped versions fill
+  those by position, so one more column would fail every Scan of an older Megatron.
   Editing the `CREATE TABLE` text alone does nothing for an existing file.
 - **Forbidden:** renaming or dropping a table or column; changing a column's type or nullability;
   changing a primary key or `CHECK`.

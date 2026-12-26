@@ -239,6 +239,32 @@ describe('resolveCostLineages', () => {
     expect(result.lineage('f')?.total_cost_usd).toBeCloseTo(2.5, 10)
   })
 
+  // hazard 11: the next session's counter began again, so it holds none of the first one's spend.
+  it.each([
+    ['above', 3, 300, 'next'],
+    ['below', 1, 100, 'first']
+  ])(
+    'adds both sessions when a continued one restarted its counter and ends %s the first',
+    (_where, usd, output, head) => {
+      const result = resolve(
+        [
+          session('first', 2, { [OPUS]: { cost_usd: 2, output_tokens: 200 } }, ['t1'], {
+            continuedIn: 'next'
+          }),
+          session('next', usd, { [OPUS]: { cost_usd: usd, output_tokens: output } }, ['t1', 't2'], {
+            startTime: '2026-11-06T12:00:00.000Z'
+          })
+        ],
+        { t1: turn(200), t2: turn(output) }
+      )
+
+      expect(result.heads).toEqual([head])
+      expect(result.parent('next')).toBeNull()
+      expect(result.lineage(head)).toMatchObject({ total_cost_usd: 2 + usd, is_estimate: false })
+      expect(result.lineage(head)?.models[0].output_tokens).toBe(200 + output)
+    }
+  )
+
   it('falls back to the head counter as an estimate when a pruned ancestor leaves two roots', () => {
     const turns = { t1: turn(100, 10), t2: turn(100, 10), a1: turn(150, 10), b1: turn(100, 5) }
     const result = resolve(

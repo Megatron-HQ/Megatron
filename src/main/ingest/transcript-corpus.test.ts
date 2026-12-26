@@ -153,6 +153,10 @@ function readState(result: ScanTaskResult): ExpectedState {
           )
           .all() as TokenRow[]
       ),
+      usd: archive
+        .prepare('SELECT COALESCE(SUM(total_cost_usd), 0) FROM history_lineage_costs')
+        .pluck()
+        .get() as number,
       coverage: archive
         .prepare('SELECT start_at, end_at FROM history_transcript_coverage ORDER BY start_at')
         .raw()
@@ -170,26 +174,35 @@ function contents(database: Database.Database): string {
 }
 
 // Splitting a session's cost between skills must hand out exactly what was recorded.
+// A lineage whose replies are all filed under a fork has nothing to place its cost by, so the
+// archive holds no shares for it (docs/usage-analytics.md, Time placement).
 function expectSkillCostsToAddUp(): void {
-  const splits = index
-    .prepare(
-      `SELECT lc.total_cost_usd AS recorded, COALESCE(SUM(ssc.est_cost_usd), 0) AS allocated
-       FROM lineage_cost lc LEFT JOIN session_skill_cost ssc ON ssc.session_id = lc.head_session_id
-       GROUP BY lc.head_session_id`
-    )
-    .all() as Array<{ recorded: number; allocated: number }>
+  type Split = { recorded: number; allocated: number }
+  const splits = [
+    ...index
+      .prepare(
+        `SELECT lc.total_cost_usd AS recorded, COALESCE(SUM(ssc.est_cost_usd), 0) AS allocated
+         FROM lineage_cost lc
+         LEFT JOIN session_skill_cost ssc ON ssc.session_id = lc.head_session_id
+         GROUP BY lc.head_session_id`
+      )
+      .all(),
+    ...archive
+      .prepare(
+        `SELECT lc.total_cost_usd AS recorded, SUM(cs.cost_usd) AS allocated
+         FROM history_lineage_costs lc
+         JOIN history_cost_shares cs ON cs.session_id = lc.session_id
+         GROUP BY lc.session_id`
+      )
+      .all()
+  ] as Split[]
   for (const { recorded, allocated } of splits) expect(allocated).toBeCloseTo(recorded, 9)
-}
-
-function expectedToday({ expected, knownGap }: CorpusStep): ExpectedState {
-  if (knownGap === undefined) return expected
-  return { ...expected, archive: { ...expected.archive, tokens: knownGap.archivedTokens } }
 }
 
 describe('transcript compatibility corpus', () => {
   it.each([...callCases, ...costCases, ...resilienceCases])('$name', (corpusCase) => {
     corpusCase.steps.forEach((step, number) => {
-      const expected = expectedToday(step)
+      const { expected } = step
       writeFiles(step.files, number)
       expect(readState(scan(corpusCase, number))).toEqual(expected)
       expectSkillCostsToAddUp()
