@@ -98,7 +98,9 @@ function partialReader(
     .prepare('SELECT 1 FROM history_turn_facts WHERE logical_turn_key = ?')
     .pluck()
   const hadCounter = new Set([...stored.values()].map((counter) => counter.session_id))
-  return ({ session_id }, previous) => {
+  return ({ session_id, counter_start }, previous) => {
+    // Without a start nothing shows which responses came before it.
+    if (counter_start === '') return previous?.is_partial ?? 0
     const responses = uncounted.get(session_id) ?? []
     if (responses.length === 0) return 0
     if (previous) return previous.is_partial

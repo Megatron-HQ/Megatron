@@ -514,6 +514,28 @@ describe('combining recorded cost', () => {
     )
   })
 
+  it('keeps the partial mark when only a reading without a start time lacks it', () => {
+    for (const archive of [current, backup]) session(archive, 's', { output: 200 })
+    counter(current, 's', { usd: 2 })
+    current.exec('UPDATE history_costs SET is_partial = 1')
+    counter(backup, 's', { usd: 2, start: '' })
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT is_partial FROM history_lineage_costs')).toEqual([
+      { is_partial: 1 }
+    ])
+  })
+
+  // The $5 could be a reading of either run, so it can't stand in for one of them.
+  it('never guesses which run of a session a reading without a start time belongs to', () => {
+    session(current, 's', { output: 500 })
+    counter(current, 's', { usd: 5, start: '' })
+    session(backup, 's', { output: 700 })
+    counter(backup, 's', { usd: 1 })
+    counter(backup, 's', { usd: 6, start: DECEMBER })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(7)
+  })
+
   it('files what a response ran as under the key the current archive gave it', () => {
     turn(current, 'key-a', 's', 3, 'same-uuid')
     turn(backup, 'key-b', 's', 3, 'same-uuid')
@@ -590,13 +612,14 @@ describe('changing the current archive', () => {
     ])
   })
 
-  it('still counts recorded cost when the safety copy had no totals for the session', () => {
+  it('still counts recorded cost and its tokens when the safety copy had no totals for the session', () => {
     session(backup, 's')
     backup.exec('DROP TABLE history_costs; DROP TABLE history_model_costs')
     session(current, 's', { output: 200 })
     counter(current, 's', { usd: 2 })
     replaceArchive(current, backup)
     expect(countedCost(current)).toBe(2)
+    expect(countedOutput(current)).toBe(200)
   })
 
   it('reads a backup written before skills recorded their folder', () => {

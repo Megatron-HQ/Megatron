@@ -352,6 +352,20 @@ describe('two readings of one counter', () => {
   })
 })
 
+describe('a reading without a start time', () => {
+  it('says nothing about replies from before the counter began', () => {
+    const records = [
+      session('alpha').prompt('p1', 0),
+      session('alpha').turn('t1', 1, { tokens: output(100) }),
+      session('alpha').turn('t2', 65, { tokens: output(300) })
+    ]
+    const end = counter('alpha', { usd: 3, out: 300, startMinute: 60 })
+    scan({ alpha: [...records, end] })
+    scan({ alpha: [...records, { ...end, startTime: undefined }] })
+    expect(lineages()).toEqual([{ id: 'alpha', usd: 3, estimate: 0, partial: 1 }])
+  })
+})
+
 describe('archives an older Megatron wrote', () => {
   // v0.7.0 archived one exact token total for the lineage and no cost.
   const forgetCost = (): void =>

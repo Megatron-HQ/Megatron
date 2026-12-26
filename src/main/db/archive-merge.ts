@@ -6,7 +6,6 @@ import {
   earlierReading,
   keepStart,
   laterReading,
-  markRecordedUsable,
   readCounters,
   readSessions,
   settleSharedStarts,
@@ -232,24 +231,34 @@ function breakCircles(counters: Map<string, SessionCounter>): void {
   }
 }
 
-// The later reading of each counter. What a session started from is known where its source was read.
+// The later of two readings of one counter. What a session started from is known where its source was
+// read, and only a reading with a start time can tell that no response came before it.
+function combineReadings(mine: SessionCounter, theirs: SessionCounter): SessionCounter {
+  const knowsStart = mine.parent_session_id !== null || theirs.parent_session_id === null
+  const stamped = [mine, theirs].filter((reading) => reading.counter_start !== '')
+  return {
+    ...keepStart(laterReading(theirs, mine), knowsStart ? mine : theirs),
+    counter_start: stamped[0]?.counter_start ?? '',
+    is_partial: Math.min(
+      ...(stamped.length > 0 ? stamped : [mine, theirs]).map((reading) => reading.is_partial)
+    )
+  }
+}
+
 function combineCounters(archive: Database.Database, source: Database.Database): void {
   const combined = readCounters(archive)
-  for (const theirs of readCounters(source).values()) {
+  const incoming = readCounters(source)
+  const runs = new Map<string, number>()
+  for (const { session_id } of incoming.values())
+    runs.set(session_id, (runs.get(session_id) ?? 0) + 1)
+  for (const theirs of incoming.values()) {
+    const unstamped = counterKey(theirs.session_id, '')
+    // Which of several runs a reading without a start time belongs to can't be known.
+    if (runs.get(theirs.session_id)! > 1) combined.delete(unstamped)
     const mine = earlierReading(combined, theirs)
-    const start = theirs.counter_start || (mine?.counter_start ?? '')
-    const knowsStart = mine?.parent_session_id != null || theirs.parent_session_id === null
-    combined.delete(counterKey(theirs.session_id, ''))
-    combined.set(
-      counterKey(theirs.session_id, start),
-      mine === undefined
-        ? theirs
-        : {
-            ...keepStart(laterReading(theirs, mine), knowsStart ? mine : theirs),
-            counter_start: start,
-            is_partial: Math.min(mine.is_partial, theirs.is_partial)
-          }
-    )
+    const counter = mine ? combineReadings(mine, theirs) : theirs
+    combined.delete(unstamped)
+    combined.set(counterKey(counter.session_id, counter.counter_start), counter)
   }
   breakCircles(combined)
   const write = counterWriter(archive)
@@ -339,7 +348,8 @@ export function replaceArchive(archive: Database.Database, source: Database.Data
           WHERE session_id NOT IN (SELECT session_id FROM history_sessions);
         DELETE FROM history_turn_facts
           WHERE logical_turn_key NOT IN (SELECT logical_turn_key FROM history_turns)`)
-      markRecordedUsable(archive)
+      // Counters kept from before the undo agree with the restored totals only once these are recounted.
+      countLineageTokens(archive, unexplainedTotals(archive))
       rebuildShares(archive)
     })
     .immediate()

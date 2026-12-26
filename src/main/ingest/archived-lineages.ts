@@ -373,7 +373,7 @@ const larger = (a: TokenTotals, b: TokenTotals): TokenTotals =>
   ) as TokenTotals
 
 // A counter that restarted at $0 reads as unusable, but what was read before it still counts.
-export function markRecordedUsable(archive: Database.Database): void {
+function markRecordedUsable(archive: Database.Database): void {
   archive.exec(`UPDATE history_sessions SET has_totals = 1, is_zeroed = 0
     WHERE session_id IN (SELECT session_id FROM history_costs)`)
 }

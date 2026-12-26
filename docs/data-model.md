@@ -280,7 +280,7 @@ canonical Claude Code folder, row count per table).
   these links, restoring onto a fresh archive counted a fork's shared start twice.
 - **Undo to a copy older than a table** keeps that table's rows, since the copy says nothing about
   them. Cost, effort, agent and skill are the exception: those of sessions and responses the undo
-  removes go with them.
+  removes go with them, and the kept sessions' token totals are recounted to agree with their cost.
 - **The format number decides what is too new,** not unknown tables: a real archive held tables
   from an unreleased build. An archive table or column added later needs a higher
   `BACKUP_FORMAT_VERSION` and a combining rule; `usage-backup.test.ts` and `archive-merge.test.ts`
