@@ -13,7 +13,7 @@ import {
 
 // Raised whenever the archive gains a table or column (usage-backup.test.ts enforces it). An older
 // Megatron refuses a higher number instead of restoring part of a file it doesn't understand.
-export const BACKUP_FORMAT_VERSION = 1
+export const BACKUP_FORMAT_VERSION = 2
 export const MANIFEST_TABLE = 'backup_manifest'
 const BUSY_TIMEOUT_MS = 5_000
 const ALL_PAGES = 2 ** 31 - 1

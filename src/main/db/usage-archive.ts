@@ -87,6 +87,46 @@ export function openUsageArchive(path: string): Database.Database {
       CREATE TABLE IF NOT EXISTS history_transcript_coverage (
         start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL
       );
+      -- What Claude Code's own counter recorded, per session rather than per fork lineage: once a
+      -- lineage's source is pruned its total can't be worked out again. A fork's counter starts
+      -- from its source's; the inherited_ columns hold that start, so counter minus inherited is
+      -- what the session itself used and any set of sessions adds up. counter_start is
+      -- cost-state.startTime ('' when absent): a restarted counter is another row, never a
+      -- replacement. New tables, because shipped versions fill the older ones by position.
+      CREATE TABLE IF NOT EXISTS history_costs (
+        session_id TEXT NOT NULL, counter_start TEXT NOT NULL,
+        total_cost_usd REAL NOT NULL, inherited_cost_usd REAL NOT NULL,
+        parent_session_id TEXT, -- whose counter this one started from; NULL when none is known
+        has_unknown_model_cost INTEGER NOT NULL,
+        is_estimate INTEGER NOT NULL, -- what it inherited is assumed: its source was never read
+        is_partial INTEGER NOT NULL, -- responses before the counter began have no recorded cost
+        PRIMARY KEY(session_id, counter_start)
+      );
+      CREATE TABLE IF NOT EXISTS history_model_costs (
+        session_id TEXT NOT NULL, counter_start TEXT NOT NULL, model TEXT NOT NULL,
+        cost_usd REAL NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+        cache_read_tokens INTEGER NOT NULL, cache_creation_tokens INTEGER NOT NULL,
+        inherited_cost_usd REAL NOT NULL, inherited_input_tokens INTEGER NOT NULL,
+        inherited_output_tokens INTEGER NOT NULL, inherited_cache_read_tokens INTEGER NOT NULL,
+        inherited_cache_creation_tokens INTEGER NOT NULL,
+        PRIMARY KEY(session_id, counter_start, model)
+      );
+      -- A response without a row predates this table: its effort, agent and skill are unknown.
+      -- effort has no CHECK so a future level can never fail an archive write.
+      CREATE TABLE IF NOT EXISTS history_turn_facts (
+        logical_turn_key TEXT NOT NULL PRIMARY KEY, effort TEXT, agent_id TEXT, active_skill TEXT
+      ) WITHOUT ROWID;
+      -- Calculated from the tables above after every change, like history_token_shares.
+      CREATE TABLE IF NOT EXISTS history_lineage_costs (
+        session_id TEXT PRIMARY KEY, total_cost_usd REAL NOT NULL,
+        has_unknown_model_cost INTEGER NOT NULL, is_estimate INTEGER NOT NULL,
+        is_partial INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS history_cost_shares (
+        session_id TEXT NOT NULL, skill_name TEXT, model TEXT, allocated_at TEXT NOT NULL,
+        cost_usd REAL NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS history_cost_shares_time ON history_cost_shares(allocated_at);
     `)
     addColumnIfMissing(database, 'history_skill_invocations', 'skill_path', 'TEXT')
     return database

@@ -146,7 +146,7 @@ export const resilienceCases: CorpusCase[] = [
           mcp: ['alpha-server__tool no result main'],
           turnsByEffort: { high: [1, 100] },
           costs: [{ head: 'alpha', usd: 1, tokens: { 'claude-opus-5': [10, 100, 0, 0] } }],
-          archive: { skills: 1, mcp: 1, tokens: { 'claude-opus-5': [10, 100, 0, 0] } }
+          archive: { skills: 1, mcp: 1, tokens: { 'claude-opus-5': [10, 100, 0, 0] }, usd: 1 }
         })
       }
     ]
@@ -170,7 +170,7 @@ export const resilienceCases: CorpusCase[] = [
             { head: 'alpha', usd: 1, tokens: { 'claude-opus-5': [10, 100, 0, 0] } },
             { head: 'beta', usd: 2, tokens: { 'claude-opus-5': [20, 200, 0, 0] } }
           ],
-          archive: { skills: 2, mcp: 2, tokens: { 'claude-opus-5': [30, 300, 0, 0] } }
+          archive: { skills: 2, mcp: 2, tokens: { 'claude-opus-5': [30, 300, 0, 0] }, usd: 3 }
         })
       },
       {
@@ -190,7 +190,7 @@ export const resilienceCases: CorpusCase[] = [
             { head: 'beta', usd: 2, tokens: { 'claude-opus-5': [20, 200, 0, 0] } }
           ],
           // alpha's new tokens are archived, but the partial scan claims no newly observed time.
-          archive: { skills: 2, mcp: 2, tokens: { 'claude-opus-5': [35, 350, 0, 0] } }
+          archive: { skills: 2, mcp: 2, tokens: { 'claude-opus-5': [35, 350, 0, 0] }, usd: 3.5 }
         })
       },
       {
@@ -211,6 +211,7 @@ export const resilienceCases: CorpusCase[] = [
             skills: 2,
             mcp: 2,
             tokens: { 'claude-opus-5': [40, 400, 0, 0] },
+            usd: 4,
             coverage: [['2026-12-02T00:00:00.000Z', '2026-12-02T12:02:00.001Z']]
           }
         })
@@ -242,6 +243,7 @@ export const resilienceCases: CorpusCase[] = [
             skills: 1,
             mcp: 1,
             tokens: { 'claude-opus-5': [10, 100, 0, 0] },
+            usd: 1,
             coverage: []
           }
         })
@@ -264,7 +266,7 @@ export const resilienceCases: CorpusCase[] = [
           mcp: ['alpha-server__tool no result main'],
           turnsByEffort: { high: [1, 100] },
           costs: [{ head: 'alpha', usd: 1, tokens: { 'claude-opus-5': [10, 100, 0, 0] } }],
-          archive: { skills: 1, mcp: 1, tokens: { 'claude-opus-5': [10, 100, 0, 0] } }
+          archive: { skills: 1, mcp: 1, tokens: { 'claude-opus-5': [10, 100, 0, 0] }, usd: 1 }
         })
       },
       {
@@ -274,6 +276,7 @@ export const resilienceCases: CorpusCase[] = [
             skills: 1,
             mcp: 1,
             tokens: { 'claude-opus-5': [10, 100, 0, 0] },
+            usd: 1,
             coverage: [
               ['2026-12-02T00:00:00.000Z', '2026-12-02T12:00:00.001Z'],
               ['2026-12-02T12:01:00.000Z', '2026-12-02T12:01:00.001Z']

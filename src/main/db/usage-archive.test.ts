@@ -59,6 +59,37 @@ const SHIPPED_ARCHIVE_DDL = `
   CREATE TABLE history_transcript_coverage (start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL);
 `
 
+// Frozen like the literal above from the first version that keeps cost (#126).
+const SHIPPED_COST_DDL = `
+  CREATE TABLE history_costs (
+    session_id TEXT NOT NULL, counter_start TEXT NOT NULL,
+    total_cost_usd REAL NOT NULL, inherited_cost_usd REAL NOT NULL, parent_session_id TEXT,
+    has_unknown_model_cost INTEGER NOT NULL, is_estimate INTEGER NOT NULL,
+    is_partial INTEGER NOT NULL, PRIMARY KEY(session_id, counter_start)
+  );
+  CREATE TABLE history_model_costs (
+    session_id TEXT NOT NULL, counter_start TEXT NOT NULL, model TEXT NOT NULL,
+    cost_usd REAL NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+    cache_read_tokens INTEGER NOT NULL, cache_creation_tokens INTEGER NOT NULL,
+    inherited_cost_usd REAL NOT NULL, inherited_input_tokens INTEGER NOT NULL,
+    inherited_output_tokens INTEGER NOT NULL, inherited_cache_read_tokens INTEGER NOT NULL,
+    inherited_cache_creation_tokens INTEGER NOT NULL,
+    PRIMARY KEY(session_id, counter_start, model)
+  );
+  CREATE TABLE history_turn_facts (
+    logical_turn_key TEXT NOT NULL PRIMARY KEY, effort TEXT, agent_id TEXT, active_skill TEXT
+  ) WITHOUT ROWID;
+  CREATE TABLE history_lineage_costs (
+    session_id TEXT PRIMARY KEY, total_cost_usd REAL NOT NULL,
+    has_unknown_model_cost INTEGER NOT NULL, is_estimate INTEGER NOT NULL,
+    is_partial INTEGER NOT NULL
+  );
+  CREATE TABLE history_cost_shares (
+    session_id TEXT NOT NULL, skill_name TEXT, model TEXT, allocated_at TEXT NOT NULL,
+    cost_usd REAL NOT NULL
+  );
+`
+
 type Shape = Record<string, { name: string; type: string; notnull: number; pk: number }[]>
 
 function shapeOf(db: Database.Database): Shape {
@@ -101,6 +132,39 @@ describe('usage archive compatibility', () => {
       expect(currentShape[table], table).toEqual(expect.arrayContaining(columns))
     shipped.close()
     current.close()
+  })
+
+  // Shipped versions write these with INSERT … VALUES (…) and no column names, so one more column
+  // would make every scan of an older Megatron fail on the same archive.
+  it.each([
+    'history_prompts',
+    'history_sessions',
+    'history_models',
+    'history_turns',
+    'history_token_shares',
+    'history_undated_tokens'
+  ])('gives %s exactly the columns older versions fill by position', (table) => {
+    const shipped = new Database(':memory:')
+    shipped.exec(SHIPPED_ARCHIVE_DDL)
+    const current = openUsageArchive(':memory:')
+    expect(shapeOf(current)[table]).toEqual(shapeOf(shipped)[table])
+    shipped.close()
+    current.close()
+  })
+
+  it('gives an archive from before recorded cost the tables for it', () => {
+    const path = join(root, 'usage-history.db')
+    const shipped = new Database(path)
+    shipped.exec(SHIPPED_ARCHIVE_DDL)
+    shipped.close()
+    const cost = new Database(':memory:')
+    cost.exec(SHIPPED_COST_DDL)
+    const upgraded = openUsageArchive(path)
+    const upgradedShape = shapeOf(upgraded)
+    for (const [table, columns] of Object.entries(shapeOf(cost)))
+      expect(upgradedShape[table], table).toEqual(expect.arrayContaining(columns))
+    cost.close()
+    upgraded.close()
   })
 
   it('adds the recorded skill folder to a shipped archive as an optional column', () => {

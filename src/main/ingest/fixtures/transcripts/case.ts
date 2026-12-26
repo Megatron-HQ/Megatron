@@ -19,6 +19,7 @@ export interface ExpectedState {
     skills: number
     mcp: number
     tokens: TokensByModel
+    usd: number
     coverage: Array<[start: string, end: string]>
   }
 }
@@ -26,8 +27,6 @@ export interface ExpectedState {
 export interface CorpusStep {
   files: Record<string, FixtureFile> // by path under projects/, applied over the previous step
   expected: ExpectedState
-  // A bug left for its own issue: `expected` is right, and this is what the archive holds today.
-  knownGap?: { issue: string; archivedTokens: TokensByModel }
 }
 
 export interface CorpusCase {
@@ -69,6 +68,7 @@ export function expectState(
       skills: 0,
       mcp: 0,
       tokens: {},
+      usd: 0,
       coverage: FIRST_SCAN_COVERAGE,
       ...state.archive
     }
