@@ -65,6 +65,7 @@ vi.mock('electron', () => {
       on: vi.fn()
     },
     dialog: { showOpenDialog: runtime.pickFolders },
+    powerMonitor: { on: vi.fn() },
     session: {
       defaultSession: {
         setPermissionCheckHandler: vi.fn(),

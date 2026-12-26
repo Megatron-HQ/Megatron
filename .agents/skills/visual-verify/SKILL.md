@@ -50,6 +50,7 @@ files to screens:
 | `views/McpDetail.tsx`                                                                 | `mcp-detail`                     |
 | `views/UsageView.tsx`, `components/usage/**`, `components/UsageSidebar.tsx`           | `usage`                          |
 | `components/onboarding/**`                                                            | `onboarding`                     |
+| `components/QuitDialog.tsx`                                                           | `quit-dialog`                    |
 | `components/ManageFoldersButton.tsx`                                                  | `plugin-inventory,mcp-inventory` |
 | `lib/detected-folders.ts`                                                             | `settings-dialog,onboarding`     |
 

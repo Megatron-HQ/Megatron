@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { MARKETPLACE, e2eTest, folderContents, waitUntil } from './harness.mjs'
-import { openSection } from './screen.mjs'
+import { MARKETPLACE, e2eTest, folderContents, readJson, waitUntil } from './harness.mjs'
+import { button, openSection, text } from './screen.mjs'
 
 const APP_URL = 'megatron://app/index.html'
 const PRELOAD = resolve(import.meta.dirname, '..', 'out', 'preload', 'index.cjs')
@@ -241,7 +241,8 @@ e2eTest('survives folder access changing while scans start', {}, async (session)
   assert.deepEqual(await window.evaluate(() => window.api.listAllowedPaths()), [])
 })
 
-e2eTest('quits cleanly while the CLI is still running', { plugins: [DEMO] }, async (session) => {
+// Leaves a `claude` command running until fixture.releaseCli().
+async function startHeldChange(session) {
   const { window, fixture } = session
   await session.grantProject()
   fixture.setCli('hold')
@@ -249,5 +250,113 @@ e2eTest('quits cleanly while the CLI is still running', { plugins: [DEMO] }, asy
     window.api.disablePlugin(input).catch(() => undefined)
   }, demoInstall(fixture))
   await waitUntil(() => fixture.cliCalls().length === 1, 'the CLI to start')
-  await session.quit()
-})
+}
+
+const demoEnabled = ({ project }) =>
+  readJson(join(project, '.claude', 'settings.json')).enabledPlugins[`demo@${MARKETPLACE}`]
+
+e2eTest(
+  'finishes a running change before it quits, however often it is asked',
+  { plugins: [DEMO] },
+  async (session) => {
+    const { window, fixture } = session
+    await startHeldChange(session)
+    const exited = await session.startQuitting()
+    await text(window, 'Finishing plugin change…').waitFor()
+    await session.startQuitting()
+    assert.equal(await window.getByRole('dialog').count(), 1)
+
+    fixture.releaseCli()
+    await exited()
+    assert.equal(demoEnabled(fixture), false)
+  }
+)
+
+e2eTest(
+  'asks when a running change takes long, and can keep waiting for it',
+  { plugins: [DEMO] },
+  async (session) => {
+    const { window, fixture } = session
+    await startHeldChange(session)
+    // Closing the window doesn't quit on macOS.
+    const exited = await session.startQuitting({ closeWindow: process.platform === 'win32' })
+    await text(window, 'A change is still running').waitFor()
+    await button(window, 'Keep waiting').click()
+    await text(window, 'Finishing plugin change…').waitFor()
+
+    fixture.releaseCli()
+    await exited()
+    assert.equal(demoEnabled(fixture), false)
+  }
+)
+
+e2eTest(
+  'quits while a change still runs when the user chooses to',
+  { plugins: [DEMO] },
+  async (session) => {
+    const { window, fixture } = session
+    await startHeldChange(session)
+    const exited = await session.startQuitting()
+    await button(window, 'Quit anyway').click()
+    await exited()
+    assert.equal(demoEnabled(fixture), true)
+  }
+)
+
+// An unpackaged build installs nothing, so what is left to see is the wait before the install.
+e2eTest(
+  'finishes a running change before it restarts into an update',
+  { plugins: [DEMO] },
+  async (session) => {
+    const { window, fixture } = session
+    await startHeldChange(session)
+    await window.evaluate(() => window.api.installUpdate())
+    await text(window, 'Finishing plugin change…').waitFor()
+
+    fixture.releaseCli()
+    await window.getByRole('dialog').waitFor({ state: 'detached' })
+    assert.equal(demoEnabled(fixture), false)
+  }
+)
+
+e2eTest(
+  'asks in a dialog of its own when the window crashes',
+  { plugins: [DEMO] },
+  async (session) => {
+    const { window } = session
+    await startHeldChange(session)
+    const exited = await session.startQuitting()
+    await text(window, 'A change is still running').waitFor()
+    await session.app.evaluate(({ BrowserWindow, dialog }) => {
+      dialog.showMessageBox = async ({ buttons }) => ({ response: buttons.indexOf('Quit anyway') })
+      BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer()
+    })
+    await exited()
+  }
+)
+
+// Only macOS keeps running with its window closed.
+if (process.platform === 'darwin')
+  e2eTest(
+    'asks in a dialog of its own when no window is open',
+    { plugins: [DEMO] },
+    async (session) => {
+      await startHeldChange(session)
+      await session.app.evaluate(async ({ app, BrowserWindow, dialog }) => {
+        globalThis.quitQuestions = []
+        dialog.showMessageBox = async ({ message, buttons }) => {
+          globalThis.quitQuestions.push(message)
+          return { response: buttons.indexOf('Quit anyway') }
+        }
+        const window = BrowserWindow.getAllWindows()[0]
+        const closed = new Promise((resolve) => window.once('closed', resolve))
+        window.close()
+        await closed
+        app.once('will-quit', () => {
+          if (globalThis.quitQuestions.length !== 1) app.exit(1)
+        })
+      })
+      const exited = await session.startQuitting()
+      await exited()
+    }
+  )
