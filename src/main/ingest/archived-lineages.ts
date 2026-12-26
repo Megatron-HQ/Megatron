@@ -205,15 +205,38 @@ export function keepStart(
   }
 }
 
+// The archived reading of the same counter. One of the two may come from before Claude Code gave the
+// counter a start time; when a session has several starts, nothing says which of them it was.
+export function earlierReading(
+  counters: Map<string, SessionCounter>,
+  { session_id, counter_start }: Pick<SessionCounter, 'session_id' | 'counter_start'>
+): SessionCounter | undefined {
+  const exact = counters.get(counterKey(session_id, counter_start))
+  if (exact || counter_start !== '') return exact ?? counters.get(counterKey(session_id, ''))
+  const candidates = [...counters.values()].filter((counter) => counter.session_id === session_id)
+  return candidates.length === 1 ? candidates[0] : undefined
+}
+
 // A counter only grows, so of two readings of one the larger is the later. Tokens decide between
-// equal costs: a model Claude Code can't price adds tokens and no dollars.
+// equal costs: a model Claude Code can't price adds tokens and no dollars. A count the later one
+// no longer records keeps its earlier value. A model only the earlier one holds is left out: it
+// can be the same model under a name Megatron has since normalized, which would count it twice.
 export function laterReading(a: SessionCounter, b: SessionCounter): SessionCounter {
   const tokens = ({ models }: SessionCounter): number =>
     models.reduce(
       (sum, { recorded }) => TOKEN_COLUMNS.reduce((all, column) => all + recorded[column], sum),
       0
     )
-  return (a.total_cost_usd - b.total_cost_usd || tokens(a) - tokens(b)) > 0 ? a : b
+  const aIsLater = (a.total_cost_usd - b.total_cost_usd || tokens(a) - tokens(b)) > 0
+  const [later, earlier] = aIsLater ? [a, b] : [b, a]
+  const before = new Map(earlier.models.map(({ model, recorded }) => [model, recorded]))
+  return {
+    ...later,
+    models: later.models.map((model) => ({
+      ...model,
+      recorded: combine(model.recorded, before.get(model.model) ?? NOTHING, Math.max)
+    }))
+  }
 }
 
 // Whether `id` is `ancestor` or started from it, however many forks ago.
@@ -349,15 +372,20 @@ const larger = (a: TokenTotals, b: TokenTotals): TokenTotals =>
     TOKEN_COLUMNS.map((column) => [column, Math.max(a[column], b[column])])
   ) as TokenTotals
 
+// A counter that restarted at $0 reads as unusable, but what was read before it still counts.
+export function markRecordedUsable(archive: Database.Database): void {
+  archive.exec(`UPDATE history_sessions SET has_totals = 1, is_zeroed = 0
+    WHERE session_id IN (SELECT session_id FROM history_costs)`)
+}
+
 // Gives the session each lineage ends in the lineage's token totals, never lowering what
 // `unexplained` says was already counted.
 export function countLineageTokens(archive: Database.Database, unexplained: TotalsBySession): void {
-  // A counter that restarted at $0 reads as unusable, but what was read before it still counts.
+  markRecordedUsable(archive)
   const markUsable = archive.prepare(
     'UPDATE history_sessions SET has_totals = 1, is_zeroed = 0 WHERE session_id = ?'
   )
-  const recorded = archive.prepare('SELECT DISTINCT session_id FROM history_costs').pluck().all()
-  for (const id of [...(recorded as string[]), ...unexplained.keys()]) markUsable.run(id)
+  for (const id of unexplained.keys()) markUsable.run(id)
 
   const hasTotals = archive.prepare('SELECT 1 FROM history_models WHERE session_id = ?')
   const remove = archive.prepare('DELETE FROM history_models WHERE session_id = ?')

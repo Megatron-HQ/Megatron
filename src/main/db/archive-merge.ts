@@ -3,8 +3,10 @@ import {
   countLineageTokens,
   counterKey,
   counterWriter,
+  earlierReading,
   keepStart,
   laterReading,
+  markRecordedUsable,
   readCounters,
   readSessions,
   settleSharedStarts,
@@ -233,20 +235,21 @@ function breakCircles(counters: Map<string, SessionCounter>): void {
 // The later reading of each counter. What a session started from is known where its source was read.
 function combineCounters(archive: Database.Database, source: Database.Database): void {
   const combined = readCounters(archive)
-  for (const [key, theirs] of readCounters(source)) {
-    // The same counter, read before Claude Code gave it a start time.
-    const mine = combined.get(key) ?? combined.get(counterKey(theirs.session_id, ''))
-    if (mine === undefined) {
-      combined.set(key, theirs)
-      continue
-    }
-    const knowsStart = mine.parent_session_id !== null || theirs.parent_session_id === null
+  for (const theirs of readCounters(source).values()) {
+    const mine = earlierReading(combined, theirs)
+    const start = theirs.counter_start || (mine?.counter_start ?? '')
+    const knowsStart = mine?.parent_session_id != null || theirs.parent_session_id === null
     combined.delete(counterKey(theirs.session_id, ''))
-    combined.set(key, {
-      ...keepStart(laterReading(theirs, mine), knowsStart ? mine : theirs),
-      counter_start: theirs.counter_start,
-      is_partial: Math.min(mine.is_partial, theirs.is_partial)
-    })
+    combined.set(
+      counterKey(theirs.session_id, start),
+      mine === undefined
+        ? theirs
+        : {
+            ...keepStart(laterReading(theirs, mine), knowsStart ? mine : theirs),
+            counter_start: start,
+            is_partial: Math.min(mine.is_partial, theirs.is_partial)
+          }
+    )
   }
   breakCircles(combined)
   const write = counterWriter(archive)
@@ -336,6 +339,7 @@ export function replaceArchive(archive: Database.Database, source: Database.Data
           WHERE session_id NOT IN (SELECT session_id FROM history_sessions);
         DELETE FROM history_turn_facts
           WHERE logical_turn_key NOT IN (SELECT logical_turn_key FROM history_turns)`)
+      markRecordedUsable(archive)
       rebuildShares(archive)
     })
     .immediate()

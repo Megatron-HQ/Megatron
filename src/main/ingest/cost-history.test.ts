@@ -334,6 +334,24 @@ describe('cost recorded for only part of a session', () => {
   })
 })
 
+describe('two readings of one counter', () => {
+  it('keep a token count the later one no longer records', () => {
+    scan({ alpha: conversation('alpha', [['t1', 200]], { usd: 2, out: 200 }) })
+    scan({ alpha: conversation('alpha', [['t1', 200]], { usd: 3, out: 0 }) })
+    expect(lineages()).toEqual([{ id: 'alpha', usd: 3, estimate: 0, partial: 0 }])
+    expect(archivedOutput()).toBe(200)
+  })
+
+  it('keep the larger one when only the smaller has a start time', () => {
+    const unstamped = { ...counter('alpha', { usd: 5, out: 500 }), startTime: undefined }
+    const reply = conversation('alpha', [['t1', 200]], { usd: 2, out: 200 })
+    scan({ alpha: [...reply.slice(0, -1), unstamped] })
+    scan({ alpha: reply })
+    expect(lineages()).toEqual([{ id: 'alpha', usd: 5, estimate: 0, partial: 0 }])
+    expect(total("SELECT COUNT(*) FROM history_costs WHERE counter_start <> ''")).toBe(1)
+  })
+})
+
 describe('archives an older Megatron wrote', () => {
   // v0.7.0 archived one exact token total for the lineage and no cost.
   const forgetCost = (): void =>

@@ -4,6 +4,7 @@ import {
   counterKey,
   counterWriter,
   descendsFrom,
+  earlierReading,
   inheritFrom,
   keepStart,
   laterReading,
@@ -117,10 +118,10 @@ export function archiveCosts(index: Database.Database, archive: Database.Databas
   const write = counterWriter(archive)
 
   for (const reading of current) {
-    const key = counterKey(reading.session_id, reading.counter_start)
-    const previous = stored.get(key)
+    const previous = earlierReading(stored, reading)
+    const start = reading.counter_start || (previous?.counter_start ?? '')
     const parentOf = (id: string): string | null | undefined =>
-      stored.get(counterKey(id, reading.counter_start))?.parent_session_id
+      stored.get(counterKey(id, start))?.parent_session_id
     const parent =
       bySession.get(reading.parent_session_id ?? '') ?? continuedCounter(reading, current)
     // A smaller reading than the archived one comes from an older copy of the file.
@@ -135,14 +136,16 @@ export function archiveCosts(index: Database.Database, archive: Database.Databas
     // first time can be nearer, and only if it explains more.
     const knowsStart =
       previous?.parent_session_id != null &&
-      (seenBefore.has(counterKey(read.parent_session_id ?? '', reading.counter_start)) ||
+      (seenBefore.has(counterKey(read.parent_session_id ?? '', start)) ||
         read.inherited_cost_usd <= archived.inherited_cost_usd)
     const counter: SessionCounter = {
       ...(knowsStart ? archived : read),
+      counter_start: start,
       is_partial: isPartial(reading, previous)
     }
     write(counter)
-    stored.set(key, counter)
+    stored.delete(counterKey(reading.session_id, ''))
+    stored.set(counterKey(reading.session_id, start), counter)
   }
 }
 

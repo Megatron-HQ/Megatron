@@ -503,6 +503,17 @@ describe('combining recorded cost', () => {
     )
   })
 
+  it('takes a larger reading without a start time from the backup', () => {
+    session(current, 's', { output: 200 })
+    counter(current, 's', { usd: 2 })
+    session(backup, 's', { output: 500 })
+    counter(backup, 's', { usd: 5, start: '' })
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT counter_start, total_cost_usd AS usd FROM history_costs')).toEqual(
+      [{ counter_start: NOVEMBER, usd: 5 }]
+    )
+  })
+
   it('files what a response ran as under the key the current archive gave it', () => {
     turn(current, 'key-a', 's', 3, 'same-uuid')
     turn(backup, 'key-b', 's', 3, 'same-uuid')
@@ -577,6 +588,15 @@ describe('changing the current archive', () => {
     expect(rows(current, 'SELECT logical_turn_key FROM history_turn_facts')).toEqual([
       { logical_turn_key: 'kept-turn' }
     ])
+  })
+
+  it('still counts recorded cost when the safety copy had no totals for the session', () => {
+    session(backup, 's')
+    backup.exec('DROP TABLE history_costs; DROP TABLE history_model_costs')
+    session(current, 's', { output: 200 })
+    counter(current, 's', { usd: 2 })
+    replaceArchive(current, backup)
+    expect(countedCost(current)).toBe(2)
   })
 
   it('reads a backup written before skills recorded their folder', () => {
