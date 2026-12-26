@@ -297,8 +297,10 @@ canonical Claude Code folder, row count per table).
 - **Known limits.** Combining two computers' archives joins their coverage, so time only one of them
   observed reads as covered. A folder at the same path on two computers looks like the same folder.
   Where a lineage's total predates recorded cost, usage added by resuming one of its sessions counts
-  only once it exceeds that total. Restoring several backups of a session read without a start time
-  can give another total in another order, but none lowers it.
+  only once it exceeds that total. A session read without a start time can count less after a restore
+  if the backup continues it in a session without recorded cost, or knows it as a fork whose source
+  neither archive holds. Several backups can also give another total in another order. None of 74
+  local sessions with recorded cost lacked a start time (verified 2026-12-26).
 
 ### Additive-only shape
 

@@ -588,6 +588,20 @@ describe('combining recorded cost', () => {
     ).toEqual([{ parent: 'source', inherited: 2, is_partial: 1 }])
   })
 
+  // Settled as one of p's forks, the $7 would add nothing.
+  it('keeps a run with an unpriced model apart when it takes a reading without a start time', () => {
+    session(current, 's', { output: 700 })
+    counter(current, 's', { usd: 1, start: DECEMBER })
+    counter(current, 's', { usd: 6 })
+    current.exec('UPDATE history_costs SET has_unknown_model_cost = 1 WHERE total_cost_usd = 6')
+    session(current, 'p', { output: 1000 })
+    counter(current, 'p', { usd: 10 })
+    session(backup, 's', { output: 700 })
+    counter(backup, 's', { usd: 7, start: '' })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(18)
+  })
+
   it('files what a response ran as under the key the current archive gave it', () => {
     turn(current, 'key-a', 's', 3, 'same-uuid')
     turn(backup, 'key-b', 's', 3, 'same-uuid')

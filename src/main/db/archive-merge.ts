@@ -246,7 +246,7 @@ function combineReadings(mine: SessionCounter, theirs: SessionCounter): SessionC
 }
 
 // Which of several runs a reading without a start time belongs to can't be known. Taking it for the
-// largest adds the least any of them could, so the total stays a floor and never drops below it.
+// largest adds the least any of them could, so the total stays a floor.
 function placeUnstamped(
   readings: Map<string, SessionCounter>,
   counters: Map<string, SessionCounter>
@@ -264,6 +264,10 @@ function placeUnstamped(
     counters.set(counterKey(id, largest.counter_start), {
       ...keepStart(laterReading(unstamped, largest), largest),
       counter_start: largest.counter_start,
+      has_unknown_model_cost: Math.max(
+        unstamped.has_unknown_model_cost,
+        largest.has_unknown_model_cost
+      ),
       is_partial: largest.is_partial
     })
   }
