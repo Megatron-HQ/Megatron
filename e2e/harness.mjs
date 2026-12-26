@@ -281,6 +281,20 @@ class Session {
   async quit() {
     const observed = await this.observed()
     await this.app.close()
+    await this.#assertCleanExit(observed)
+  }
+
+  // Asks Megatron to quit, or closes its window as the title bar does, without waiting for either.
+  // Resolves to a function that waits for the exit and makes the same checks as quit().
+  async startQuitting({ closeWindow = false } = {}) {
+    const observed = await this.observed()
+    await this.app.evaluate(({ app, BrowserWindow }, close) => {
+      setImmediate(() => (close ? BrowserWindow.getAllWindows()[0].close() : app.quit()))
+    }, closeWindow)
+    return () => this.#assertCleanExit(observed)
+  }
+
+  async #assertCleanExit(observed) {
     assert.equal(await this.exited, 0, 'Megatron did not exit cleanly')
     this.app = undefined
     assertOnlyExpectedActivity(observed, this.fixture)

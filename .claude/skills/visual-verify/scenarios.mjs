@@ -12,7 +12,7 @@
 // Every scenario carries a `screen` — one of the names in SKILL.md's "Scope
 // the run" table (skill-inventory, skill-detail, skill-file-viewer, sidebar,
 // command-palette, context-budget-dialog, settings-dialog, plugin-inventory,
-// plugin-detail, mcp-inventory, mcp-detail, usage, onboarding), tagged by what the screenshot is actually testing. It's what
+// plugin-detail, mcp-inventory, mcp-detail, usage, onboarding, quit-dialog), tagged by what the screenshot is actually testing. It's what
 // `npm run verify:visual -- --only <screen>` filters on. The two interaction
 // guards (sidebar-filter-closes-open-detail, command-palette-skill-from-plugins-
 // section) list both screens they span. A new scenario MUST have one.
@@ -3828,6 +3828,26 @@ export const scenarios = [
     }
   },
   // The harness profile never confirms, so this click opens the confirmation and runs nothing.
+  // Sent as main would: no sweep holds a real quit (#152).
+  ...[
+    { name: 'quit-waiting', phase: 'waiting', title: 'Finishing plugin update…' },
+    { name: 'quit-asking', phase: 'asking', title: 'A change is still running' },
+    { name: 'quit-asking-dark', phase: 'asking', title: 'A change is still running', dark: true },
+    { name: 'quit-kept', phase: 'kept', title: 'Finishing plugin update…' }
+  ].map(({ name, phase, title, dark = false }) => ({
+    name,
+    screen: 'quit-dialog',
+    async run(window, app) {
+      if (dark) await window.evaluate(() => document.documentElement.classList.add('dark'))
+      await app.evaluate(
+        ({ BrowserWindow }, state) =>
+          BrowserWindow.getAllWindows()[0].webContents.send('app:quitState', state),
+        { phase, action: 'plugin update' }
+      )
+      await window.getByRole('dialog', { name: title }).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  })),
   {
     name: 'mcp-check-confirm',
     screen: 'mcp-inventory',

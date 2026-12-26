@@ -186,6 +186,10 @@ Claude app chats (folderless Claude desktop chats) fold into one "Claude app cha
 - **Usage history confirmation** (`UsageRestoreDialog`, shared with the Usage view): Restore uses the default button; Undo and Start fresh use the destructive variant, because both can remove history. A backup from another or unknown Claude Code folder adds a warning-tone note with a checkbox, and Restore stays disabled until it is ticked. The dialog can't be closed while a change runs.
 - A damaged archive replaces the Usage view's "Could not load usage data." with a warning-tone notice offering **Restore…** and **Start fresh…**, since Retry can't repair a file. Resident tax doesn't read the archive and never shows it.
 
+### Quit wait (dialog)
+
+- `QuitDialog` shows only while a quit waits for a running plugin or MCP change. It opens as "Finishing plugin update…" with `Loader2` and no buttons, and the app closes by itself when the change ends. After 10 seconds it becomes "A change is still running", with **Keep waiting** (default button, focused) and **Quit anyway** (destructive). After Keep waiting it goes back to "Finishing…" and keeps **Quit anyway**, so a long command never traps the user. Escape means Keep waiting. On macOS with no window, the same question is a native dialog.
+
 ### Onboarding (dialog)
 
 - A three-step modal over the live app (`components/onboarding/`): what Megatron does and doesn't do, an overview of Skills / Plugins / MCP servers / Usage with the user's own counts (a two-by-two grid of cards, in the rail's order), and folder access. It shows when no folder is granted and the `preferences.json` flag is unset; every exit sets the flag; Settings › About › "Show welcome" replays it.

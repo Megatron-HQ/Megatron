@@ -6,7 +6,8 @@ import {
   mcpActionsIdle,
   mcpLogoutArgs,
   mcpRemoveArgs,
-  runMcpAction
+  runMcpAction,
+  runningMcpChanges
 } from './mcp-actions'
 
 vi.mock('./claude-process', () => ({ runClaude: vi.fn() }))
@@ -127,5 +128,20 @@ describe('isMcpDeclarationRef', () => {
     ['a non-object', 'configured:a']
   ])('rejects %s', (_label, input) => {
     expect(isMcpDeclarationRef(input)).toBe(false)
+  })
+})
+
+describe('runningMcpChanges', () => {
+  it('names the running change until it finishes', async () => {
+    let finish: () => void = () => {}
+    mockedRunClaude.mockReturnValueOnce(
+      new Promise((resolve) => (finish = () => resolve({ ok: true, stdout: '' })))
+    )
+    expect(runningMcpChanges()).toEqual([])
+    const running = runMcpAction(MCP_RESET_ARGS, '/w')
+    expect(runningMcpChanges()).toEqual(['MCP server change'])
+    finish()
+    await running
+    expect(runningMcpChanges()).toEqual([])
   })
 })

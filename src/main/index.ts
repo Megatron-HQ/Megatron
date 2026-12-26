@@ -1,4 +1,14 @@
-import { app, shell, BrowserWindow, dialog, ipcMain, net, protocol, session } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  net,
+  powerMonitor,
+  protocol,
+  session
+} from 'electron'
 import { rmSync, watchFile, writeFileSync } from 'fs'
 import { spawn } from 'child_process'
 import { randomBytes } from 'crypto'
@@ -130,7 +140,7 @@ import {
   mcpResetTarget,
   revealableMcpSource
 } from './db/mcp-queries'
-import { mcpActionsIdle, runMcpAction } from './mcp-actions'
+import { mcpActionsIdle, runMcpAction, runningMcpChanges } from './mcp-actions'
 import { parseMcpAddInput } from './mcp-add'
 import { createMcpActionService } from './mcp-action-service'
 import { getMcpUsageStats } from './db/mcp-usage'
@@ -152,8 +162,10 @@ import {
   enablePlugin,
   pluginActionsIdle,
   uninstallPlugin,
+  runningPluginChanges,
   updatePlugin
 } from './plugin-actions'
+import { createQuitGuard, type QuitAnswer } from './quit-guard'
 import { createPluginActionService } from './plugin-action-service'
 import {
   GRANT_GUIDANCE,
@@ -286,6 +298,27 @@ let scanSummary: ScanSummary | undefined
 const scanSession = createScanSession()
 let lastScanFinished: ScanFinished | null = null
 let updates: Updates | null = null
+// Usage history jobs are left out: a backup or restore cut off partway is already safe.
+const quitGuard = createQuitGuard({
+  running: () => [...runningPluginChanges(), ...runningMcpChanges()],
+  idle: async () => {
+    await Promise.all([pluginActionsIdle(), mcpActionsIdle()])
+  },
+  broadcast: (state) => {
+    for (const window of BrowserWindow.getAllWindows())
+      window.webContents.send(IPC_CHANNELS.quitState, state)
+  },
+  askInWindow: () => {
+    const window = BrowserWindow.getAllWindows().find(
+      (candidate) => !candidate.webContents.isCrashed()
+    )
+    if (!window) return false
+    if (window.isMinimized()) window.restore()
+    window.show()
+    return true
+  },
+  askNatively
+})
 const trustedWindows = new Map<Electron.WebContents, string>()
 let inventoryWatcher: ReturnType<typeof createInventoryWatcher> | undefined
 
@@ -506,6 +539,30 @@ async function scanAndNotify(
   }
 }
 
+const NATIVE_QUIT_ANSWERS = [
+  { label: 'Keep waiting', answer: 'wait' },
+  { label: 'Quit anyway', answer: 'quit' }
+] as const satisfies { label: string; answer: QuitAnswer }[]
+
+// On macOS Megatron runs on with its window closed, so there may be no window to ask in.
+async function askNatively(signal: AbortSignal): Promise<QuitAnswer> {
+  try {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'A change is still running',
+      detail: 'Quitting now could leave it half-done.',
+      buttons: NATIVE_QUIT_ANSWERS.map(({ label }) => label),
+      defaultId: 0,
+      cancelId: 0,
+      signal
+    })
+    return NATIVE_QUIT_ANSWERS[response].answer
+  } catch (error) {
+    console.error('[quit] could not ask whether to keep waiting', error)
+    return 'wait'
+  }
+}
+
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
@@ -547,6 +604,14 @@ function createWindow(): void {
     mainWindow.show()
   })
 
+  // Closing the window quits on Windows. On macOS it doesn't, but a held quit needs its window.
+  mainWindow.on('close', (event) => {
+    const held =
+      process.platform === 'darwin' ? quitGuard.state() !== null : quitGuard.holds(() => app.quit())
+    if (held) event.preventDefault()
+  })
+  mainWindow.on('session-end', () => quitGuard.sessionEnding())
+
   // If the scan started or finished before the renderer subscribed, replay the current
   // fact so the banner and the post-scan refresh aren't stuck on a missed event.
   mainWindow.webContents.on('did-finish-load', () => {
@@ -557,6 +622,7 @@ function createWindow(): void {
       mainWindow.webContents.send(IPC_CHANNELS.scanComplete, lastScanFinished)
     }
     if (updates) mainWindow.webContents.send(IPC_CHANNELS.updateState, updates.getState())
+    mainWindow.webContents.send(IPC_CHANNELS.quitState, quitGuard.state())
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -1182,10 +1248,18 @@ app.whenReady().then(() => {
   updates = updateService
   secureIpc.handle(IPC_CHANNELS.getUpdateState, () => updateService.getState())
   secureIpc.handle(IPC_CHANNELS.checkForUpdates, () => updateService.check())
-  secureIpc.handle(IPC_CHANNELS.installUpdate, () => updateService.install())
+  // Held before install(): once the installer or the macOS swap starts, Megatron must quit promptly.
+  secureIpc.handle(IPC_CHANNELS.installUpdate, () => {
+    if (!quitGuard.holds(() => updateService.install())) updateService.install()
+  })
   secureIpc.handle(IPC_CHANNELS.setAutoUpdateCheck, (_event, enabled: boolean) =>
     updateService.setAutoCheck(enabled)
   )
+
+  secureIpc.handle(IPC_CHANNELS.keepWaitingToQuit, () => quitGuard.keepWaiting())
+  secureIpc.handle(IPC_CHANNELS.quitAnyway, () => quitGuard.quitAnyway())
+  // Windows reports a shutdown to the window instead (session-end).
+  if (process.platform === 'darwin') powerMonitor.on('shutdown', () => quitGuard.sessionEnding())
 
   createWindow()
   updateService.start()
@@ -1230,7 +1304,11 @@ app.on('window-all-closed', () => {
   }
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (quitGuard.holds(() => app.quit())) {
+    event.preventDefault()
+    return
+  }
   updates?.beforeQuit()
   inventoryWatcher?.close()
   void scans.cancel()
