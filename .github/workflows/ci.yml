@@ -5,6 +5,8 @@ on:
     branches: [main, staging]
   # A promote PR's head is staging, whose push run already reports the checks main requires on that
   # same commit. Running again here would only wait for a second Mac.
+  # A PR into main from any other branch gets no checks and can't merge, because main only receives
+  # staging. Don't skip the job with `if` instead: GitHub counts a skipped job as passed.
   pull_request:
     branches-ignore: [main]
 
