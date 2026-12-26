@@ -3,10 +3,18 @@ name: CI
 on:
   push:
     branches: [main, staging]
+  # A promote PR's head is staging, whose push run already reports the checks main requires on that
+  # same commit. Running again here would only wait for a second Mac.
   pull_request:
+    branches-ignore: [main]
 
 permissions:
   contents: read
+
+# A newer push to a PR replaces its older run. Every push to staging and main keeps its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   check:
