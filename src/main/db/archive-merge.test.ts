@@ -602,6 +602,20 @@ describe('combining recorded cost', () => {
     expect(countedCost(current)).toBe(18)
   })
 
+  // s and p share a start, so of p's $4 nothing is added to the $10.
+  it('ignores the unpriced model of a reading without a start time that a run outgrew', () => {
+    session(current, 's', { output: 1100 })
+    counter(current, 's', { usd: 1, start: DECEMBER })
+    counter(current, 's', { usd: 10 })
+    session(current, 'p', { output: 400 })
+    counter(current, 'p', { usd: 4 })
+    session(backup, 's', { output: 700 })
+    counter(backup, 's', { usd: 7, start: '' })
+    backup.exec('UPDATE history_costs SET has_unknown_model_cost = 1')
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(11)
+  })
+
   it('files what a response ran as under the key the current archive gave it', () => {
     turn(current, 'key-a', 's', 3, 'same-uuid')
     turn(backup, 'key-b', 's', 3, 'same-uuid')

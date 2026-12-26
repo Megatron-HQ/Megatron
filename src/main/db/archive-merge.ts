@@ -260,12 +260,13 @@ function placeUnstamped(
     const unstamped = readings.get(counterKey(id, ''))
     if (runs.length === 1 || !unstamped) continue
     const largest = runs.reduce((a, b) => (b.total_cost_usd > a.total_cost_usd ? b : a))
+    const later = laterReading(unstamped, largest)
     readings.delete(counterKey(id, ''))
     counters.set(counterKey(id, largest.counter_start), {
-      ...keepStart(laterReading(unstamped, largest), largest),
+      ...keepStart(later, largest),
       counter_start: largest.counter_start,
       has_unknown_model_cost: Math.max(
-        unstamped.has_unknown_model_cost,
+        later.has_unknown_model_cost,
         largest.has_unknown_model_cost
       ),
       is_partial: largest.is_partial
