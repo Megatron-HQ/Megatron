@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+
+# Keeps the settings chosen in CodeRabbit's dashboard; without it this file resets them to defaults.
+inheritance: true
+
+reviews:
+  auto_review:
+    # One review per pull request. The free plan allows about one an hour, so a review of every push
+    # held merges up for hours. `@coderabbitai review` still starts another by hand.
+    # Promote PRs are never reviewed automatically: only the default branch, staging, is by default.
+    auto_incremental_review: false

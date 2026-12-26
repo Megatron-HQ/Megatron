@@ -20,11 +20,24 @@ const MAX_IDENTIFIER_LENGTH = 200
 const ACTION_IN_PROGRESS_MESSAGE =
   'Another action is already running for this plugin. Wait for it to finish.'
 
-const runningPluginActions = new Set<string>()
+type PluginVerb = 'enable' | 'disable' | 'update' | 'uninstall'
+
+const CHANGE_NAMES: Record<PluginVerb, string> = {
+  enable: 'plugin change',
+  disable: 'plugin change',
+  update: 'plugin update',
+  uninstall: 'plugin uninstall'
+}
+const runningPluginActions = new Map<string, PluginVerb>()
 const marketplaceRefreshes = new Map<string, Promise<PluginActionResult>>()
 const idleWaiters: (() => void)[] = []
 
-// A relaunch onto another Claude Code folder waits here, so it never kills a CLI mid-write.
+export function runningPluginChanges(): string[] {
+  return [...runningPluginActions.values()].map((verb) => CHANGE_NAMES[verb])
+}
+
+// Quitting and relaunching onto another Claude Code folder wait here, so neither kills a CLI
+// mid-write.
 export function pluginActionsIdle(): Promise<void> {
   if (runningPluginActions.size === 0) return Promise.resolve()
   return new Promise((resolve) => idleWaiters.push(resolve))
@@ -90,7 +103,7 @@ function actionCwd(input: PluginActionInput): { cwd?: string } | { error: string
 
 async function runPluginAction(
   input: PluginActionInput,
-  verb: 'enable' | 'disable' | 'update' | 'uninstall',
+  verb: PluginVerb,
   onProgress?: (phase: PluginUpdatePhase) => void
 ): Promise<PluginActionResult> {
   if (!isPluginActionInput(input))
@@ -109,7 +122,7 @@ async function runPluginAction(
 
   const args = ['plugin', verb, id, '--scope', input.scope]
   if (verb === 'update' || verb === 'uninstall') args.push('-y')
-  runningPluginActions.add(actionKey)
+  runningPluginActions.set(actionKey, verb)
   try {
     if (verb === 'update') {
       onProgress?.('marketplace')

@@ -1,29 +1,40 @@
 import type Database from 'better-sqlite3'
 import { assertConfigRootAvailable } from '../config-root'
+import {
+  countLineageTokens,
+  exceedsCounters,
+  ownUsage,
+  readLineages,
+  readSessions,
+  readTotals,
+  settleSharedStarts,
+  terminalFor,
+  TOKEN_COLUMNS,
+  unexplainedTotals,
+  type ArchivedSession,
+  type Lineage,
+  type TokenColumn
+} from './archived-lineages'
+import { archiveCosts, archiveTurnFacts } from './cost-history'
+import { allocateCost } from './skill-cost-allocation'
 
-export const TOKEN_COLUMNS = [
-  'input_tokens',
-  'output_tokens',
-  'cache_read_tokens',
-  'cache_creation_tokens'
-] as const
-export type TokenColumn = (typeof TOKEN_COLUMNS)[number]
 type RecordedTokens = Record<TokenColumn, number>
-export interface ArchivedSession {
-  session_id: string
-  project: string
-  started_at: string
-  continued_in_session_id: string | null
-  has_totals: number
-  is_zeroed: number
-}
 interface ArchivedTurn extends RecordedTokens {
   logical_turn_key: string
   source_uuid: string
   session_id: string
   model: string
   invoked_at: string
+  active_skill: string | null
 }
+
+// Never copied by a backup or a restore.
+export const DERIVED_TABLES = [
+  'history_token_shares',
+  'history_undated_tokens',
+  'history_lineage_costs',
+  'history_cost_shares'
+]
 
 export type CoverageTable = 'history_coverage' | 'history_transcript_coverage'
 
@@ -148,8 +159,7 @@ function archiveTranscriptCalls(
 }
 
 // Fork lineages (cost-lineage.ts) reach the archive as plain continued-in links: every member
-// points at its head, and the head carries the lineage's tokens, so rebuildTokenShares needs no
-// lineage logic of its own.
+// points at its head. countLineageTokens then gives the head the lineage's tokens.
 function copyTokenSources(index: Database.Database, archive: Database.Database): void {
   const insertSession = archive.prepare(`INSERT INTO history_sessions VALUES
     (@session_id, @project, @started_at, @continued_in_session_id, @has_totals, @is_zeroed)
@@ -195,32 +205,26 @@ function copyTokenSources(index: Database.Database, archive: Database.Database):
     const models = isHead === 1 ? selectHeadModels : selectModels
     for (const model of models.iterate(session.session_id)) insertModel.run(model)
   }
-  const insertTurn = archive.prepare(`INSERT INTO history_turns VALUES
+  const insertTurn = archive
+    .prepare(
+      `INSERT INTO history_turns VALUES
     (@logical_turn_key,@source_uuid,@session_id,@model,@invoked_at,
      @input_tokens,@output_tokens,@cache_read_tokens,@cache_creation_tokens)
-    ON CONFLICT DO UPDATE SET ${TOKEN_COLUMNS.map((column) => `${column}=MAX(${column},excluded.${column})`).join(',')}`)
+    ON CONFLICT DO UPDATE SET ${TOKEN_COLUMNS.map((column) => `${column}=MAX(${column},excluded.${column})`).join(',')}
+    RETURNING logical_turn_key`
+    )
+    .pluck()
+  const insertFacts = archiveTurnFacts(archive)
   for (const row of index
     .prepare(
       `SELECT logical_turn_key, source_uuid, session_id, model, invoked_at,
-      ${TOKEN_COLUMNS.join(',')} FROM turn_usage`
+      effort, agent_id, active_skill, ${TOKEN_COLUMNS.join(',')} FROM turn_usage`
     )
-    .iterate() as Iterable<ArchivedTurn>) {
-    if (Number.isFinite(Date.parse(row.invoked_at))) insertTurn.run(row)
+    .iterate() as Iterable<ArchivedTurn & { effort: string | null; agent_id: string | null }>) {
+    if (!Number.isFinite(Date.parse(row.invoked_at))) continue
+    // The row may already be archived under another key, matched by its record id.
+    insertFacts(insertTurn.get(row) as string, row)
   }
-}
-
-export function terminalFor(
-  id: string,
-  sessions: Map<string, ArchivedSession>
-): ArchivedSession | null {
-  const visited = new Set<string>()
-  let session = sessions.get(id)
-  while (session?.continued_in_session_id) {
-    if (visited.has(session.session_id)) return null
-    visited.add(session.session_id)
-    session = sessions.get(session.continued_in_session_id)
-  }
-  return session && session.has_totals === 1 && session.is_zeroed === 0 ? session : null
 }
 
 function splitTokens(total: number, turns: ArchivedTurn[], column: TokenColumn): number[] {
@@ -243,18 +247,17 @@ function splitTokens(total: number, turns: ArchivedTurn[], column: TokenColumn):
   })
 }
 
-export function rebuildTokenShares(archive: Database.Database): void {
-  const sessions = new Map(
-    (archive.prepare('SELECT * FROM history_sessions').all() as ArchivedSession[]).map(
-      (session) => [session.session_id, session]
-    )
-  )
+function turnsByLineage(archive: Database.Database): Map<string, Map<string, ArchivedTurn[]>> {
+  const sessions = readSessions(archive)
   const turnsByTerminal = new Map<string, Map<string, ArchivedTurn[]>>()
   const terminals = new Map<string, ArchivedSession | null>()
-  for (const session of sessions.values())
-    terminals.set(session.session_id, terminalFor(session.session_id, sessions))
+  for (const id of sessions.keys()) terminals.set(id, terminalFor(id, sessions))
   for (const turn of archive
-    .prepare('SELECT * FROM history_turns ORDER BY invoked_at, logical_turn_key')
+    .prepare(
+      `SELECT t.*, f.active_skill FROM history_turns t
+       LEFT JOIN history_turn_facts f ON f.logical_turn_key = t.logical_turn_key
+       ORDER BY t.invoked_at, t.logical_turn_key`
+    )
     .iterate() as Iterable<ArchivedTurn>) {
     const terminal = terminals.get(turn.session_id)
     if (!terminal) continue
@@ -264,17 +267,20 @@ export function rebuildTokenShares(archive: Database.Database): void {
     models.set(turn.model, turns)
     turnsByTerminal.set(terminal.session_id, models)
   }
-  archive.prepare('DELETE FROM history_token_shares').run()
-  archive.prepare('DELETE FROM history_undated_tokens').run()
+  return turnsByTerminal
+}
+
+function shareTokens(
+  archive: Database.Database
+): (session: ArchivedSession, turnsByModel: Map<string, ArchivedTurn[]>) => void {
   const insert = archive.prepare(`INSERT INTO history_token_shares VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
   const undated = archive.prepare('INSERT INTO history_undated_tokens VALUES (?, ?, ?, ?, ?, ?)')
   const selectModels = archive.prepare('SELECT * FROM history_models WHERE session_id = ?')
-  for (const session of sessions.values()) {
-    if (terminals.get(session.session_id)?.session_id !== session.session_id) continue
+  return (session, turnsByModel) => {
     for (const model of selectModels.all(session.session_id) as Array<
       RecordedTokens & { model: string }
     >) {
-      const turns = turnsByTerminal.get(session.session_id)?.get(model.model) ?? []
+      const turns = turnsByModel.get(model.model) ?? []
       if (turns.length === 0) {
         undated.run(
           session.session_id,
@@ -297,6 +303,51 @@ export function rebuildTokenShares(archive: Database.Database): void {
   }
 }
 
+function shareCosts(
+  archive: Database.Database
+): (lineage: Lineage, turnsByModel: Map<string, ArchivedTurn[]>) => void {
+  const totals = readTotals(archive)
+  const insertTotal = archive.prepare(`INSERT INTO history_lineage_costs
+    (session_id, total_cost_usd, has_unknown_model_cost, is_estimate, is_partial)
+    VALUES (?, ?, ?, ?, ?)`)
+  const insertShare = archive.prepare(`INSERT INTO history_cost_shares
+    (session_id, skill_name, model, allocated_at, cost_usd) VALUES (?, ?, ?, ?, ?)`)
+  return (lineage, turnsByModel) => {
+    if (lineage.counters.length === 0) return
+    const id = lineage.end.session_id
+    const { totalCostUsd, models } = ownUsage(lineage)
+    const some = (flag: 'has_unknown_model_cost' | 'is_estimate' | 'is_partial'): number =>
+      lineage.counters.some((counter) => counter[flag] === 1) ? 1 : 0
+    insertTotal.run(
+      id,
+      totalCostUsd,
+      some('has_unknown_model_cost'),
+      some('is_estimate'),
+      exceedsCounters(totals.get(id), models) ? 1 : some('is_partial')
+    )
+    const { timed } = allocateCost(
+      totalCostUsd,
+      [...models].map(([model, { cost_usd }]) => ({ model, cost_usd })),
+      turnsByModel
+    )
+    for (const { skillName, model, allocatedAt, amount } of timed)
+      insertShare.run(id, skillName, model, allocatedAt, amount)
+  }
+}
+
+// Tokens and cost placed in time, calculated anew from everything else the archive holds.
+export function rebuildShares(archive: Database.Database): void {
+  for (const table of DERIVED_TABLES) archive.prepare(`DELETE FROM ${table}`).run()
+  const turns = turnsByLineage(archive)
+  const addTokens = shareTokens(archive)
+  const addCosts = shareCosts(archive)
+  for (const lineage of readLineages(archive)) {
+    const turnsByModel = turns.get(lineage.end.session_id) ?? new Map<string, ArchivedTurn[]>()
+    addTokens(lineage.end, turnsByModel)
+    addCosts(lineage, turnsByModel)
+  }
+}
+
 // `transcriptsComplete: false` copies what the index holds after a partial transcript scan (its
 // rows are each session's last good reading, and every copy is an idempotent upsert) without
 // claiming the span as observed: one unreadable file must not freeze the archive (#81).
@@ -310,8 +361,12 @@ export function archiveUsageHistory(
     assertConfigRootAvailable()
     if (sources.prompts) archivePrompts(index, archive, now)
     if (sources.transcripts) {
+      const unexplained = unexplainedTotals(archive)
+      archiveCosts(index, archive)
       copyTokenSources(index, archive)
-      rebuildTokenShares(archive)
+      settleSharedStarts(archive)
+      countLineageTokens(archive, unexplained)
+      rebuildShares(archive)
       archiveTranscriptCalls(index, archive, now, sources.transcriptsComplete ?? true)
     }
     assertConfigRootAvailable()

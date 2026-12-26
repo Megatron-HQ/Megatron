@@ -4,6 +4,7 @@ import { SidebarFrame } from '@/components/SidebarFrame'
 import { CommandPalette } from '@/components/CommandPalette'
 import { OnboardingDialog } from '@/components/onboarding/OnboardingDialog'
 import { PluginActionToasts, type PluginActionToast } from '@/components/PluginActionToasts'
+import { QuitDialog } from '@/components/QuitDialog'
 import { PluginSidebar } from '@/components/PluginSidebar'
 import { McpSidebar } from '@/components/McpSidebar'
 import { McpCheckDialog } from '@/components/McpCheckDialog'
@@ -66,6 +67,7 @@ import type {
   PluginUpdateProgress,
   ProjectFolder,
   PluginRow,
+  QuitState,
   SkillsListResult
 } from '../../shared/ipc'
 
@@ -228,6 +230,9 @@ function App(): React.JSX.Element {
     () => window.api.onUpdateState((state) => queryClient.setQueryData(['updates'], state)),
     [queryClient]
   )
+  const [quitState, setQuitState] = useState<QuitState | null>(null)
+  useEffect(() => window.api.onQuitState(setQuitState), [])
+
   const updateNotice =
     updateState?.status === 'ready'
       ? 'Update ready'
@@ -721,6 +726,7 @@ function App(): React.JSX.Element {
     !paletteOpen &&
     !(section === 'mcp' && mcpView.kind === 'list' && mcpAddOpen) &&
     mcpCheckTarget === undefined &&
+    quitState === null &&
     !(section === 'usage' && skillInvocationOpen) &&
     pluginActionToasts.length === 0
 
@@ -1132,6 +1138,7 @@ function App(): React.JSX.Element {
           setPluginActionToasts((toasts) => toasts.filter((toast) => toast.id !== id))
         }
       />
+      <QuitDialog state={quitState} />
       {whatsNewVisible && (
         <WhatsNewCard
           ref={whatsNewCardRef}

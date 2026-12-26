@@ -8,6 +8,7 @@ import {
   disablePlugin,
   enablePlugin,
   pluginActionsIdle,
+  runningPluginChanges,
   uninstallPlugin,
   updatePlugin
 } from './plugin-actions'
@@ -466,5 +467,30 @@ describe('pluginActionsIdle', () => {
     callbacks[1](null, '', '')
     await uninstalling
     await vi.waitFor(() => expect(idle).toBe(true))
+  })
+})
+
+describe('runningPluginChanges', () => {
+  it('names each running change until it finishes', async () => {
+    const callbacks = holdCallbacks()
+    const uninstalling = uninstallPlugin(input)
+    const enabling = enablePlugin({ ...input, name: 'other' })
+    expect(runningPluginChanges()).toEqual(['plugin uninstall', 'plugin change'])
+
+    for (const callback of callbacks) callback(null, '', '')
+    await Promise.all([uninstalling, enabling])
+    expect(runningPluginChanges()).toEqual([])
+  })
+
+  it('counts an update as one change through both of its commands', async () => {
+    const callbacks = holdCallbacks()
+    const updating = updatePlugin(input)
+    expect(runningPluginChanges()).toEqual(['plugin update'])
+    callbacks[0](null, '', '')
+    await vi.waitFor(() => expect(callbacks).toHaveLength(2))
+    expect(runningPluginChanges()).toEqual(['plugin update'])
+    callbacks[1](null, '', '')
+    await updating
+    expect(runningPluginChanges()).toEqual([])
   })
 })

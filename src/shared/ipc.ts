@@ -76,8 +76,19 @@ export const IPC_CHANNELS = {
   getClaudeFolder: 'claudeFolder:get',
   chooseClaudeFolder: 'claudeFolder:choose',
   pickClaudeFolder: 'claudeFolder:pick',
-  claudeFolderState: 'claudeFolder:state'
+  claudeFolderState: 'claudeFolder:state',
+  quitState: 'app:quitState',
+  keepWaitingToQuit: 'app:keepWaitingToQuit',
+  quitAnyway: 'app:quitAnyway'
 } as const
+
+export interface QuitState {
+  // waiting: for the running change. asking: it is taking long, so the user chooses. kept: the user
+  // chose to keep waiting.
+  phase: 'waiting' | 'asking' | 'kept'
+  // What is running, e.g. "plugin update".
+  action: string
+}
 
 // Longer than any home-entry id (`home:` plus a folder name); the renderer only echoes ids main sent.
 export const MAX_CLAUDE_FOLDER_ID_LENGTH = 300

@@ -56,7 +56,12 @@ export function isMcpLoginRef(input: unknown): input is McpLoginRef {
 let running = false
 const idleWaiters: (() => void)[] = []
 
-// A relaunch onto another Claude Code folder waits here, so it never kills a CLI mid-write.
+export function runningMcpChanges(): string[] {
+  return running ? ['MCP server change'] : []
+}
+
+// Quitting and relaunching onto another Claude Code folder wait here, so neither kills a CLI
+// mid-write.
 export function mcpActionsIdle(): Promise<void> {
   if (!running) return Promise.resolve()
   return new Promise((resolve) => idleWaiters.push(resolve))

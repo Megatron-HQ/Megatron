@@ -40,6 +40,7 @@ import {
   type UsageDayDetails,
   type ContextBaselineResult,
   type RecordedRequest,
+  type QuitState,
   type UpdateState
 } from '../shared/ipc'
 
@@ -207,7 +208,14 @@ const api = {
     const listener = (_event: unknown, state: UpdateState): void => callback(state)
     ipcRenderer.on(IPC_CHANNELS.updateState, listener)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.updateState, listener)
-  }
+  },
+  onQuitState: (callback: (state: QuitState | null) => void): (() => void) => {
+    const listener = (_event: unknown, state: QuitState | null): void => callback(state)
+    ipcRenderer.on(IPC_CHANNELS.quitState, listener)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.quitState, listener)
+  },
+  keepWaitingToQuit: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.keepWaitingToQuit),
+  quitAnyway: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.quitAnyway)
 } satisfies Api
 
 contextBridge.exposeInMainWorld('api', api)

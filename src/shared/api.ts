@@ -38,6 +38,7 @@ import type {
   ScanFinished,
   ScanProgress,
   ScanSummary,
+  QuitState,
   UpdateState
 } from './ipc'
 
@@ -133,4 +134,8 @@ export interface Api {
   onScanComplete: (callback: (finished: ScanFinished) => void) => () => void
   onScanProgress: (callback: (progress: ScanProgress) => void) => () => void
   onUpdateState: (callback: (state: UpdateState) => void) => () => void
+  // null: no quit is waiting for a running change.
+  onQuitState: (callback: (state: QuitState | null) => void) => () => void
+  keepWaitingToQuit: () => Promise<void>
+  quitAnyway: () => Promise<void>
 }
