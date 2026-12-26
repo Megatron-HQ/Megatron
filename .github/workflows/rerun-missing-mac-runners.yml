@@ -42,12 +42,33 @@ jobs:
           MAX_ATTEMPTS: 12
           POLL_SECONDS: 60
         run: |
-          run_field() { gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq "$1"; }
+          MAX_API_TRIES=5
+          NOT_FOUND=44
+
+          # A missing resource is an answer; any other failed read is retried, then fails the step.
+          read_api() {
+            local output try
+            for ((try = 1; try <= MAX_API_TRIES; try++)); do
+              if output="$(gh api "$@" 2>"$RUNNER_TEMP/api-error")"; then
+                printf '%s\n' "$output"
+                return 0
+              fi
+              if grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/api-error"; then return "$NOT_FOUND"; fi
+              cat "$RUNNER_TEMP/api-error" >&2
+              sleep "$POLL_SECONDS"
+            done
+            return 1
+          }
+          run_field() { read_api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq "$1"; }
+
+          encoded_branch="$(jq -rn --arg branch "$HEAD_BRANCH" '$branch | @uri')"
+          failed_reruns=0
 
           while true; do
             until [ "$(run_field .status || true)" = completed ]; do sleep "$POLL_SECONDS"; done
 
-            if [ "$(run_field .conclusion)" = success ]; then
+            conclusion="$(run_field .conclusion)"
+            if [ "$conclusion" = success ]; then
               echo 'The run succeeded.'
               exit 0
             fi
@@ -58,18 +79,18 @@ jobs:
               exit 0
             fi
 
-            latest="$(gh api "repos/$HEAD_REPO/commits/$HEAD_BRANCH" --jq .sha || true)"
+            latest="$(read_api "repos/$HEAD_REPO/commits/$encoded_branch" --jq .sha)" || [ "$?" -eq "$NOT_FOUND" ]
             if [ "$latest" != "$HEAD_SHA" ]; then
               echo "$HEAD_SHA is no longer the latest commit on $HEAD_BRANCH, so it is not worth a Mac."
               exit 0
             fi
 
-            unfinished="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            unfinished="$(read_api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
               --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.runner_id)"')"
             while read -r job_id runner_id; do
               reason=''
               if [ "$runner_id" = 0 ]; then
-                reason="$(gh api "repos/$GH_REPO/check-runs/$job_id/annotations" --jq '.[].message')"
+                reason="$(read_api "repos/$GH_REPO/check-runs/$job_id/annotations" --jq '.[].message')"
               fi
               if [[ "$reason" != *'not acquired by Runner'* ]]; then
                 echo "Job ${job_id:-unknown} did not stop for lack of a runner, so nothing is rerun."
@@ -78,6 +99,9 @@ jobs:
             done <<< "$unfinished"
 
             echo "Attempt $attempt never got a Mac. Rerunning."
-            gh run rerun "$RUN_ID" --failed
+            if ! gh run rerun "$RUN_ID" --failed; then
+              failed_reruns=$((failed_reruns + 1))
+              if [ "$failed_reruns" -ge "$MAX_API_TRIES" ]; then exit 1; fi
+            fi
             sleep "$POLL_SECONDS"
           done
