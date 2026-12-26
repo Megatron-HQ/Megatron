@@ -69,6 +69,27 @@ function skillUse(archive: Database.Database, name: string, path: string | null)
 function covered(archive: Database.Database, table: string, start: string, end: string): void {
   archive.prepare(`INSERT INTO ${table} VALUES (?, ?)`).run(start, end)
 }
+interface Counter {
+  usd: number
+  start?: string
+  parent?: string | null
+  from?: number // what it inherited; output tokens are 100 for each dollar
+  estimate?: boolean
+}
+function counter(
+  archive: Database.Database,
+  id: string,
+  { usd, start = NOVEMBER, parent = null, from = 0, estimate = false }: Counter
+): void {
+  archive
+    .prepare('INSERT INTO history_costs VALUES (?, ?, ?, ?, ?, 0, ?, 0)')
+    .run(id, start, usd, from, parent, estimate ? 1 : 0)
+  archive
+    .prepare('INSERT INTO history_model_costs VALUES (?, ?, ?, ?, 0, ?, 0, 0, ?, 0, ?, 0, 0)')
+    .run(id, start, 'opus', usd, usd * 100, from, from * 100)
+}
+const countedCost = (archive: Database.Database): unknown =>
+  archive.prepare('SELECT SUM(total_cost_usd) FROM history_lineage_costs').pluck().get()
 const rows = (archive: Database.Database, sql: string): unknown[] => archive.prepare(sql).all()
 const countedOutput = (archive: Database.Database): unknown =>
   archive
@@ -210,7 +231,8 @@ describe('tables added to the archive later', () => {
     const tables = archive
       .prepare(
         `SELECT name FROM sqlite_master WHERE type = 'table'
-         AND name NOT IN ('history_token_shares', 'history_undated_tokens')`
+         AND name NOT IN ('history_token_shares', 'history_undated_tokens',
+                          'history_lineage_costs', 'history_cost_shares')`
       )
       .pluck()
       .all() as string[]
@@ -220,7 +242,7 @@ describe('tables added to the archive later', () => {
         type: string
       }[]
       const values = columns.map(({ name, type }) =>
-        type === 'INTEGER' ? 1 : name.endsWith('_at') ? NOVEMBER : 'text'
+        type === 'INTEGER' || type === 'REAL' ? 1 : name.endsWith('_at') ? NOVEMBER : 'text'
       )
       archive.prepare(`INSERT INTO ${table} VALUES (${values.map(() => '?')})`).run(...values)
     }
@@ -361,6 +383,180 @@ describe('combining forked sessions', () => {
   })
 })
 
+describe('combining recorded cost', () => {
+  it('restores the cost of a session only the backup holds', () => {
+    session(backup, 's', { output: 200 })
+    counter(backup, 's', { usd: 2 })
+    combineArchives(current, backup, NOW)
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(2)
+    expect(countedOutput(current)).toBe(200)
+  })
+
+  it.each([
+    ['the current archive', 5, 2],
+    ['the backup', 2, 5]
+  ])('takes the later reading of one counter from %s', (_where, mine, theirs) => {
+    for (const [archive, usd] of [
+      [current, mine],
+      [backup, theirs]
+    ] as const) {
+      session(archive, 's', { output: usd * 100 })
+      counter(archive, 's', { usd })
+    }
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(5)
+    expect(countedOutput(current)).toBe(500)
+  })
+
+  it('adds a counter that restarted after the backup', () => {
+    session(backup, 's', { output: 200 })
+    counter(backup, 's', { usd: 2 })
+    session(current, 's', { output: 100 })
+    counter(current, 's', { usd: 1, start: DECEMBER })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(3)
+    expect(countedOutput(current)).toBe(300)
+  })
+
+  it('learns from the backup what a fork started from', () => {
+    session(backup, 'source', { next: 'fork', output: 200 })
+    counter(backup, 'source', { usd: 2 })
+    session(backup, 'fork', { output: 300 })
+    counter(backup, 'fork', { usd: 3, parent: 'source', from: 2 })
+    session(current, 'fork', { output: 450 })
+    counter(current, 'fork', { usd: 4.5, from: 4, estimate: true })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(4.5)
+    expect(rows(current, 'SELECT is_estimate FROM history_lineage_costs')).toEqual([
+      { is_estimate: 0 }
+    ])
+  })
+
+  it('never makes two sessions the start of each other', () => {
+    for (const archive of [current, backup]) {
+      const [parent, child] = archive === current ? ['a', 'b'] : ['b', 'a']
+      session(archive, parent, { next: child, output: 200 })
+      counter(archive, parent, { usd: 2 })
+      session(archive, child, { output: 300 })
+      counter(archive, child, { usd: 3, parent, from: 2 })
+    }
+    combineArchives(current, backup, NOW)
+    // a went on to $3 as well: 3 in a, and 1 beyond the $2 that b started from.
+    expect(countedCost(current)).toBe(4)
+  })
+
+  // Each archive saw one of the two sessions, so neither knew the other's counter.
+  it('counts a start once when each archive saw one side of the fork', () => {
+    session(backup, 'source', { output: 300 })
+    counter(backup, 'source', { usd: 3 })
+    session(current, 'fork', { output: 450 })
+    counter(current, 'fork', { usd: 4.5 })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(4.5)
+    expect(countedOutput(current)).toBe(450)
+  })
+
+  it('keeps tokens from a version that recorded no cost', () => {
+    session(backup, 's', { output: 900 })
+    session(current, 'other', { output: 200 })
+    counter(current, 'other', { usd: 2 })
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(1100)
+    expect(countedCost(current)).toBe(2)
+  })
+
+  // Each archive guessed another order: B before A here, A before C before B in the backup.
+  it('never lets sources learned from two archives form a circle', () => {
+    for (const id of ['A', 'B']) session(current, id, { output: 300 })
+    counter(current, 'B', { usd: 2 })
+    counter(current, 'A', { usd: 3, parent: 'B', from: 2 })
+    for (const id of ['A', 'B', 'C']) session(backup, id, { output: 300 })
+    counter(backup, 'B', { usd: 5, parent: 'C', from: 4 })
+    counter(backup, 'C', { usd: 4, parent: 'A', from: 3 })
+    counter(backup, 'A', { usd: 3 })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(5)
+  })
+
+  it('takes the reading with more tokens when both cost the same', () => {
+    for (const [archive, tokens] of [
+      [current, 100],
+      [backup, 200]
+    ] as const) {
+      session(archive, 's', { output: tokens })
+      counter(archive, 's', { usd: 1 })
+      archive.prepare('UPDATE history_model_costs SET output_tokens = ?').run(tokens)
+    }
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(200)
+  })
+
+  it('keeps a larger reading that recorded no start time', () => {
+    session(current, 's', { output: 500 })
+    counter(current, 's', { usd: 5, start: '' })
+    session(backup, 's', { output: 200 })
+    counter(backup, 's', { usd: 2 })
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT counter_start, total_cost_usd AS usd FROM history_costs')).toEqual(
+      [{ counter_start: NOVEMBER, usd: 5 }]
+    )
+  })
+
+  it('takes a larger reading without a start time from the backup', () => {
+    session(current, 's', { output: 200 })
+    counter(current, 's', { usd: 2 })
+    session(backup, 's', { output: 500 })
+    counter(backup, 's', { usd: 5, start: '' })
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT counter_start, total_cost_usd AS usd FROM history_costs')).toEqual(
+      [{ counter_start: NOVEMBER, usd: 5 }]
+    )
+  })
+
+  it('keeps the partial mark when only a reading without a start time lacks it', () => {
+    for (const archive of [current, backup]) session(archive, 's', { output: 200 })
+    counter(current, 's', { usd: 2 })
+    current.exec('UPDATE history_costs SET is_partial = 1')
+    counter(backup, 's', { usd: 2, start: '' })
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT is_partial FROM history_lineage_costs')).toEqual([
+      { is_partial: 1 }
+    ])
+  })
+
+  // The $5 could be a reading of either run, so it can't stand in for one of them.
+  it('never guesses which run of a session a reading without a start time belongs to', () => {
+    session(current, 's', { output: 500 })
+    counter(current, 's', { usd: 5, start: '' })
+    session(backup, 's', { output: 700 })
+    counter(backup, 's', { usd: 1 })
+    counter(backup, 's', { usd: 6, start: DECEMBER })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(7)
+  })
+
+  it('files what a response ran as under the key the current archive gave it', () => {
+    turn(current, 'key-a', 's', 3, 'same-uuid')
+    turn(backup, 'key-b', 's', 3, 'same-uuid')
+    backup.exec("INSERT INTO history_turn_facts VALUES ('key-b', 'high', NULL, 'review')")
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT * FROM history_turn_facts')).toEqual([
+      { logical_turn_key: 'key-a', effort: 'high', agent_id: null, active_skill: 'review' }
+    ])
+  })
+
+  it('fills in what a response ran as, without changing what is known', () => {
+    const facts = 'INSERT INTO history_turn_facts VALUES (?, ?, ?, ?)'
+    current.prepare(facts).run('t', 'high', null, null)
+    backup.prepare(facts).run('t', 'low', 'agent-1', 'review')
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT * FROM history_turn_facts')).toEqual([
+      { logical_turn_key: 't', effort: 'high', agent_id: 'agent-1', active_skill: 'review' }
+    ])
+  })
+})
+
 describe('changing the current archive', () => {
   it('leaves it exactly as it was when a restored value cannot be used', () => {
     prompt(current, 1)
@@ -391,6 +587,39 @@ describe('changing the current archive', () => {
     mcpCall(current, 0, 5)
     replaceArchive(current, backup)
     expect(rows(current, 'SELECT tool_use_id FROM history_mcp_calls')).toHaveLength(1)
+  })
+
+  it('undoes to a copy from before recorded cost without keeping cost of what it removes', () => {
+    session(backup, 'kept', { output: 100 })
+    turn(backup, 'kept-turn', 'kept')
+    for (const table of ['history_costs', 'history_model_costs', 'history_turn_facts'])
+      backup.exec(`DROP TABLE ${table}`)
+    for (const id of ['kept', 'removed']) {
+      session(current, id, { output: 100 })
+      turn(current, `${id}-turn`, id)
+      counter(current, id, { usd: 1 })
+      current
+        .prepare("INSERT INTO history_turn_facts VALUES (?, 'high', NULL, NULL)")
+        .run(`${id}-turn`)
+    }
+    replaceArchive(current, backup)
+    for (const table of ['history_costs', 'history_model_costs'])
+      expect(rows(current, `SELECT session_id FROM ${table}`), table).toEqual([
+        { session_id: 'kept' }
+      ])
+    expect(rows(current, 'SELECT logical_turn_key FROM history_turn_facts')).toEqual([
+      { logical_turn_key: 'kept-turn' }
+    ])
+  })
+
+  it('still counts recorded cost and its tokens when the safety copy had no totals for the session', () => {
+    session(backup, 's')
+    backup.exec('DROP TABLE history_costs; DROP TABLE history_model_costs')
+    session(current, 's', { output: 200 })
+    counter(current, 's', { usd: 2 })
+    replaceArchive(current, backup)
+    expect(countedCost(current)).toBe(2)
+    expect(countedOutput(current)).toBe(200)
   })
 
   it('reads a backup written before skills recorded their folder', () => {

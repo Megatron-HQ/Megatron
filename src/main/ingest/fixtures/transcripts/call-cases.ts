@@ -179,7 +179,12 @@ export const callCases: CorpusCase[] = [
           mcp: ['docs__search no result agent-1'],
           turnsByEffort: { high: [2, 150] },
           costs: [{ head: 'alpha', usd: 1.5, tokens: { 'claude-opus-5': [15, 150, 0, 0] } }],
-          archive: { skills: 1, mcp: 1, tokens: { 'claude-opus-5': [15, 150, 0, 0] } }
+          archive: {
+            skills: 1,
+            mcp: 1,
+            tokens: { 'claude-opus-5': [15, 150, 0, 0] },
+            usd: 1.5
+          }
         })
       }
     ]

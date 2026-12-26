@@ -79,6 +79,10 @@ function fill(database: Database.Database): void {
   database.exec(`
     INSERT INTO history_sessions VALUES ('s', '/repo', '${NOVEMBER}', NULL, 1, 0);
     INSERT INTO history_models VALUES ('s', 'opus', 10, 100, 0, 0);
+    INSERT INTO history_costs VALUES ('s', '${NOVEMBER}', 1.25, 0, NULL, 0, 0, 0);
+    INSERT INTO history_model_costs VALUES
+      ('s', '${NOVEMBER}', 'opus', 1.25, 10, 100, 0, 0, 0, 0, 0, 0, 0);
+    INSERT INTO history_turn_facts VALUES ('t', 'high', NULL, 'review');
     INSERT INTO history_turns VALUES ('t', 'u', 's', 'opus', '${NOVEMBER}', 1, 1, 0, 0);
     INSERT INTO history_skill_invocations VALUES
       ('use', 's', '/repo', 'review', '${NOVEMBER}', 'user', NULL, NULL);
@@ -233,7 +237,7 @@ describe('checking a chosen file', () => {
     await backUp()
     edit(chosen, (database) =>
       database.exec(
-        `UPDATE ${MANIFEST_TABLE} SET manifest = json_set(manifest, '$.formatVersion', 2)`
+        `UPDATE ${MANIFEST_TABLE} SET manifest = json_set(manifest, '$.formatVersion', 3)`
       )
     )
     expect(() => inspect()).toThrow(expect.objectContaining({ code: 'newer_version' }))
@@ -253,6 +257,18 @@ describe('checking a chosen file', () => {
     [
       'holds a negative count',
       () => edit(chosen, (db) => db.exec('UPDATE history_models SET output_tokens = -5'))
+    ],
+    [
+      'holds a negative cost',
+      () => edit(chosen, (db) => db.exec('UPDATE history_costs SET total_cost_usd = -0.5'))
+    ],
+    [
+      'holds a cost too large to count in cents',
+      () => edit(chosen, (db) => db.exec('UPDATE history_costs SET inherited_cost_usd = 1e308'))
+    ],
+    [
+      'holds a cost without end',
+      () => edit(chosen, (db) => db.exec('UPDATE history_costs SET total_cost_usd = 9e999'))
     ],
     [
       'holds a fraction where a count belongs',
@@ -311,6 +327,49 @@ describe('restoring', () => {
       origin: origin(1)
     })
     expect(inspect()).toEqual(before)
+  })
+
+  it('gives back recorded cost, effort and skill', async () => {
+    change(archivePath, fill)
+    await backUp()
+    rmSync(archivePath)
+    inspect()
+    await restore()
+    change(archivePath, (database) => {
+      expect(database.prepare('SELECT * FROM history_cost_shares').all()).toEqual([
+        {
+          session_id: 's',
+          skill_name: 'review',
+          model: 'opus',
+          allocated_at: NOVEMBER,
+          cost_usd: 1.25
+        }
+      ])
+      expect(database.prepare('SELECT effort FROM history_turn_facts').pluck().get()).toBe('high')
+    })
+  })
+
+  it('restores a backup v0.7.0 wrote, which has no cost', async () => {
+    change(archivePath, fill)
+    await backUp()
+    edit(chosen, (database) => {
+      for (const table of ['costs', 'model_costs', 'turn_facts', 'lineage_costs', 'cost_shares'])
+        database.exec(`DROP TABLE history_${table};
+          UPDATE ${MANIFEST_TABLE} SET manifest =
+            json_remove(manifest, '$.rowCounts.history_${table}')`)
+      database.exec(
+        `UPDATE ${MANIFEST_TABLE} SET manifest = json_set(manifest, '$.formatVersion', 1)`
+      )
+    })
+    rmSync(archivePath)
+    expect(inspect()).toMatchObject({ prompts: 3, responses: 1, hasUnknownData: false })
+    await restore()
+    change(archivePath, (database) => {
+      expect(
+        database.prepare('SELECT SUM(output_tokens) FROM history_token_shares').pluck().get()
+      ).toBe(100)
+      expect(database.prepare('SELECT * FROM history_lineage_costs').all()).toEqual([])
+    })
   })
 
   it('keeps history recorded since the backup', async () => {

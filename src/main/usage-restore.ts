@@ -10,8 +10,10 @@ import {
   statSync
 } from 'fs'
 import type { ArchiveSummary } from '../shared/usage-archive'
-import { combineArchives, DERIVED_TABLES, replaceArchive } from './db/archive-merge'
+import { combineArchives, replaceArchive } from './db/archive-merge'
 import { openUsageArchive } from './db/usage-archive'
+import { MAX_SAFE_COST_USD } from './ingest/cost-parser'
+import { DERIVED_TABLES } from './ingest/usage-history'
 import {
   ArchiveError,
   archiveHealth,
@@ -146,6 +148,8 @@ function isUsable(value: unknown, column: Column): boolean {
   if (value === null) return column.notnull === 0 && column.pk === 0
   if (isYesOrNo(column)) return value === 0 || value === 1
   if (column.type === 'INTEGER') return Number.isSafeInteger(value) && (value as number) >= 0
+  if (column.type === 'REAL')
+    return typeof value === 'number' && value >= 0 && value <= MAX_SAFE_COST_USD
   if (typeof value !== 'string') return false
   // A Scan stores a session's own start as it finds it, and nothing compares it.
   return !column.name.endsWith('_at') || column.name === 'started_at'
