@@ -263,6 +263,10 @@ describe('checking a chosen file', () => {
       () => edit(chosen, (db) => db.exec('UPDATE history_costs SET total_cost_usd = -0.5'))
     ],
     [
+      'holds a cost too large to count in cents',
+      () => edit(chosen, (db) => db.exec('UPDATE history_costs SET inherited_cost_usd = 1e308'))
+    ],
+    [
       'holds a cost without end',
       () => edit(chosen, (db) => db.exec('UPDATE history_costs SET total_cost_usd = 9e999'))
     ],

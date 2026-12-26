@@ -117,8 +117,9 @@ these; this is why cost reads `cost-state` rather than computing it.
    - **Cost** = Σ (member − parent) per model; for a chain that is the last counter. **Head** = the
      highest `(total, session_id)`; every member resolves to it.
    - **Unknown ancestor.** Two roots with one `startTime` share a start nobody can measure: Claude
-     Code's cleanup deleted their source, or the source went on after the fork. The head's own
-     counter stands in, flagged as an estimate. The archive, which read the source in time, stays
+     Code's cleanup deleted their source, or the source went on after the fork. The largest
+     counter with that start stands in, flagged as an estimate; counters that began at another time
+     are still added. The archive, which read the source in time, stays
      exact (`docs/data-model.md`).
 
    Rejected: counting the max or dominant counter (a real `--fork-session` experiment produced a

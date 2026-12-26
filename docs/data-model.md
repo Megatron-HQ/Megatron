@@ -211,13 +211,13 @@ delete it, and nothing syncs off device.
   itself used, and every total (cost and tokens) is a sum of those, which deleting, resuming or
   restoring a member can't shrink or count twice. Rejected: archiving lineage totals, where a
   pruned source lowered an exact total to the index's estimate.
-  - A start is learned while the index can read the source. Afterwards only a source that explains
-    more of it replaces it: once the real one is deleted, goes on or restarts, the index names an
-    older relative.
+  - A start is learned while the index can read the source, and then stands. Once the source goes on,
+    restarts or is deleted, or the fork itself grows without a reply, the index can name another
+    relative. Only a session read for the first time, which explains more of the start, replaces it.
   - A counter that restarts (`docs/usage-analytics.md`, hazard 11) is another row for the same
     session, and both count. Of two readings of one counter the larger is the later one.
-  - A fork first read after its source was deleted has an unknown start. All it could share is
-    assumed shared, so its cost is a low estimate (`is_estimate`).
+  - Forks whose source was never read have an unknown start. The largest counts whole and the others
+    add only what it can't hold: a low estimate (`is_estimate`) that another fork can't lower.
   - `is_partial` means the figure is a floor: responses came before the counter began, or a
     session was archived by a version that kept no cost. Such a version's token totals are never
     lowered. Cost it didn't keep is unknown, never zero.
@@ -267,8 +267,9 @@ canonical Claude Code folder, row count per table).
 - **Rules** (`db/archive-merge.ts`). The current archive wins where both hold a record, except:
   larger prompt multiplicity and response token counts, the earliest plugin sighting, blanks filled
   in a call, Skill Invocation or response's effort, agent and skill, and joined coverage, clamped to
-  now. Counters combine one by one: the larger reading, and a known start over an unknown one unless
-  two sessions would become each other's start. A session and its model totals are one unit where no
+  now. Counters combine one by one: the later reading, and a known start over an unknown one; a
+  circle of starts is cut at its smallest counter. A response's effort, agent and skill follow the
+  key the current archive gave it. A session and its model totals are one unit where no
   counter was kept. Token and cost shares are recalculated, never copied.
 - **Forks stay counted once.** If the current archive lost a session's link to its head, the
   backup's link is kept. If only the backup holds a session and the current archive files its
@@ -277,6 +278,9 @@ canonical Claude Code folder, row count per table).
   backup's head no longer covers its totals, becomes the head instead, at the cost of what only that
   fork used. It never stands in for another current session, which keeps its own count. Without
   these links, restoring onto a fresh archive counted a fork's shared start twice.
+- **Undo to a copy older than a table** keeps that table's rows, since the copy says nothing about
+  them. Cost, effort, agent and skill are the exception: those of sessions and responses the undo
+  removes go with them.
 - **The format number decides what is too new,** not unknown tables: a real archive held tables
   from an unreleased build. An archive table or column added later needs a higher
   `BACKUP_FORMAT_VERSION` and a combining rule; `usage-backup.test.ts` and `archive-merge.test.ts`

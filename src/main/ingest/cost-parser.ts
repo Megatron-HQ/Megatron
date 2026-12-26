@@ -18,7 +18,7 @@ export function normalizeModelKey(raw: string): string | null {
 // `inputTokens`, `cacheReadInputTokens`, …) — no renaming, so a schema drift stays visible.
 export type ModelUsage = Record<string, Record<string, number>>
 export class InvalidCostStateError extends Error {}
-const MAX_SAFE_COST_USD = Number.MAX_SAFE_INTEGER / 100
+export const MAX_SAFE_COST_USD = Number.MAX_SAFE_INTEGER / 100
 
 export interface SessionCost {
   totalCostUsd: number

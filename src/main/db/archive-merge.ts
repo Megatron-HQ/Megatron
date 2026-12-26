@@ -3,8 +3,8 @@ import {
   countLineageTokens,
   counterKey,
   counterWriter,
-  descendsFrom,
   keepStart,
+  laterReading,
   readCounters,
   readSessions,
   settleSharedStarts,
@@ -52,12 +52,6 @@ const INDEPENDENT_TABLES: { table: string; onConflict: string }[] = [
   {
     table: 'history_mcp_calls',
     onConflict: ['is_error', 'is_denied', 'result_chars', 'result_images']
-      .map((column) => `${column} = COALESCE(${column}, excluded.${column})`)
-      .join()
-  },
-  {
-    table: 'history_turn_facts',
-    onConflict: ['effort', 'agent_id', 'active_skill']
       .map((column) => `${column} = COALESCE(${column}, excluded.${column})`)
       .join()
   }
@@ -215,32 +209,66 @@ function combineSessions(archive: Database.Database, source: Database.Database):
   }
 }
 
-// Counters only grow, so of two readings the larger is the later one. What a session started from
-// is known where its source was read; a circle of sources would count nothing for either.
+// Two archives can each have guessed another order for the same sessions. A circle of sources would
+// count nothing for any of them, and a source is never larger than what started from it.
+function breakCircles(counters: Map<string, SessionCounter>): void {
+  for (const first of [...counters.values()]) {
+    const path: SessionCounter[] = []
+    let next: SessionCounter | undefined = first
+    while (next && !path.includes(next)) {
+      path.push(next)
+      next = counters.get(counterKey(next.parent_session_id ?? '', next.counter_start))
+    }
+    if (!next) continue
+    const smallest = path
+      .slice(path.indexOf(next))
+      .reduce((a, b) => (b.total_cost_usd < a.total_cost_usd ? b : a))
+    counters.set(
+      counterKey(smallest.session_id, smallest.counter_start),
+      keepStart(smallest, undefined)
+    )
+  }
+}
+
+// The later reading of each counter. What a session started from is known where its source was read.
 function combineCounters(archive: Database.Database, source: Database.Database): void {
   const combined = readCounters(archive)
-  const write = counterWriter(archive)
   for (const [key, theirs] of readCounters(source)) {
-    const mine = combined.get(key)
-    const parentOf = (id: string): string | null | undefined =>
-      combined.get(counterKey(id, theirs.counter_start))?.parent_session_id
-    const learnsStart =
-      mine?.parent_session_id === null &&
-      theirs.parent_session_id !== null &&
-      !descendsFrom(theirs.parent_session_id, theirs.session_id, parentOf)
-    const counter: SessionCounter =
-      mine === undefined
-        ? theirs
-        : {
-            ...keepStart(
-              theirs.total_cost_usd > mine.total_cost_usd ? theirs : mine,
-              learnsStart ? theirs : mine
-            ),
-            is_partial: Math.min(mine.is_partial, theirs.is_partial)
-          }
-    write(counter)
-    combined.set(key, counter)
+    // The same counter, read before Claude Code gave it a start time.
+    const mine = combined.get(key) ?? combined.get(counterKey(theirs.session_id, ''))
+    if (mine === undefined) {
+      combined.set(key, theirs)
+      continue
+    }
+    const knowsStart = mine.parent_session_id !== null || theirs.parent_session_id === null
+    combined.delete(counterKey(theirs.session_id, ''))
+    combined.set(key, {
+      ...keepStart(laterReading(theirs, mine), knowsStart ? mine : theirs),
+      counter_start: theirs.counter_start,
+      is_partial: Math.min(mine.is_partial, theirs.is_partial)
+    })
   }
+  breakCircles(combined)
+  const write = counterWriter(archive)
+  for (const counter of combined.values()) write(counter)
+}
+
+// Follows the responses, which keep the key the current archive gave them.
+function combineTurnFacts(archive: Database.Database, source: Database.Database): void {
+  if (columnsOf(source, 'history_turn_facts').length === 0) return
+  const keptKey = archive
+    .prepare('SELECT logical_turn_key FROM history_turns WHERE source_uuid = ?')
+    .pluck()
+  const insert = archive.prepare(`INSERT INTO history_turn_facts
+    (logical_turn_key, effort, agent_id, active_skill)
+    VALUES (@logical_turn_key, @effort, @agent_id, @active_skill)
+    ON CONFLICT DO UPDATE SET effort = COALESCE(effort, excluded.effort),
+      agent_id = COALESCE(agent_id, excluded.agent_id),
+      active_skill = COALESCE(active_skill, excluded.active_skill)`)
+  const rows = source.prepare(`SELECT f.*, t.source_uuid FROM history_turn_facts f
+    LEFT JOIN history_turns t ON t.logical_turn_key = f.logical_turn_key`)
+  for (const { source_uuid, ...facts } of rows.iterate() as Iterable<Row>)
+    insert.run({ ...facts, logical_turn_key: keptKey.get(source_uuid) ?? facts.logical_turn_key })
 }
 
 // Megatron writes every moment in one spelling and compares them as text. Clamped to
@@ -280,6 +308,7 @@ export function combineArchives(
       countLineageTokens(archive, new Map([...stillEnds, ...mine]))
       for (const { table, onConflict } of INDEPENDENT_TABLES)
         copyRows(archive, source, table, onConflict)
+      combineTurnFacts(archive, source)
       combineCoverage(archive, source, now)
       rebuildShares(archive)
     })
@@ -287,7 +316,7 @@ export function combineArchives(
 }
 
 // Undoing a restore: the archive becomes the safety copy again. A table newer than the copy keeps
-// its rows, since the copy says nothing about them.
+// its rows, since the copy says nothing about them, except those describing what it removes.
 export function replaceArchive(archive: Database.Database, source: Database.Database): void {
   archive
     .transaction(() => {
@@ -300,6 +329,13 @@ export function replaceArchive(archive: Database.Database, source: Database.Data
         archive.prepare(`DELETE FROM ${table}`).run()
         copyRows(archive, source, table)
       }
+      archive.exec(`
+        DELETE FROM history_costs
+          WHERE session_id NOT IN (SELECT session_id FROM history_sessions);
+        DELETE FROM history_model_costs
+          WHERE session_id NOT IN (SELECT session_id FROM history_sessions);
+        DELETE FROM history_turn_facts
+          WHERE logical_turn_key NOT IN (SELECT logical_turn_key FROM history_turns)`)
       rebuildShares(archive)
     })
     .immediate()

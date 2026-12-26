@@ -269,8 +269,8 @@ export const costCases: CorpusCase[] = [
     ]
   },
   {
-    // fork-b really used $1, but nothing left on disk says what it started from. Counting all $3
-    // would count the source's $2 twice, so only what no other session could hold is added.
+    // Nothing left on disk says that fork-b started from the source's $2. The two could share all of
+    // the smaller counter, so the source is assumed to be inside fork-b: here, exactly right.
     name: 'a fork first read after its source was deleted never counts the start twice',
     claudeCode: '2.1.247 and later',
     evidence: { kind: 'hypothetical', note: 'follows from docs/usage-analytics.md, hazard 3' },
@@ -307,8 +307,8 @@ export const costCases: CorpusCase[] = [
           ],
           archive: {
             skills: 1,
-            tokens: { 'claude-opus-5': [30, 350, 1000, 40] },
-            usd: 3.5,
+            tokens: { 'claude-opus-5': [45, 450, 1000, 40] },
+            usd: 4.5,
             coverage: coveredThrough(1)
           }
         })

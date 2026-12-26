@@ -205,6 +205,17 @@ export function keepStart(
   }
 }
 
+// A counter only grows, so of two readings of one the larger is the later. Tokens decide between
+// equal costs: a model Claude Code can't price adds tokens and no dollars.
+export function laterReading(a: SessionCounter, b: SessionCounter): SessionCounter {
+  const tokens = ({ models }: SessionCounter): number =>
+    models.reduce(
+      (sum, { recorded }) => TOKEN_COLUMNS.reduce((all, column) => all + recorded[column], sum),
+      0
+    )
+  return (a.total_cost_usd - b.total_cost_usd || tokens(a) - tokens(b)) > 0 ? a : b
+}
+
 // Whether `id` is `ancestor` or started from it, however many forks ago.
 export function descendsFrom(
   id: string,
@@ -250,24 +261,20 @@ function sharedStartGroups(
   return [...groups.values()]
 }
 
-// Two counters of one group that both seem to start from nothing really started from a session
-// nobody recorded in time. How much they share is unknown, so all they could share is assumed: a
-// low estimate, where adding both would count the start twice.
+// Counters of one group that all seem to start from nothing really started from a session nobody
+// recorded in time. How much they share is unknown, so the largest counts whole and the others only
+// add what it can't hold: a low estimate, where adding them all would count the start repeatedly.
 export function settleSharedStarts(archive: Database.Database): void {
   const write = counterWriter(archive)
   const groups = sharedStartGroups([...readCounters(archive).values()], readSessions(archive))
   for (const group of groups) {
-    const parents = new Map(group.map((member) => [member.session_id, member.parent_session_id]))
-    const [, ...later] = group
-      .filter((member) => member.parent_session_id === null && member.is_estimate === 0)
-      .sort((a, b) => a.total_cost_usd - b.total_cost_usd || (a.session_id < b.session_id ? -1 : 1))
-    for (const root of later) {
-      const others = group.filter(
-        (member) =>
-          !descendsFrom(member.session_id, root.session_id, (id) => parents.get(id) ?? null)
-      )
-      write({ ...inheritFrom(root, others), is_estimate: 1 })
-    }
+    const roots = group
+      .filter((member) => member.parent_session_id === null)
+      .sort((a, b) => b.total_cost_usd - a.total_cost_usd || (a.session_id < b.session_id ? -1 : 1))
+    roots.forEach((root, position) => {
+      if (position === 0 && root.is_estimate === 0) return
+      write({ ...inheritFrom(root, roots.slice(0, position)), is_estimate: position === 0 ? 0 : 1 })
+    })
   }
 }
 

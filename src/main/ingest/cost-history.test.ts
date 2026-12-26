@@ -154,6 +154,49 @@ describe('what a session inherited', () => {
     expect(archivedOutput()).toBe(350)
   })
 
+  // Background requests bill the source without a reply, so the index keeps naming it the parent.
+  it('stays what it was when the source goes on without a reply', () => {
+    const start: Array<[string, number]> = [['t1', 100]]
+    scan({
+      source: conversation('source', start, { usd: 2, out: 200 }),
+      fork: conversation('fork', [...start, ['f1', 100]], { usd: 3, out: 400 })
+    })
+    scan({ source: conversation('source', start, { usd: 2.5, out: 250 }) })
+    expect(lineages()).toEqual([{ id: 'fork', usd: 3.5, estimate: 0, partial: 0 }])
+    expect(archivedOutput()).toBe(450)
+  })
+
+  // Grown by $1.10 without a reply, fork-c could also have started from its sibling's $3.
+  it('is not mistaken for a sibling when a fork goes on without a reply', () => {
+    const replies: Array<[string, number]> = [
+      ['t1', 200],
+      ['c1', 150]
+    ]
+    scan({ source: SOURCE, 'fork-b': FORK_B })
+    scan({ 'fork-c': conversation('fork-c', replies, { usd: 3.5, out: 350 }) })
+    scan({ 'fork-c': conversation('fork-c', replies, { usd: 4.6, out: 460 }) })
+    expect(total('SELECT SUM(total_cost_usd) FROM history_lineage_costs')).toBeCloseTo(5.6, 9)
+    expect(archivedOutput()).toBe(560)
+  })
+
+  // Three forks of a source nobody read. The largest is certain; what the others add is not.
+  it('never drops below the largest fork when another one is read later', () => {
+    const fork = (id: string, own: number): object[] =>
+      conversation(
+        id,
+        [
+          ['t1', 100],
+          [`${id}1`, own]
+        ],
+        { usd: (100 + own) / 100, out: 100 + own }
+      )
+    scan({ b: fork('b', 200), c: fork('c', 300) })
+    expect(archivedOutput()).toBe(400)
+    scan({ a: fork('a', 100) })
+    expect(lineages()).toEqual([{ id: 'c', usd: 4, estimate: 1, partial: 0 }])
+    expect(archivedOutput()).toBe(400)
+  })
+
   // The index can then only name the session before it, which explains less of the start.
   it.each([
     ['goes on', { usd: 4.5, out: 450 }, 5],

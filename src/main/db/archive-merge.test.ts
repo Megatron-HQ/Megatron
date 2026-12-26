@@ -466,6 +466,53 @@ describe('combining recorded cost', () => {
     expect(countedCost(current)).toBe(2)
   })
 
+  // Each archive guessed another order: B before A here, A before C before B in the backup.
+  it('never lets sources learned from two archives form a circle', () => {
+    for (const id of ['A', 'B']) session(current, id, { output: 300 })
+    counter(current, 'B', { usd: 2 })
+    counter(current, 'A', { usd: 3, parent: 'B', from: 2 })
+    for (const id of ['A', 'B', 'C']) session(backup, id, { output: 300 })
+    counter(backup, 'B', { usd: 5, parent: 'C', from: 4 })
+    counter(backup, 'C', { usd: 4, parent: 'A', from: 3 })
+    counter(backup, 'A', { usd: 3 })
+    combineArchives(current, backup, NOW)
+    expect(countedCost(current)).toBe(5)
+  })
+
+  it('takes the reading with more tokens when both cost the same', () => {
+    for (const [archive, tokens] of [
+      [current, 100],
+      [backup, 200]
+    ] as const) {
+      session(archive, 's', { output: tokens })
+      counter(archive, 's', { usd: 1 })
+      archive.prepare('UPDATE history_model_costs SET output_tokens = ?').run(tokens)
+    }
+    combineArchives(current, backup, NOW)
+    expect(countedOutput(current)).toBe(200)
+  })
+
+  it('keeps a larger reading that recorded no start time', () => {
+    session(current, 's', { output: 500 })
+    counter(current, 's', { usd: 5, start: '' })
+    session(backup, 's', { output: 200 })
+    counter(backup, 's', { usd: 2 })
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT counter_start, total_cost_usd AS usd FROM history_costs')).toEqual(
+      [{ counter_start: NOVEMBER, usd: 5 }]
+    )
+  })
+
+  it('files what a response ran as under the key the current archive gave it', () => {
+    turn(current, 'key-a', 's', 3, 'same-uuid')
+    turn(backup, 'key-b', 's', 3, 'same-uuid')
+    backup.exec("INSERT INTO history_turn_facts VALUES ('key-b', 'high', NULL, 'review')")
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT * FROM history_turn_facts')).toEqual([
+      { logical_turn_key: 'key-a', effort: 'high', agent_id: null, active_skill: 'review' }
+    ])
+  })
+
   it('fills in what a response ran as, without changing what is known', () => {
     const facts = 'INSERT INTO history_turn_facts VALUES (?, ?, ?, ?)'
     current.prepare(facts).run('t', 'high', null, null)
@@ -507,6 +554,29 @@ describe('changing the current archive', () => {
     mcpCall(current, 0, 5)
     replaceArchive(current, backup)
     expect(rows(current, 'SELECT tool_use_id FROM history_mcp_calls')).toHaveLength(1)
+  })
+
+  it('undoes to a copy from before recorded cost without keeping cost of what it removes', () => {
+    session(backup, 'kept', { output: 100 })
+    turn(backup, 'kept-turn', 'kept')
+    for (const table of ['history_costs', 'history_model_costs', 'history_turn_facts'])
+      backup.exec(`DROP TABLE ${table}`)
+    for (const id of ['kept', 'removed']) {
+      session(current, id, { output: 100 })
+      turn(current, `${id}-turn`, id)
+      counter(current, id, { usd: 1 })
+      current
+        .prepare("INSERT INTO history_turn_facts VALUES (?, 'high', NULL, NULL)")
+        .run(`${id}-turn`)
+    }
+    replaceArchive(current, backup)
+    for (const table of ['history_costs', 'history_model_costs'])
+      expect(rows(current, `SELECT session_id FROM ${table}`), table).toEqual([
+        { session_id: 'kept' }
+      ])
+    expect(rows(current, 'SELECT logical_turn_key FROM history_turn_facts')).toEqual([
+      { logical_turn_key: 'kept-turn' }
+    ])
   })
 
   it('reads a backup written before skills recorded their folder', () => {

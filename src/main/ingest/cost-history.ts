@@ -6,6 +6,7 @@ import {
   descendsFrom,
   inheritFrom,
   keepStart,
+  laterReading,
   NOTHING,
   readCounters,
   type Amounts,
@@ -75,9 +76,12 @@ function uncountedResponses(index: Database.Database): Map<string, string[]> {
       .pluck()
       .all() as string[]
   )
-  for (const { session_id, logical_turn_key } of early)
-    if (!covered.has(logical_turn_key))
-      uncounted.set(session_id, [...(uncounted.get(session_id) ?? []), logical_turn_key])
+  for (const { session_id, logical_turn_key } of early) {
+    if (covered.has(logical_turn_key)) continue
+    const responses = uncounted.get(session_id) ?? []
+    responses.push(logical_turn_key)
+    uncounted.set(session_id, responses)
+  }
   return uncounted
 }
 
@@ -106,6 +110,7 @@ function partialReader(
 // Must run before the Scan's responses are archived: partialReader asks what an earlier one held.
 export function archiveCosts(index: Database.Database, archive: Database.Database): void {
   const stored = readCounters(archive)
+  const seenBefore = new Set(stored.keys())
   const current = readIndexCounters(index)
   const bySession = new Map(current.map((counter) => [counter.session_id, counter]))
   const isPartial = partialReader(index, archive, stored)
@@ -118,21 +123,22 @@ export function archiveCosts(index: Database.Database, archive: Database.Databas
       stored.get(counterKey(id, reading.counter_start))?.parent_session_id
     const parent =
       bySession.get(reading.parent_session_id ?? '') ?? continuedCounter(reading, current)
-    // A counter only grows, so a smaller reading of the same one is an older copy of the file.
-    const latest = previous && previous.total_cost_usd > reading.total_cost_usd ? previous : reading
+    // A smaller reading than the archived one comes from an older copy of the file.
+    const latest = previous ? laterReading(previous, reading) : reading
     const archived = keepStart(latest, previous)
     const read =
       parent && !descendsFrom(parent.session_id, reading.session_id, parentOf)
         ? { ...inheritFrom(latest, [parent]), parent_session_id: parent.session_id, is_estimate: 0 }
         : archived
-    // Once the parent is deleted, goes on or restarts, the index can only name an older relative,
-    // which explains less of this session's start.
-    const namesOlderRelative =
+    // A start once learned stands: the same parent can go on after the fork, and a session already
+    // archived then was no better match, whatever its counter suggests now. Only one read for the
+    // first time can be nearer, and only if it explains more.
+    const knowsStart =
       previous?.parent_session_id != null &&
-      previous.parent_session_id !== read.parent_session_id &&
-      read.inherited_cost_usd <= archived.inherited_cost_usd
+      (seenBefore.has(counterKey(read.parent_session_id ?? '', reading.counter_start)) ||
+        read.inherited_cost_usd <= archived.inherited_cost_usd)
     const counter: SessionCounter = {
-      ...(namesOlderRelative ? archived : read),
+      ...(knowsStart ? archived : read),
       is_partial: isPartial(reading, previous)
     }
     write(counter)

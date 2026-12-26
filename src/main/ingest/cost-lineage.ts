@@ -188,18 +188,21 @@ export function resolveCostLineages(
     const models = new Map<string, ModelCost>()
     let total = 0
     const roots = group.filter((m) => parents.get(m.session_id) === null)
-    const isEstimate = roots.some((a) => roots.some((b) => a !== b && sharesCounter(a, b)))
-    if (isEstimate) {
-      // What the roots share is unknown: their source was pruned, or went on after the fork. The
-      // head's own counter still contains it and is the closest figure left.
-      addModels(models, head.cost.models, 1)
-      total = head.cost.total_cost_usd
-    }
+    const isEstimated = (m: Member): boolean =>
+      roots.filter((root) => sharesCounter(root, m)).length > 1
     for (const m of group) {
       const parent = parents.get(m.session_id) ?? null
       groupHead.set(m.session_id, head.session_id)
       parentOf.set(m.session_id, parent?.session_id ?? null)
-      if (isEstimate) continue
+      if (isEstimated(m)) {
+        // What these roots share is unknown: their source was pruned, or went on after the fork.
+        // The largest counter still contains it and is the closest figure left.
+        const isLargest = !group.some((other) => sharesCounter(other, m) && precedes(m, other))
+        if (!isLargest) continue
+        addModels(models, m.cost.models, 1)
+        total += m.cost.total_cost_usd
+        continue
+      }
       addModels(models, m.cost.models, 1)
       total += m.cost.total_cost_usd
       if (parent !== null) {
@@ -211,7 +214,7 @@ export function resolveCostLineages(
       head_session_id: head.session_id,
       total_cost_usd: total,
       has_unknown_model_cost: false,
-      is_estimate: isEstimate,
+      is_estimate: roots.some(isEstimated),
       models: [...models.values()]
     })
   }

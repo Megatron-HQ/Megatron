@@ -189,9 +189,12 @@ function expectSkillCostsToAddUp(): void {
       .all(),
     ...archive
       .prepare(
-        `SELECT lc.total_cost_usd AS recorded, SUM(cs.cost_usd) AS allocated
+        `SELECT lc.total_cost_usd AS recorded, COALESCE(SUM(cs.cost_usd), 0) AS allocated
          FROM history_lineage_costs lc
-         JOIN history_cost_shares cs ON cs.session_id = lc.session_id
+         LEFT JOIN history_cost_shares cs ON cs.session_id = lc.session_id
+         WHERE EXISTS (
+           SELECT 1 FROM history_turns t JOIN history_sessions s ON s.session_id = t.session_id
+           WHERE COALESCE(s.continued_in_session_id, s.session_id) = lc.session_id)
          GROUP BY lc.session_id`
       )
       .all()
