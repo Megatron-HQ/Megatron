@@ -245,6 +245,9 @@ delete it, and nothing syncs off device.
   - A start is learned while the index can read the source, and then stands. Once the source goes on,
     restarts or is deleted, or the fork itself grows without a reply, the index can name another
     relative. Only a session read for the first time, which explains more of the start, replaces it.
+    A fork first read after its source was deleted finds that source here: the largest deleted session
+    with the same start whose archived replies the fork all holds, if the fork's own replies fit in
+    what its counter recorded beyond it.
   - A counter that restarts (`docs/usage-analytics.md`, hazard 11) is another row for the same
     session, and both count. Of two readings of one counter the larger is the later one.
   - Forks whose source was never read have an unknown start. The largest counts whole and the others

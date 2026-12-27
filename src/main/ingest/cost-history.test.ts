@@ -96,6 +96,13 @@ function lineages(): unknown[] {
     )
     .all()
 }
+const saved = (): unknown =>
+  archive
+    .prepare(
+      `SELECT ROUND(SUM(total_cost_usd), 6) AS usd, MAX(is_estimate) AS estimate
+       FROM history_lineage_costs`
+    )
+    .get()
 const total = (sql: string): unknown => archive.prepare(sql).pluck().get()
 const archivedOutput = (): unknown => total('SELECT SUM(output_tokens) FROM history_token_shares')
 
@@ -185,6 +192,50 @@ describe('what a session inherited', () => {
     scan({ 'fork-c': conversation('fork-c', replies, { usd: 4.6, out: 460 }) })
     expect(total('SELECT SUM(total_cost_usd) FROM history_lineage_costs')).toBeCloseTo(5.6, 9)
     expect(archivedOutput()).toBe(560)
+  })
+
+  // The index can't name middle any more, and source used $0.50 that last never held.
+  it('is found in the archive when the session it continued goes as it is first read', () => {
+    const middle: Array<[string, number]> = [
+      ['t1', 200],
+      ['m1', 100]
+    ]
+    scan({ source: SOURCE, middle: conversation('middle', middle, { usd: 3, out: 300 }) })
+    const longer: Array<[string, number]> = [
+      ['t1', 200],
+      ['s2', 50]
+    ]
+    scan({ source: conversation('source', longer, { usd: 2.5, out: 250 }) })
+    scan({
+      middle: null,
+      last: conversation('last', [...middle, ['l1', 60]], { usd: 3.6, out: 360 })
+    })
+    for (let scans = 0; scans < 2; scans++) {
+      expect(saved()).toEqual({ usd: 4.1, estimate: 0 })
+      expect(archivedOutput()).toBe(410)
+      scan()
+    }
+  })
+
+  it('is not taken from a deleted session that went another way', () => {
+    scan({ 'fork-a': FORK_A })
+    const forkC: Array<[string, number]> = [
+      ['t1', 200],
+      ['c1', 400]
+    ]
+    scan({ 'fork-a': null, 'fork-c': conversation('fork-c', forkC, { usd: 6, out: 600 }) })
+    expect(saved()).toEqual({ usd: 6, estimate: 1 })
+  })
+
+  // Every reply fork-a has is a copy, but fork-b's own $2 doesn't fit in the $1 between the two.
+  it('is not taken from a deleted fork that only made background requests', () => {
+    scan({ 'fork-a': conversation('fork-a', [['t1', 200]], { usd: 3, out: 300 }) })
+    const forkB: Array<[string, number]> = [
+      ['t1', 200],
+      ['b1', 200]
+    ]
+    scan({ 'fork-a': null, 'fork-b': conversation('fork-b', forkB, { usd: 4, out: 400 }) })
+    expect(saved()).toEqual({ usd: 4, estimate: 1 })
   })
 
   // Three forks of a source nobody read. The largest is certain; what the others add is not.
@@ -286,6 +337,22 @@ describe('what a session inherited', () => {
   })
 })
 
+it('counts a fork with an unknown start whole once it outgrows the largest', () => {
+  const forkB = (own: number): object[] =>
+    conversation(
+      'fork-b',
+      [
+        ['t1', 200],
+        ['b1', own]
+      ],
+      { usd: (200 + own) / 100, out: 200 + own }
+    )
+  scan({ 'fork-a': FORK_A, 'fork-b': forkB(100) })
+  scan({ 'fork-b': forkB(600) })
+  expect(lineages()).toEqual([{ id: 'fork-b', usd: 8, estimate: 1, partial: 0 }])
+  expect(archivedOutput()).toBe(800)
+})
+
 it('keeps calling forks with an unknown start an estimate after the largest restarts', () => {
   scan({ 'fork-a': FORK_A, 'fork-b': FORK_B })
   scan({
@@ -313,28 +380,12 @@ describe('a fork of a fork whose own source can no longer be matched', () => {
     counter('middle', { usd: 0.7, out: 70, startMinute: 60 })
   ]
   const last = conversation('last', [...START, ['l1', 50]], { usd: 3.5, out: 350 })
-  const saved = (): unknown =>
-    archive
-      .prepare(
-        `SELECT ROUND(SUM(total_cost_usd), 6) AS usd, MAX(is_estimate) AS estimate
-         FROM history_lineage_costs`
-      )
-      .get()
-
   it.each<[string, Array<Record<string, object[] | null>>, number]>([
     [
       'was deleted',
       [
         { source: SOURCE, middle },
         { middle: null, last }
-      ],
-      3.5
-    ],
-    [
-      'was deleted with the oldest one',
-      [
-        { source: SOURCE, middle },
-        { source: null, middle: null, last }
       ],
       3.5
     ],
@@ -364,6 +415,19 @@ describe('a fork of a fork whose own source can no longer be matched', () => {
     }
     scan({ source: null, middle: null, last: null })
     expect(saved()).toEqual({ usd, estimate: 1 })
+  })
+
+  // With no older session left to name instead, the archive says which one last came from.
+  it('is matched in the archive when it was deleted with the oldest one', () => {
+    scan({ source: SOURCE, middle })
+    scan({ source: null, middle: null, last })
+    for (let scans = 0; scans < 3; scans++) {
+      expect(saved()).toEqual({ usd: 3.5, estimate: 0 })
+      expect(archivedOutput()).toBe(350)
+      scan()
+    }
+    scan({ last: null })
+    expect(saved()).toEqual({ usd: 3.5, estimate: 0 })
   })
 
   it('counts only what either uses from then on', () => {

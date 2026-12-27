@@ -297,10 +297,11 @@ export function settleSharedStarts(archive: Database.Database): void {
       .filter((member) => member.parent_session_id === null)
       .sort((a, b) => b.total_cost_usd - a.total_cost_usd || (a.session_id < b.session_id ? -1 : 1))
     const is_estimate = roots.length > 1 ? 1 : 0
-    roots.forEach((root, position) => {
-      if (position === 0 && root.is_estimate === is_estimate) return
+    if (is_estimate === 0 && roots.every((root) => root.is_estimate === 0)) continue
+    // The largest too: it may have been a smaller one, with a start to forget, before it grew.
+    roots.forEach((root, position) =>
       write({ ...inheritFrom(root, roots.slice(0, position)), is_estimate })
-    })
+    )
   }
 }
 

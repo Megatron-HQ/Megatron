@@ -157,7 +157,7 @@ export function getCostStats(
   if (costs.lineageOf.size === 0) return null
 
   const startOf = (id: string): string => costs.sessions.get(id)!.startedAt
-  const trackedSince = [...costs.lineageOf.keys()]
+  const trackedSince = [...costs.recorded]
     .map(startOf)
     .reduce((earliest, start) => (start < earliest ? start : earliest))
   const undated = lineages

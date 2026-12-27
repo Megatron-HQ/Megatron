@@ -501,6 +501,32 @@ it('dates cost history from the first session with a recorded cost', () => {
   expect(cost()).toMatchObject(expected)
 })
 
+it.each([
+  ['saved', () => save()],
+  ['read without an archive', () => detachUsageArchive(index)]
+])('does not date it from a continued session without a recorded cost, when %s', (_how, step) => {
+  readTranscripts({
+    early: [
+      session('early').prompt('p1', -600),
+      session('early').turn('e1', -599),
+      session('early').continuedIn('source')
+    ],
+    source: SOURCE
+  })
+  step()
+  expect(cost()).toMatchObject({
+    trackedSince: '2026-12-01T10:00:00.000Z',
+    preTrackingSessionCount: 1,
+    unusableSessionCount: 0
+  })
+})
+
+it('dates it from a continued session whose own cost was recorded', () => {
+  const early = conversation('early', [['e1', 100]], { usd: 1, out: 100 }, -600)
+  scan({ early: [...early, session('early').continuedIn('source')], source: SOURCE })
+  expect(cost().trackedSince).toBe('2026-12-01T00:00:00.000Z')
+})
+
 it('shows an effort level this version does not know as not recorded', () => {
   scan({ source: SOURCE })
   scan({ source: null })

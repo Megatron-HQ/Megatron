@@ -55,6 +55,7 @@ export interface KnownCosts {
   sessions: Map<string, KnownSession>
   lineages: Map<string, KnownLineage>
   lineageOf: Map<string, string> // every session whose cost is known, by the lineage counting it
+  recorded: Set<string> // those with a cost of their own, not only that of a session continuing them
   shares: CostShare[] // from `since` on, oldest first
 }
 
@@ -132,6 +133,18 @@ function addArchivedLineages(db: Database.Database, costs: KnownCosts, since: st
          FROM history_cost_shares WHERE allocated_at >= ?`
       )
       .all(since) as CostShare[]
+  )
+}
+
+// A lineage's end counts too: an older archive can hold its total without any counter.
+function readRecorded(db: Database.Database, costs: KnownCosts): Set<string> {
+  const ids = (sql: string): string[] => db.prepare(sql).pluck().all() as string[]
+  return new Set(
+    [
+      ...costs.lineages.keys(),
+      ...ids('SELECT session_id FROM session_cost WHERE is_zeroed = 0'),
+      ...(hasUsageArchive(db) ? ids('SELECT session_id FROM history_costs') : [])
+    ].filter((id) => costs.lineageOf.has(id))
   )
 }
 
@@ -365,6 +378,7 @@ export function readKnownCosts(db: Database.Database, since: string): KnownCosts
     sessions: readKnownSessions(db),
     lineages: new Map(),
     lineageOf: new Map(),
+    recorded: new Set(),
     shares: []
   }
   let indexOnly = indexLineages(db)
@@ -373,6 +387,7 @@ export function readKnownCosts(db: Database.Database, since: string): KnownCosts
     indexOnly = addUnsavedGrowth(db, costs, indexOnly, since)
   }
   addWholeIndexLineages(db, costs, indexOnly, since)
+  costs.recorded = readRecorded(db, costs)
   costs.shares.sort((a, b) =>
     a.allocatedAt < b.allocatedAt ? -1 : a.allocatedAt > b.allocatedAt ? 1 : 0
   )
