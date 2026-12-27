@@ -45,7 +45,7 @@ interface MarketplacePluginManifestEntry {
 }
 
 const GITHUB_REPOSITORY_URL =
-  /^(?:https:\/\/(?:[^/@]*@)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/i
+  /^(?:https:\/\/(?:[^/@]*@)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i
 
 // `marketplace add owner/repo` records `repo`; adding the same repository by its address records
 // only a git `url`, which can hold a token, so nothing but `owner/repo` is kept from it.

@@ -533,6 +533,8 @@ describe('scanPluginRegistry', () => {
     ['a lookalike host', 'https://github.com.example.com/org/repo.git', null],
     ['GitHub in another host’s path', 'https://example.com/@github.com/org/repo.git', null],
     ['a file inside a repository', 'https://github.com/org/repo/blob/main/marketplace.json', null],
+    ['an address with a query', 'https://github.com/org/repo.git?token=secret', null],
+    ['an address with a fragment', 'https://github.com/org/repo#secret', null],
     ['a value that is not text', 7, null]
   ])('resolves the repo of a marketplace added by %s', (_label, url, expected) => {
     writeInstalledPlugins({
