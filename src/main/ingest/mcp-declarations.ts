@@ -9,6 +9,7 @@ import {
 } from '../../shared/project-path'
 import { isRecord, readJson, type JsonRead } from './claude-settings'
 import { mcpEndpointKey, summarizeMcpServer } from './mcp-server-config'
+import { scanIssueForRead } from './read-status'
 
 // Reads every MCP server Declaration outside plugins, plus the per-project state that decides
 // whether Claude Code loads one (docs/mcp-servers.md, Sources). Only MCP and trust fields of
@@ -49,13 +50,6 @@ function stringList(value: unknown): string[] {
 
 function settingsValue(read: JsonRead): Record<string, unknown> {
   return read.status === 'ok' && isRecord(read.value) ? read.value : {}
-}
-
-function issueFor(read: JsonRead, path: string): ScanIssue | null {
-  if (read.reason === 'scan_limit') return { code: 'scan_limit', path }
-  if (read.status === 'invalid') return { code: 'settings_invalid', path }
-  if (read.status === 'unavailable') return { code: 'source_unavailable', path }
-  return null
 }
 
 function groupProjects(
@@ -174,7 +168,7 @@ function scanProject(
   const localSettings = settingsValue(readJson(join(group.path, '.claude', 'settings.local.json')))
   const mcpJsonPath = join(group.path, '.mcp.json')
   const { state, read } = readMcpJson(group.path)
-  const issue = read && state !== 'read' ? issueFor(read, mcpJsonPath) : null
+  const issue = read && scanIssueForRead(mcpJsonPath, read)
   if (issue) issues.set(`${issue.code}\0${issue.path}`, issue)
   if (state === 'read' && read) {
     const lists = approvalLists(
@@ -322,7 +316,7 @@ export function scanMcpDeclarations(
 ): ScanTaskResult {
   const { claudeJson, settings } = claudeConfig()
   const root = readJson(claudeJson)
-  const rootIssue = issueFor(root, claudeJson)
+  const rootIssue = scanIssueForRead(claudeJson, root)
   // Without .claude.json no scope is knowable; the last known Declarations stand.
   if (rootIssue) return { status: 'partial', issues: [rootIssue] }
 

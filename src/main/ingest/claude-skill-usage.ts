@@ -1,8 +1,9 @@
 import type Database from 'better-sqlite3'
 import { assertConfigRootAvailable } from '../config-root'
-import type { ScanIssue, ScanTaskResult } from '../../shared/ipc'
+import type { ScanTaskResult } from '../../shared/ipc'
 import { claudeConfig } from '../permissions'
 import { isRecord, readJson } from './claude-settings'
+import { scanIssueForRead } from './read-status'
 
 interface SkillCounter {
   skill_name: string
@@ -31,15 +32,8 @@ export function scanClaudeSkillUsage(
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const read = readJson(claudeJsonPath)
-  if (read.status === 'unavailable' || read.status === 'invalid') {
-    const code: ScanIssue['code'] =
-      read.reason === 'scan_limit'
-        ? 'scan_limit'
-        : read.status === 'invalid'
-          ? 'settings_invalid'
-          : 'source_unavailable'
-    return { status: 'partial', issues: [{ code, path: claudeJsonPath }] }
-  }
+  const issue = scanIssueForRead(claudeJsonPath, read)
+  if (issue) return { status: 'partial', issues: [issue] }
   const usage = isRecord(read.value) && isRecord(read.value.skillUsage) ? read.value.skillUsage : {}
   const counters = Object.entries(usage)
     .map(([name, entry]) => counterFrom(name, entry))
