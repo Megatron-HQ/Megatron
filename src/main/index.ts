@@ -523,8 +523,8 @@ async function scanAndNotify(
         scanRecord.add(result.sources.slice(-1), result.completedAt)
     }
     const paused = claudeFolder.paused()
-    // The renderer gets the summary only; the catalog, findings and gone folders stay in main.
-    const { projects, findings, goneFolders, ...summary } = result
+    // The renderer gets the summary only; the catalog, findings and folder checks stay in main.
+    const { projects, findings, goneFolders, checkedFolders, ...summary } = result
     scanSummary = {
       ...summary,
       ...(paused
@@ -563,7 +563,7 @@ async function scanAndNotify(
       }
       // After the catalog, which the owner reads while it reconciles.
       try {
-        projectIdentity.recordScan(findings, goneFolders)
+        projectIdentity.recordScan(findings, goneFolders, checkedFolders)
       } catch (error) {
         problems.report(
           'project_identity_failed',

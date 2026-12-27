@@ -3,6 +3,7 @@ import { parentPort, workerData } from 'worker_threads'
 import { assertConfigRootAvailable } from '../config-root'
 import Database from 'better-sqlite3'
 import { goneRecordedFolders } from '../folder-existence'
+import { checkGrantedFolders } from '../project-identity'
 import { isPathAllowed, restoreGrantedPath, setClaudeConfig, type ConfigRoot } from '../permissions'
 import { scanSkills as runSkillScan } from './skills-scanner'
 import type { ProjectFolder } from '../../shared/ipc'
@@ -132,13 +133,17 @@ try {
       parentPort?.postMessage(progress)
     }
   )
-  // Here rather than in main: a stat on an unreachable network share blocks until the OS gives up.
+  // Both here rather than in main: a stat on an unreachable network share blocks until the OS
+  // gives up.
   const goneFolders = goneRecordedFolders(
     projectIdentity.locations.map((location) => location.path),
     homedir(),
     isPathAllowed
   )
-  parentPort?.postMessage({ ...summary, goneFolders })
+  const checkedFolders = checkGrantedFolders(
+    projectIdentity.locations.map((location) => location.path)
+  )
+  parentPort?.postMessage({ ...summary, goneFolders, checkedFolders })
 } finally {
   archive?.close()
   database.close()

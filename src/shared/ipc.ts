@@ -370,6 +370,8 @@ export type ScanResult = ScanSummary & {
   projects?: ProjectFolder[]
   findings?: RepoFindings
   goneFolders?: string[]
+  // Granted folders Claude Code has run in, checked in the worker.
+  checkedFolders?: Pick<ProjectFolder, 'path' | 'status'>[]
 }
 
 export type FileStatus = 'ok' | 'too_large' | 'unreadable' | 'preview_limit'

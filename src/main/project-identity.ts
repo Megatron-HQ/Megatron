@@ -22,13 +22,21 @@ export interface ProjectIdentityOwner {
   locations(): UsageProjectLocation[]
   // As the last Scan left them, without touching the disk, which can hang on a lost network drive.
   // unchecked: granted, but no Scan has looked at it.
-  scannedStatuses(): { path: string; status: UsageProjectLocation['status'] | 'unchecked' }[]
+  scannedStatuses(): { path: string; status: FolderStatus | 'unchecked' }[]
   reconcile(): void
-  // `goneFolders`: ungranted folders the Scan proved deleted; undefined is no new evidence.
-  recordScan(findings: RepoFindings | undefined, goneFolders?: readonly string[]): void
+  // `goneFolders`: ungranted folders the Scan proved deleted. `checkedFolders`: granted folders
+  // and what the Scan found there. Undefined is no new evidence.
+  recordScan(
+    findings: RepoFindings | undefined,
+    goneFolders?: readonly string[],
+    checkedFolders?: readonly CheckedFolder[]
+  ): void
   link(sourceId: string, targetId: string): void
   unlink(locationId: string): void
 }
+
+type FolderStatus = UsageProjectLocation['status']
+type CheckedFolder = Pick<UsageProjectLocation, 'path' | 'status'>
 
 export interface UsageProjectStore {
   read(): unknown
@@ -49,6 +57,7 @@ export function createProjectIdentity(options: {
   let identity = readProjectIdentity(snapshot)
   // Memory only: a gone folder can come back, and only the next Scan can tell.
   let gone = new Set<string>()
+  let checked = new Map<string, FolderStatus>()
   const reconciled = (from: UsageProjectLocation[]): UsageProjectLocation[] =>
     reconcileUsageProjects(from, options.catalog(), options.sessionPaths(), claudeCodeFolders)
   const commit = (next: UsageProjectLocation[]): void => {
@@ -65,11 +74,16 @@ export function createProjectIdentity(options: {
     scannedStatuses: () =>
       locations.map(({ path, status }) => {
         if (!isPathAllowed(path)) return { path, status: ungrantedStatus(path, gone) }
-        return { path, status: status === 'needs_access' ? 'unchecked' : status }
+        const found = checked.get(normalizeProjectPath(path))
+        return { path, status: found ?? (status === 'needs_access' ? 'unchecked' : status) }
       }),
     reconcile: () => commit(reconciled(locations)),
-    recordScan(findings, goneFolders) {
+    recordScan(findings, goneFolders, checkedFolders) {
       if (goneFolders) gone = new Set(goneFolders.map(normalizeProjectPath))
+      if (checkedFolders)
+        checked = new Map(
+          checkedFolders.map(({ path, status }) => [normalizeProjectPath(path), status])
+        )
       const current = reconciled(locations)
       // Again after the evidence, as every read used to: a folder under a newly linked Worktree
       // only joins that Worktree's repo once ownership is inferred anew.
@@ -95,18 +109,23 @@ function ungrantedStatus(path: string, gone: ReadonlySet<string>): 'missing' | '
   return gone.has(normalizeProjectPath(path)) ? 'missing' : 'needs_access'
 }
 
+function grantedStatus(path: string): FolderStatus {
+  if (allowedStatSync(path)?.isDirectory()) return 'available'
+  const { status } = readAllowedDirectory(path, 1)
+  return status === 'ok' ? 'available' : status === 'missing' ? 'missing' : 'unavailable'
+}
+
+export function checkGrantedFolders(paths: readonly string[]): CheckedFolder[] {
+  return paths.filter(isPathAllowed).map((path) => ({ path, status: grantedStatus(path) }))
+}
+
 function refreshUsageProjectAvailability(
   locations: UsageProjectLocation[],
   gone: ReadonlySet<string>
 ): UsageProjectLocation[] {
   return locations.map((entry) => {
     if (!isPathAllowed(entry.path)) return { ...entry, status: ungrantedStatus(entry.path, gone) }
-    if (allowedStatSync(entry.path)?.isDirectory()) return { ...entry, status: 'available' }
-    const { status } = readAllowedDirectory(entry.path, 1)
-    return {
-      ...entry,
-      status: status === 'ok' ? 'available' : status === 'missing' ? 'missing' : 'unavailable'
-    }
+    return { ...entry, status: grantedStatus(entry.path) }
   })
 }
 

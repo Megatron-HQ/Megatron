@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { createProjectIdentity, type ProjectIdentityOwner } from './project-identity'
+import {
+  checkGrantedFolders,
+  createProjectIdentity,
+  type ProjectIdentityOwner
+} from './project-identity'
 import { usageProjectCatalog } from './usage-projects'
 import { grantPath, resetGrantedPaths } from './permissions'
 import { groupProjectCounts } from '../shared/usage-projects'
@@ -254,8 +258,29 @@ describe('Usage Projects', () => {
       expect(status('/deleted')).toBe('missing')
       // Granted since, so no Scan has looked at it.
       expect(status(state.paths[0])).toBe('unchecked')
+
+      // A Worktree, a subfolder or a deleted project is never in the catalog; the Scan checks it.
+      owner.recordScan(undefined, undefined, [{ path: state.paths[0], status: 'missing' }])
+      expect(status(state.paths[0])).toBe('missing')
+      owner.recordScan(undefined)
+      expect(status(state.paths[0])).toBe('missing')
     } finally {
       resetGrantedPaths()
+    }
+  })
+
+  it('checks only granted folders during a Scan', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'usage-project-checked-'))
+    try {
+      grantPath(directory)
+      const removed = join(directory, 'removed')
+      expect(checkGrantedFolders([directory, removed, '/ungranted'])).toEqual([
+        { path: directory, status: 'available' },
+        { path: removed, status: 'missing' }
+      ])
+    } finally {
+      resetGrantedPaths()
+      rmSync(directory, { recursive: true, force: true })
     }
   })
 
