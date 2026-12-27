@@ -26,9 +26,9 @@ interface CounterRow {
   continued_in_session_id: string | null
 }
 
-type IndexCounter = SessionCounter & { continued_in_session_id: string | null }
+export type IndexCounter = SessionCounter & { continued_in_session_id: string | null }
 
-function readIndexCounters(index: Database.Database): IndexCounter[] {
+export function readIndexCounters(index: Database.Database): IndexCounter[] {
   const selectModels = index.prepare(
     `SELECT model, ${AMOUNT_COLUMNS.join()} FROM session_model_cost WHERE session_id = ?`
   )
@@ -57,7 +57,7 @@ function readIndexCounters(index: Database.Database): IndexCounter[] {
 // Responses from before a session's counter began that no other session's counter covers: what
 // those cost was never recorded (hazard 11). A fork's copies of its source's responses are covered
 // by the source.
-function uncountedResponses(index: Database.Database): Map<string, string[]> {
+export function uncountedResponses(index: Database.Database): Map<string, string[]> {
   const heldTurns = `FROM session_turn st JOIN session_cost sc ON sc.session_id = st.session_id
     JOIN turn_usage tu ON tu.logical_turn_key = st.logical_turn_key WHERE sc.is_zeroed = 0`
   const early = index
@@ -88,7 +88,7 @@ function uncountedResponses(index: Database.Database): Map<string, string[]> {
 
 // A counter seen for the first time also covers less than the session when it restarted, unless
 // the archive had read every earlier response together with the counter before it.
-function partialReader(
+export function partialReader(
   index: Database.Database,
   archive: Database.Database,
   stored: Map<string, SessionCounter>

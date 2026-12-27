@@ -5,6 +5,7 @@ import type { SkillCostAttribution } from '../../../../shared/ipc'
 import { TextLink } from '@/components/TextLink'
 import { getSkillDisplayName } from '@/lib/source-name'
 import { formatCount, formatUsd } from './chart-utils'
+import { isMinimumCost, MISSING_COST_NOTE } from './minimum-usd'
 import type { SkillInvocationSelection } from './SkillInvocationDialog'
 
 const INITIAL_ROWS = 8
@@ -38,6 +39,14 @@ export function SkillAssociationTable({
         <p className="flex max-w-[620px] items-start gap-1.5 text-[11px] text-muted-foreground">
           <TriangleAlert className="mt-px size-3 shrink-0 text-warning" />
           Some turns used a model Claude Code could not price, so these estimates are a low bound.
+        </p>
+      )}
+      {attribution.hasPartialCost && (
+        <p className="flex max-w-[620px] items-start gap-1.5 text-[11px] text-muted-foreground">
+          <TriangleAlert className="mt-px size-3 shrink-0 text-warning" />
+          {isMinimumCost(attribution)
+            ? 'Some sessions have cost that was never recorded, so these estimates are a minimum.'
+            : MISSING_COST_NOTE}
         </p>
       )}
       <div className="overflow-x-auto">
@@ -142,6 +151,7 @@ export function SkillAssociationTable({
               </td>
               <td className="text-right font-mono text-[12px] tabular-nums">100.0%</td>
               <td className="text-right font-mono text-[12px] tabular-nums">
+                {isMinimumCost(attribution) && 'at least '}
                 {formatUsd(attribution.totalEstimatedCostCents / 100, { cents: true })}
               </td>
             </tr>

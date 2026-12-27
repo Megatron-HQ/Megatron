@@ -1,20 +1,13 @@
 import type Database from 'better-sqlite3'
 import { UNATTRIBUTED_COST_MODEL } from '../../shared/ipc'
+import { readKnownCosts, type CostShare, type KnownCosts, type KnownLineage } from './known-costs'
 import type { CostDay, CostHour, CostStats, CostWindow } from '../../shared/ipc'
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 const COST_EPSILON = 0.000001
 
-interface TimedCostRow {
-  sessionId: string
-  project: string
-  model: string | null
-  allocatedAt: string
-  costUsd: number
-  unknownModel: number
-  estimate: number
-}
+type TimedCostRow = CostShare & { lineage: KnownLineage }
 
 function localDateKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -28,6 +21,7 @@ function summarizeShares(
   | 'pricedSessionCount'
   | 'hasUnknownModelCost'
   | 'hasEstimatedCost'
+  | 'hasPartialCost'
   | 'byModel'
   | 'byProject'
 > {
@@ -37,20 +31,23 @@ function summarizeShares(
   let totalCostUsd = 0
   let hasUnknownModelCost = false
   let hasEstimatedCost = false
+  let hasPartialCost = false
   for (const row of rows) {
     const model = row.model ?? UNATTRIBUTED_COST_MODEL
     models.set(model, (models.get(model) ?? 0) + row.costUsd)
-    projects.set(row.project, (projects.get(row.project) ?? 0) + row.costUsd)
-    sessions.add(row.sessionId)
+    projects.set(row.lineage.project, (projects.get(row.lineage.project) ?? 0) + row.costUsd)
+    sessions.add(row.lineageId)
     totalCostUsd += row.costUsd
-    hasUnknownModelCost ||= row.unknownModel === 1
-    hasEstimatedCost ||= row.estimate === 1
+    hasUnknownModelCost ||= row.lineage.hasUnknownModelCost
+    hasEstimatedCost ||= row.lineage.isEstimate
+    hasPartialCost ||= row.lineage.isPartial
   }
   return {
     totalCostUsd,
     pricedSessionCount: sessions.size,
     hasUnknownModelCost,
     hasEstimatedCost,
+    hasPartialCost,
     byModel: [...models]
       .map(([model, costUsd]) => ({ model, costUsd }))
       .sort((a, b) => b.costUsd - a.costUsd || a.model.localeCompare(b.model)),
@@ -83,6 +80,7 @@ function buildDailyCost(rows: TimedCostRow[], startAt: Date, endAt: Date): CostD
       pricedSessionCount: summary.pricedSessionCount,
       hasUnknownModelCost: summary.hasUnknownModelCost,
       hasEstimatedCost: summary.hasEstimatedCost,
+      hasPartialCost: summary.hasPartialCost,
       byModel: summary.byModel,
       byProject: summary.byProject,
       startAt: new Date(Math.max(cursor.getTime(), startAt.getTime())).toISOString(),
@@ -146,59 +144,40 @@ function buildCostWindow(rows: TimedCostRow[], now: Date, days: 1 | 7 | 30): Cos
   }
 }
 
-export function getCostStats(db: Database.Database, now: Date = new Date()): CostStats | null {
-  // lineage_cost holds one row per priced lineage head, at the lineage's exact spend.
-  const coverageRows = db
-    .prepare(
-      `SELECT lc.total_cost_usd AS totalCostUsd, sm.started_at AS startedAt,
-            COALESCE(timed.total, 0) AS timedCostUsd
-     FROM lineage_cost lc JOIN sessions_meta sm ON sm.session_id = lc.head_session_id
-     LEFT JOIN (SELECT session_id, SUM(est_cost_usd) AS total FROM timed_skill_cost GROUP BY session_id) timed
-       ON timed.session_id = lc.head_session_id`
-    )
-    .all() as Array<{ totalCostUsd: number; startedAt: string; timedCostUsd: number }>
-  if (coverageRows.length === 0) return null
+export function costHistoryStart(now: Date): string {
+  return new Date(now.getTime() - 30 * DAY_MS).toISOString()
+}
 
-  const trackedSince = coverageRows.reduce(
-    (earliest, row) => (row.startedAt < earliest ? row.startedAt : earliest),
-    coverageRows[0].startedAt
-  )
-  const undated = coverageRows
-    .map((row) => Math.max(0, row.totalCostUsd - row.timedCostUsd))
+export function getCostStats(
+  db: Database.Database,
+  now: Date = new Date(),
+  costs: KnownCosts = readKnownCosts(db, costHistoryStart(now))
+): CostStats | null {
+  const lineages = [...costs.lineages.values()]
+  if (costs.lineageOf.size === 0) return null
+
+  const startOf = (id: string): string => costs.sessions.get(id)!.startedAt
+  const trackedSince = [...costs.lineageOf.keys()]
+    .map(startOf)
+    .reduce((earliest, start) => (start < earliest ? start : earliest))
+  const undated = lineages
+    .map((lineage) => Math.max(0, lineage.totalCostUsd - lineage.timedCostUsd))
     .filter((amount) => amount > COST_EPSILON)
-  const rows = db
-    .prepare(
-      `SELECT t.session_id AS sessionId, sm.cwd AS project, t.model,
-            t.allocated_at AS allocatedAt, t.est_cost_usd AS costUsd,
-            lc.has_unknown_model_cost AS unknownModel, lc.is_estimate AS estimate
-     FROM timed_skill_cost t JOIN lineage_cost lc ON lc.head_session_id = t.session_id
-     JOIN sessions_meta sm ON sm.session_id = t.session_id
-     WHERE t.est_cost_usd > 0 AND t.allocated_at >= ? AND t.allocated_at <= ?
-     ORDER BY t.allocated_at, t.id`
-    )
-    .all(new Date(now.getTime() - 30 * DAY_MS).toISOString(), now.toISOString()) as TimedCostRow[]
-
-  const preTrackingSessionCount = (
-    db
-      .prepare('SELECT COUNT(*) AS count FROM sessions_meta WHERE started_at < ?')
-      .get(trackedSince) as { count: number }
-  ).count
-  const unusableSessionCount = (
-    db
-      .prepare(
-        `SELECT COUNT(*) AS count FROM sessions_meta WHERE started_at >= ?
-     AND continued_in_session_id IS NULL
-     AND session_id NOT IN (SELECT session_id FROM session_cost WHERE is_zeroed = 0)`
-      )
-      .get(trackedSince) as { count: number }
-  ).count
+  const rows = costs.shares
+    .filter((share) => share.costUsd > 0 && share.allocatedAt <= now.toISOString())
+    .map((share) => ({ ...share, lineage: costs.lineages.get(share.lineageId)! }))
+  const sessions = [...costs.sessions]
 
   return {
     trackedSince,
-    totalTrackedCostUsd: coverageRows.reduce((sum, row) => sum + row.totalCostUsd, 0),
-    pricedSessionCount: coverageRows.length,
-    preTrackingSessionCount,
-    unusableSessionCount,
+    totalTrackedCostUsd: lineages.reduce((sum, lineage) => sum + lineage.totalCostUsd, 0),
+    pricedSessionCount: lineages.length,
+    preTrackingSessionCount: sessions.filter(([, { startedAt }]) => startedAt < trackedSince)
+      .length,
+    unusableSessionCount: sessions.filter(
+      ([id, { startedAt, isContinued }]) =>
+        startedAt >= trackedSince && !isContinued && !costs.lineageOf.has(id)
+    ).length,
     undatedCostUsd: undated.reduce((sum, amount) => sum + amount, 0),
     undatedSessionCount: undated.length,
     last24h: buildCostWindow(rows, now, 1),

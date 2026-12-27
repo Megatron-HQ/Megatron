@@ -218,11 +218,18 @@ delete it, and nothing syncs off device.
     session, and both count. Of two readings of one counter the larger is the later one.
   - Forks whose source was never read have an unknown start. The largest counts whole and the others
     add only what it can't hold: a low estimate (`is_estimate`) that another fork can't lower.
+  - Two counters that include the same replies count them once (`docs/usage-analytics.md`, hazard 3).
+    Megatron v0.7.1 kept both as exact, so its total could be too high. Each Scan corrects such rows
+    while a transcript still shows what the forks share. Afterwards nothing does, so the total stays
+    and is only called an estimate: when a fork whose transcript is gone claims more output than the
+    replies filed under it explain. That can also mark a correct total, whose extra output came from
+    background requests, so the mark is calculated with the lineage totals and never stored with a
+    counter. It goes once the transcript is read again.
   - `is_partial` means the figure is a floor: responses came before the counter began, or a
     session was archived by a version that kept no cost. Such a version's token totals are never
     lowered. Cost it didn't keep is unknown, never zero.
   - `history_lineage_costs` and `history_cost_shares` are calculated from the rest, like the token
-    shares. Nothing reads them yet (#126).
+    shares. The Usage panels read them (Read back through an attachment, below).
 - **Idempotent identity.** A prompt is identified by session, project, timestamp, and slash
   classification, keeping the maximum observed multiplicity, so rescans neither inflate counts nor
   collapse distinct same-timestamp entries. Responses reuse the scanner's global turn identities.
@@ -240,10 +247,16 @@ delete it, and nothing syncs off device.
   (server list and Usage panel) read every archived row plus any index row a partial scan hasn't
   archived yet, each once. A row only the archive holds is marked pruned: its args, prompt and
   branch went with the transcript. These counts are complete from the start of the latest unbroken
-  transcript coverage, which the UI names. Skill cost attribution still prices only sessions the
-  index holds: a pruned use counts toward a window's uses but, like any use without a session
-  cost, is left out of the cost split (#72). Without the attachment (the scan worker, a damaged
+  transcript coverage, which the UI names. Without the attachment (the scan worker, a damaged
   archive) every reader falls back to the index.
+- **Cost and responses are read back the same way** (`known-costs.ts`, `knownResponsesSql`), so the
+  Cost, Models and Skills panels show the same figures after Claude Code deletes a transcript. Each
+  cost counts once: an archived lineage as archived, an index lineage the archive holds nothing of as
+  the index has it, and for one it holds in part only what each counter grew by since, at the replies
+  the archive hasn't seen. Rejected: taking the larger of the two totals, because an index that lost a
+  fork's source can explain less of its start and so report more than was used. Rows of a session that
+  `history_sessions` no longer holds are ignored, and an effort level this build doesn't know reads as
+  not recorded.
 - **One archive per Claude Code config folder.** `~/.claude` keeps `usage-history.db`; any other
   `CLAUDE_CONFIG_DIR` folder gets `usage-history-<first 16 hex of sha256(canonical path)>.db`
   (`usageArchiveFilename()`). Coverage ranges describe one `history.jsonl`, so profiles never share
@@ -299,7 +312,8 @@ canonical Claude Code folder, row count per table).
   Where a lineage's total predates recorded cost, usage added by resuming one of its sessions counts
   only once it exceeds that total. A session read without a start time can count less after a restore
   if the backup continues it in a session without recorded cost, or knows it as a fork whose source
-  neither archive holds. Several backups can also give another total in another order. None of 74
+  neither archive holds. A restored v0.7.1 backup can bring back a fork total that is too high; the next
+  Scan corrects or marks it. Several backups can also give another total in another order. None of 74
   local sessions with recorded cost lacked a start time (verified 2026-12-26).
 
 ### Additive-only shape

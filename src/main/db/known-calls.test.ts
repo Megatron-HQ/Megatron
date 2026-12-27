@@ -9,6 +9,7 @@ import {
   attachUsageArchive,
   hasUsageArchive,
   knownMcpCallsSql,
+  knownResponsesSql,
   knownSkillInvocationsSql,
   usageHistorySince
 } from './known-calls'
@@ -196,6 +197,56 @@ describe('with the archive attached', () => {
         .pluck()
         .get()
     ).toBe(1)
+  })
+})
+
+describe('model responses', () => {
+  const indexResponse = (key: string, uuid: string, effort: string | null): void => {
+    index
+      .prepare(
+        `INSERT INTO turn_usage (logical_turn_key, source_uuid, session_id, turn_index, model,
+           invoked_at, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
+           cache_creation_5m_tokens, cache_creation_1h_tokens, effort)
+         VALUES (?, ?, 'live', 0, 'claude-opus-5', '2026-11-10T09:00:00.000Z', 0, 10, 0, 0, 0, 0, ?)`
+      )
+      .run(key, uuid, effort)
+  }
+  const archivedResponse = (key: string, uuid: string, effort?: string): void => {
+    archive
+      .prepare(
+        `INSERT INTO history_turns VALUES (?, ?, 'pruned', 'claude-opus-5',
+           '2026-09-01T09:00:00.000Z', 0, 20, 0, 0)`
+      )
+      .run(key, uuid)
+    if (effort)
+      archive.prepare('INSERT INTO history_turn_facts VALUES (?, ?, NULL, NULL)').run(key, effort)
+  }
+  const efforts = (): unknown[] =>
+    index
+      .prepare(
+        `SELECT effort, output_tokens AS output FROM ${knownResponsesSql(index)}
+                ORDER BY output, effort`
+      )
+      .all()
+
+  it('come from the index alone without an archive', () => {
+    indexResponse('k1', 'u1', 'high')
+    archivedResponse('k2', 'u2', 'low')
+    expect(efforts()).toEqual([{ effort: 'high', output: 10 }])
+  })
+
+  it("count once with the index's effort when both hold one, also under another key", () => {
+    indexResponse('k1', 'u1', 'high')
+    indexResponse('k2', 'u2', 'high')
+    indexResponse('k3', 'u3', 'medium')
+    archivedResponse('k1', 'u1', 'low')
+    archivedResponse('another-key', 'u2')
+    attachUsageArchive(index, archivePath)
+    expect(efforts()).toEqual([
+      { effort: 'medium', output: 10 },
+      { effort: null, output: 20 },
+      { effort: 'high', output: 20 }
+    ])
   })
 })
 

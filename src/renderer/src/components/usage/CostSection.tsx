@@ -11,8 +11,17 @@ import { Punchcard } from './Punchcard'
 import { ProjectRankedList } from './ProjectRankedList'
 import { SpendBar } from './SpendBar'
 import { formatModelName, formatUsd } from './chart-utils'
+import { isMinimumCost, MISSING_COST_NOTE } from './minimum-usd'
 
 const formatDollars = (value: number): string => formatUsd(value, { cents: true })
+
+function formatHistoryStart(timestamp: string): string {
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  })
+}
 
 export function CostSection({
   cost,
@@ -56,6 +65,7 @@ export function CostSection({
       <div className="flex flex-col gap-2">
         <SpendBar
           total={window.totalCostUsd}
+          isMinimum={isMinimumCost(window)}
           byModel={window.byModel}
           identifyModel={identifyModel}
         />
@@ -69,6 +79,14 @@ export function CostSection({
             <TriangleAlert className="mt-px size-3 shrink-0 text-warning" />
             Some usage ran on a model Claude Code couldn&apos;t price — the total above is a low
             estimate.
+          </p>
+        )}
+        {window.hasPartialCost && (
+          <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+            <TriangleAlert className="mt-px size-3 shrink-0 text-warning" />
+            {isMinimumCost(window)
+              ? 'Some sessions have cost that was never recorded, so these figures are a minimum.'
+              : MISSING_COST_NOTE}
           </p>
         )}
         {window.hasEstimatedCost && (
@@ -86,6 +104,10 @@ export function CostSection({
         <p className="text-[11px] text-muted-foreground">
           Covers {window.pricedSessionCount.toLocaleString()} contributing session
           {window.pricedSessionCount === 1 ? '' : 's'} in the last {windowLabel}.
+        </p>
+        <p className="max-w-[520px] text-[11px] text-muted-foreground">
+          Cost history starts {formatHistoryStart(cost.trackedSince)}. Cost from transcripts Claude
+          Code deleted before Megatron saved it can&apos;t be recovered.
         </p>
         {cost.undatedSessionCount > 0 && (
           <p className="max-w-[520px] text-[11px] text-muted-foreground">
@@ -123,7 +145,8 @@ export function CostSection({
                 date: day.date,
                 value: day.costUsd,
                 weekday: day.weekday,
-                partial: day.partial
+                partial: day.partial,
+                isMinimum: isMinimumCost(day)
               }))}
               formatValue={formatDollars}
               onSelectDay={(day, trigger) => {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { CostHour } from '../../../../shared/ipc'
 import { formatUsd } from './chart-utils'
+import { isMinimumCost } from './minimum-usd'
 
 const PLOT_HEIGHT = 72
 const HOUR_LABEL_INTERVAL = 6
@@ -18,7 +19,8 @@ function bucketLabel(hour: CostHour): string {
     hour: 'numeric',
     minute: '2-digit'
   })
-  return `${start}–${hourLabel(hour.endAt)} · ${formatUsd(hour.costUsd, { cents: true })}`
+  const cost = formatUsd(hour.costUsd, { cents: true })
+  return `${start}–${hourLabel(hour.endAt)} · ${isMinimumCost(hour) ? 'at least ' : ''}${cost}`
 }
 
 export function CostHourStrip({

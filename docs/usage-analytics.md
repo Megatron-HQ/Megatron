@@ -121,6 +121,12 @@ these; this is why cost reads `cost-state` rather than computing it.
      counter with that start stands in, flagged as an estimate; counters that began at another time
      are still added. The archive, which read the source in time, stays
      exact (`docs/data-model.md`).
+   - **Shared replies count once** (`shared-replies.ts`). When a fork's own source went on, restarted
+     or was deleted, the parent check can only name an older relative, and the replies between that
+     relative and the fork are in two counters: a source at $2, a fork at $3, and a fork of that fork
+     at $3.50 read as $4.50 once the middle one was gone. The replies both transcripts hold are a lower
+     bound for what they share, so the one that starts later starts after them instead. The cost of
+     those replies is split by output tokens, so the total is an estimate.
 
    Rejected: counting the max or dominant counter (a real `--fork-session` experiment produced a
    branch whose counter sits under its sibling's on every field, so dominance mistakes it for an
@@ -149,7 +155,10 @@ these; this is why cost reads `cost-state` rather than computing it.
     233 to 554 turns. The earlier spend is not in the file, so the recorded figure is a floor, and a
     restart to $0 reads as "not tracked" like hazard 6. A fork can restart the same way (2.1.337): its
     `startTime` then differs from its source's, so adding both is correct, also when a `continued-in`
-    link joins them (one local session, verified 2026-12-25).
+    link joins them (one local session, verified 2026-12-25). The screen says "at least" for every total
+    and time bar such a session adds to, and never fills the gap with an estimate. A figure that also
+    holds a fork estimate is no floor, since the estimate can be too high: it only says that cost is
+    missing.
     What makes Claude Code restart the counter is not known.
 
 ## Is `cost-state` stable enough to build on?
@@ -177,12 +186,17 @@ So:
 
 1. Read only the **last** `cost-state` line of each main transcript; never subagent files.
 2. Store the `continued-in` link whether or not a `cost-state` exists. Every dollar aggregate
-   reads lineage heads at their lineage cost (hazard 3; tables in `docs/data-model.md`), never raw
-   per-session counters.
+   reads each lineage once at its own cost (hazard 3; tables in `docs/data-model.md`), never raw
+   per-session counters. `known-costs.ts` is the one place that reads them: the archive, plus what the
+   index has read since. Per-model, per-project, per-skill and per-time figures are all sums of its
+   shares, so they agree with the total.
 3. A session with no `cost-state` gets no cost row. It counts as pre-tracking (before the first
    tracked session) or unusable (after it), never as a dollar figure.
 4. A lineage terminal with no `cost-state` is unusable; it is never back-filled from a
    non-terminal in its chain.
+5. Cost history starts with the first session whose cost is known, and the Cost panel names that date.
+   Megatron keeps cost since v0.7.1; what a transcript deleted before that recorded is gone. Its session
+   counts under point 3, and its responses show no effort ("Not recorded"), never a zero.
 
 ## Per-skill cost attribution
 
@@ -201,7 +215,7 @@ the real total:
 - **Lineage.** Turns from every lineage member roll up to the head the cost totals use, weighted
   against the lineage's cost.
 - **General work.** Turns with no active skill form one explicit bucket (`skill_name IS NULL`).
-- **Unpriced lineages.** Invocations whose lineage has no usable priced terminal still count as
+- **Unpriced lineages.** Invocations whose lineage has no known cost still count as
   activity, but contribute no dollars and never land in General work.
 
 ## Time placement
@@ -314,7 +328,7 @@ prompt, tool schemas, deferred tools) anyway. So the panel has two sources and s
 | Request capture (Phase 2b): tool-schema cut list, system-prompt sizing               | **Cut**, not deferred. Since 2.1.300, transcripts carry the full tool definitions and system prompt, and the Resident tax drill-in already ranks them by exact size. A capture layer adds nothing | Not revisited                                                                                        |
 | Exact per-request composition (tools + system + history → billed `input_tokens`)     | Not recorded anywhere local, even in 2.1.300+ transcripts                                                                                                                                         | Claude Code records it locally                                                                       |
 | Cache-efficiency ratio, 1h-vs-5m split, context-growth curve, tool-call distribution | Each needs careful per-turn dedup and still ships with a hedge badge: risk and permanent caveat copy for "huh, neat" numbers                                                                      | A specific number is wanted for a real decision                                                      |
-| Lifetime cost total                                                                  | The version gate leaves most history untracked                                                                                                                                                    | `cost-state` coverage becomes near-complete as old sessions age out                                  |
+| Lifetime cost total                                                                  | The version gate leaves most history untracked                                                                                                                                                    | Kept cost (since v0.7.1) covers most of the history a user has                                       |
 | Rate-limit window % (`/usage`)                                                       | Server-side; not in local files                                                                                                                                                                   | Claude Code writes plan-limit state locally                                                          |
 | Bottom-up token pricing                                                              | Strictly worse than `cost-state` (see Locked decisions)                                                                                                                                           | Full historical dollar coverage becomes a hard requirement; treat it as its own dedup-design project |
 | Detail-page weaving (`SkillDetail` / `PluginDetail` gain usage numbers)              | Scatters the story before the overview establishes it                                                                                                                                             | The per-entity number becomes the top ask                                                            |

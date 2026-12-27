@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "Cost and effort history",
+    "highlights": [
+      {
+        "title": "Cost and effort history stays",
+        "body": "Usage keeps showing the cost and effort Megatron saved after Claude Code deletes old transcripts.",
+        "action": {
+          "kind": "section",
+          "section": "usage"
+        }
+      }
+    ]
+  },
   "0.7.0": {
     "title": "Back up your usage history",
     "highlights": [

@@ -372,6 +372,11 @@ async function openHourlyCost(window) {
     .click()
 }
 
+const showPartialCost = (app) =>
+  app.evaluate(() =>
+    globalThis.megatronVisualFixtures.set('usage:overview', 'usage-history-partial-cost')
+  )
+
 async function skipWithoutCostHour(window) {
   await openHourlyCost(window)
   return (await window.locator('button[aria-haspopup="dialog"]').count()) > 0
@@ -3062,6 +3067,63 @@ export const scenarios = [
         : null,
     async run(window) {
       await openUsagePanel(window, 'Cost')
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  // Cost Claude Code never fully recorded: the headline, bars, notes and Skills total say "at least".
+  ...['light', 'dark'].map((theme) => ({
+    name: `cost-partial-${theme}`,
+    screen: 'usage',
+    async run(window, app) {
+      if (theme === 'dark') await setDarkTheme(window)
+      await showPartialCost(app)
+      await openUsagePanel(window, 'Cost')
+      await window.getByText(/^At least/).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  })),
+  {
+    // Cost is missing, but an estimate may be too high, so nothing says "at least".
+    name: 'cost-partial-estimate',
+    screen: 'usage',
+    async run(window, app) {
+      await app.evaluate(() =>
+        globalThis.megatronVisualFixtures.set('usage:overview', 'usage-history-partial-estimate')
+      )
+      await openUsagePanel(window, 'Cost')
+      await window.getByText(/These figures leave it out/).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    name: 'cost-partial-hours',
+    screen: 'usage',
+    async run(window, app) {
+      await showPartialCost(app)
+      await openHourlyCost(window)
+      await window.getByText(/^At least/).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    name: 'cost-partial-dialog',
+    screen: 'usage',
+    async run(window, app) {
+      await showPartialCost(app)
+      await openUsagePanel(window, 'Cost')
+      await window.locator('button[aria-haspopup="dialog"]').last().click()
+      const dialog = window.getByRole('dialog', { name: /Cost details/ })
+      await dialog.getByText(/so this is a minimum/).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    name: 'skills-partial-cost',
+    screen: 'usage',
+    async run(window, app) {
+      await showPartialCost(app)
+      await openUsagePanel(window, 'Skills')
+      await window.getByText(/so these estimates are a minimum/).scrollIntoViewIfNeeded()
       await window.waitForTimeout(MOTION_SETTLE_MS)
     }
   },

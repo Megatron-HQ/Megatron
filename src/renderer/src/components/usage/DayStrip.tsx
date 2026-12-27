@@ -15,6 +15,7 @@ export interface DayStripDatum {
   value: number
   weekday: number // 0 = Sunday, server-computed — never re-parsed from `date`
   partial?: boolean
+  isMinimum?: boolean // the value is a floor
 }
 
 interface DayStripProps {
@@ -42,6 +43,8 @@ export function DayStrip({
   const [hovered, setHovered] = useState<number | null>(null)
   const max = Math.max(1, ...data.map((d) => d.value))
   const wide = days <= 7
+  const valueLabel = (day: DayStripDatum): string =>
+    `${day.isMinimum ? 'at least ' : ''}${formatValue(day.value)}`
 
   return (
     <div className="relative">
@@ -67,7 +70,7 @@ export function DayStrip({
               {onSelectDay && (
                 <button
                   type="button"
-                  aria-label={`${day.date}: ${formatValue(day.value)}${day.partial ? ' · partial day' : ''}`}
+                  aria-label={`${day.date}: ${valueLabel(day)}${day.partial ? ' · partial day' : ''}`}
                   aria-disabled={day.value === 0}
                   aria-haspopup={day.value > 0 ? 'dialog' : undefined}
                   className={cn(
@@ -111,13 +114,12 @@ export function DayStrip({
         <div className="mt-1 text-[11px] text-muted-foreground">
           {hovered === data.length - 1 ? (
             <span className="font-mono">
-              {formatShortDate(data[hovered].date)} · {formatValue(data[hovered].value)} · today, so
-              far
+              {formatShortDate(data[hovered].date)} · {valueLabel(data[hovered])} · today, so far
             </span>
           ) : (
             <span className="font-mono">
               {WEEKDAY_LABELS[data[hovered].weekday]} {formatShortDate(data[hovered].date)} ·{' '}
-              {formatValue(data[hovered].value)}
+              {valueLabel(data[hovered])}
               {data[hovered].partial && ' · partial day'}
             </span>
           )}
