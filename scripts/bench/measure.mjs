@@ -207,12 +207,18 @@ const COUNTED_TABLES = {
   prompts: 'prompt_history'
 }
 
-function assertCounts({ index }, expected, scenario) {
-  for (const [name, table] of Object.entries(COUNTED_TABLES)) {
-    const actual = index.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get()
+const readCounts = ({ index }) =>
+  Object.fromEntries(
+    Object.entries(COUNTED_TABLES).map(([name, table]) => [
+      name,
+      index.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get()
+    ])
+  )
+
+function assertCounts(profile, expected, scenario) {
+  for (const [name, actual] of Object.entries(readCounts(profile)))
     if (actual !== expected[name])
       throw new Error(`${scenario}: the index holds ${actual} ${name}, not ${expected[name]}`)
-  }
 }
 
 function assertScan(result, issues, scenario) {
@@ -243,7 +249,7 @@ async function repeatScan(count, prepareAndScan) {
 }
 
 // What each request the window makes costs the main process, which can do nothing else meanwhile.
-async function measureQueries(folders, profile) {
+async function measureQueries(folders, profile, { withDiscovery }) {
   const { index, archive, identity: owner } = profile
   const identity = owner.identity()
   const queries = {
@@ -261,8 +267,11 @@ async function measureQueries(folders, profile) {
     usageMcp: () => getMcpUsageStats(index, identity, NOW),
     mcpList: () => listMcpServers(index, null, () => 'unknown'),
     pluginsList: () => listPlugins(index),
-    projectMatching: () => owner.reconcile(),
-    projectDiscovery: () => {
+    projectMatching: () => owner.reconcile()
+  }
+  // The scan worker does this one. It walks folders, so the size of the archive can't change it.
+  if (withDiscovery)
+    queries.projectDiscovery = () => {
       const { incomplete, projects } = discoverProjects(
         [folders.work],
         [],
@@ -273,7 +282,6 @@ async function measureQueries(folders, profile) {
       )
       if (incomplete || projects.length === 0) throw new Error('Project discovery was incomplete')
     }
-  }
   const results = {}
   for (const [name, run] of Object.entries(queries)) {
     run() // Prepared plans and page caches are warm in the app after its first request.
@@ -302,7 +310,7 @@ async function measureSize() {
   const fixture = generateFixture(root, SIZES[size])
   const generatedMs = performance.now() - generatedAt
   useClaudeFolder(fixture)
-  const expected = { ...fixture.counts }
+  let expected = { ...fixture.counts }
   const loadBefore = await backgroundLoad()
   const scans = {}
   const memory = {}
@@ -340,35 +348,36 @@ async function measureSize() {
     append()
     return rescan('One changed file')
   })
-  const queries = { new: await measureQueries(fixture, profile) }
+  const queries = { new: await measureQueries(fixture, profile, { withDiscovery: true }) }
 
-  progress(`rescans with ${ARCHIVE_MONTHS} months of archive`)
-  const archivedSessions = ageArchive(profile.archive, ARCHIVE_MONTHS - 1, DERIVED_TABLES)
-  await rescan('First rescan with an old archive')
-  scans.unchangedOldArchive = await repeatScan(runs, () => rescan('Rescan with an old archive'))
-  memory.oldArchive = memoryOf(await rescan('Memory with an old archive', { watchMemory: true }))
-  databases.oldArchive = databaseSizes(profile)
-  queries.oldArchive = await measureQueries(fixture, profile)
-  profile.close()
-
-  // A new profile, so the old archive's cost isn't counted in the scenarios below.
   progress('deleted and damaged transcripts')
-  await firstScan('deleted')
   let deleted = 0
   scans.oneDeleted = await repeatScan(runs, async () => {
     deleteTranscript(fixture.transcripts[deleted++])
     const result = await scan(fixture, profile)
     assertScan(result, [], 'One deleted file')
-    const left = profile.index.prepare('SELECT COUNT(*) FROM sessions_meta').pluck().get()
-    if (left !== expected.sessions - deleted) throw new Error('A deleted session is still indexed')
+    const { sessions } = readCounts(profile)
+    if (sessions !== expected.sessions - deleted)
+      throw new Error('A deleted session is still indexed')
     return result
   })
-  const issues = addDamagedFiles(fixture, DEFAULT_TRANSCRIPT_LIMITS.maxRecords)
+  const damaged = addDamagedFiles(fixture, DEFAULT_TRANSCRIPT_LIMITS.maxRecords)
   scans.damagedFiles = await repeatScan(runs, async () => {
     const result = await scan(fixture, profile)
-    assertScan(result, issues, 'Damaged files')
+    assertScan(result, damaged.issues, 'Damaged files')
     return result
   })
+  damaged.remove()
+  // The generator can't say which rows the deleted sessions shared with a fork, so from here on
+  // every scan must repeat what the index holds now.
+  expected = readCounts(profile)
+
+  progress(`rescans with ${ARCHIVE_MONTHS} months of archive`)
+  const archivedSessions = ageArchive(profile.archive, ARCHIVE_MONTHS - 1, DERIVED_TABLES)
+  memory.oldArchive = memoryOf(await rescan('Memory with an old archive', { watchMemory: true }))
+  scans.unchangedOldArchive = await repeatScan(runs, () => rescan('Rescan with an old archive'))
+  databases.oldArchive = databaseSizes(profile)
+  queries.oldArchive = await measureQueries(fixture, profile, { withDiscovery: false })
   profile.close()
 
   return {
