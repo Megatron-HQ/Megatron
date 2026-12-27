@@ -175,7 +175,7 @@ export interface TranscriptLimits {
   maxRetainedBytes: number
 }
 
-const DEFAULT_TRANSCRIPT_LIMITS: TranscriptLimits = {
+export const DEFAULT_TRANSCRIPT_LIMITS: TranscriptLimits = {
   maxRecords: 200_000,
   maxRetainedBytes: 128 * 1024 * 1024
 }

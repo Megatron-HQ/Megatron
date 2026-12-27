@@ -105,7 +105,7 @@ export function claudeConfig(): ClaudeConfig {
 }
 
 const grantedPaths = new Map<string, string>()
-const MAX_DIRECTORY_ENTRIES = 20_000
+export const MAX_DIRECTORY_ENTRIES = 20_000
 
 // Separate from grantPath so a pick can be classified against existing grants before it becomes
 // readable: registering a pick that ends up skipped would outlive its covering grant's revocation.
