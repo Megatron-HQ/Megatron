@@ -31,6 +31,8 @@ import {
   WhatsNewDotsContext
 } from '@/lib/whats-new'
 import type { WhatsNewAction } from '../../shared/whats-new'
+import type { NavigationTarget } from '../../shared/navigation-target'
+import { pluginKey } from '../../shared/resource'
 import { TREE_WIDTH_DEFAULT } from '@/lib/file-tree'
 import {
   createPluginRows,
@@ -77,8 +79,9 @@ type View =
 type PluginView =
   { kind: 'list' } | { kind: 'detail'; name: string; marketplace: string; context?: PluginContext }
 type McpView = { kind: 'list' } | { kind: 'detail'; id: string }
-type SkillBackTarget = 'inventory' | 'usage-skills' | 'usage-skills-dialog'
-type McpBackTarget = 'inventory' | 'usage-mcp'
+// Where Back leads from a detail page: its own list, the Usage panel that opened it, or that
+// panel's invocation dialog.
+type BackTarget = 'inventory' | 'usage' | 'usage-dialog'
 
 // Real value always arrives from the listSkills IPC round-trip almost immediately; this only
 // covers the brief pre-response instant.
@@ -132,8 +135,8 @@ function App(): React.JSX.Element {
   const [skillInvocationSelection, setSkillInvocationSelection] =
     useState<SkillInvocationSelection | null>(null)
   const [skillInvocationOpen, setSkillInvocationOpen] = useState(false)
-  const [skillBackTarget, setSkillBackTarget] = useState<SkillBackTarget>('inventory')
-  const [mcpBackTarget, setMcpBackTarget] = useState<McpBackTarget>('inventory')
+  const [skillBackTarget, setSkillBackTarget] = useState<BackTarget>('inventory')
+  const [mcpBackTarget, setMcpBackTarget] = useState<BackTarget>('inventory')
   // The row Back left from, so the list it returns to focuses it and scrolls it into view.
   // Only Back sets these; a filter or section change clears them, so every other route to a list
   // starts at row 0.
@@ -158,7 +161,7 @@ function App(): React.JSX.Element {
   useEffect(
     () =>
       window.api.onPluginUpdateProgress((progress) => {
-        const key = `${progress.input.name}@${progress.input.marketplace}`
+        const key = pluginKey(progress.input.name, progress.input.marketplace)
         setPluginUpdateProgress((current) => ({ ...current, [key]: progress }))
       }),
     []
@@ -464,7 +467,7 @@ function App(): React.JSX.Element {
     setMcpFilter(next)
   }
 
-  function openMcpDetail(id: string, backTarget: McpBackTarget): void {
+  function openMcpDetail(id: string, backTarget: BackTarget): void {
     setMcpBackTarget(backTarget)
     setReturnMcpId(null)
     setMcpView({ kind: 'detail', id })
@@ -485,25 +488,12 @@ function App(): React.JSX.Element {
 
   function leaveMcpDetail(): void {
     setMcpView({ kind: 'list' })
-    if (mcpBackTarget === 'usage-mcp') {
+    if (mcpBackTarget === 'usage') {
       setUsagePanel('mcp')
       handleSectionChange('usage')
       return
     }
     if (mcpView.kind === 'detail') setReturnMcpId(mcpView.id)
-  }
-
-  function selectMcpServerFromPalette(id: string): void {
-    handleSectionChange('mcp')
-    // As for plugins: a narrowed filter would make Back land on a list without this server.
-    setMcpFilter({ kind: 'all' })
-    openMcpDetail(id, 'inventory')
-  }
-
-  function openMcpDetailFromUsage(id: string): void {
-    handleSectionChange('mcp')
-    setMcpFilter({ kind: 'all' })
-    openMcpDetail(id, 'usage-mcp')
   }
 
   function handlePluginFilterChange(next: PluginFilter): void {
@@ -512,38 +502,40 @@ function App(): React.JSX.Element {
     setPluginFilter(next)
   }
 
-  function openDetail(skillId: number): void {
-    // Opening a skill detail always means "show me the Skills section" — without
-    // this, selecting a skill from the command palette while on the Plugins tab
-    // sets the view but leaves the Plugins branch rendered, so nothing happens.
-    setSkillBackTarget('inventory')
+  function openDetail(skillId: number, backTarget: BackTarget): void {
+    setSkillBackTarget(backTarget)
     handleSectionChange('skills')
     setView({ kind: 'detail', skillId })
   }
 
-  function openDetailFromAnywhere(skillId: number): void {
-    // Callers that surface a skill from outside the current filtered list (command palette,
-    // context-budget dialog and command palette need the filter cleared, or
-    // "back" from the detail page lands on a list that doesn't contain what was just opened.
-    // Mirrors selectPluginFromPalette. SkillInventory keeps plain openDetail — its rows are
-    // already in-filter, so back should return to that same filtered list.
-    setFilter({ kind: 'all' })
-    openDetail(skillId)
-  }
-
-  function openDetailFromUsage(skillId: number): void {
-    setFilter({ kind: 'all' })
-    setSkillBackTarget('usage-skills')
-    handleSectionChange('skills')
-    setView({ kind: 'detail', skillId })
-  }
-
-  function openDetailFromInvocationDialog(skillId: number): void {
-    setSkillInvocationOpen(false)
-    setFilter({ kind: 'all' })
-    setSkillBackTarget('usage-skills-dialog')
-    handleSectionChange('skills')
-    setView({ kind: 'detail', skillId })
+  // Opens anything from outside its own list, switching section first. The filter is cleared, or
+  // Back would land on a narrowed list without what was just opened. Rows of a list skip this and
+  // open their page directly, so Back returns to the same filtered list.
+  function openTarget(target: NavigationTarget, backTarget: BackTarget = 'inventory'): void {
+    switch (target.kind) {
+      case 'skill':
+        setFilter({ kind: 'all' })
+        openDetail(target.skillId, backTarget)
+        break
+      case 'plugin':
+        handleSectionChange('plugins')
+        setPluginFilter({ kind: 'all' })
+        openPluginDetail(target.name, target.marketplace)
+        break
+      case 'mcp':
+        handleSectionChange('mcp')
+        setMcpFilter({ kind: 'all' })
+        openMcpDetail(target.serverId, backTarget)
+        break
+      case 'section':
+        handleSectionChange(target.section)
+        if (target.section === 'skills') setView({ kind: 'list' })
+        if (target.section === 'plugins') setPluginView({ kind: 'list' })
+        if (target.section === 'mcp') setMcpView({ kind: 'list' })
+        break
+      case 'settings':
+        openSettings(target.pane)
+    }
   }
 
   function showSkillInvocations(selection: SkillInvocationSelection): void {
@@ -565,10 +557,10 @@ function App(): React.JSX.Element {
   function leaveSkillDetail(): void {
     if (skillBackTarget === 'inventory' && view.kind !== 'list') setReturnSkillId(view.skillId)
     setView({ kind: 'list' })
-    if (skillBackTarget === 'usage-skills' || skillBackTarget === 'usage-skills-dialog') {
+    if (skillBackTarget !== 'inventory') {
       setUsagePanel('skills')
       handleSectionChange('usage')
-      if (skillBackTarget === 'usage-skills-dialog') setSkillInvocationOpen(true)
+      if (skillBackTarget === 'usage-dialog') setSkillInvocationOpen(true)
     }
   }
 
@@ -592,14 +584,6 @@ function App(): React.JSX.Element {
         pluginRowKey(pluginView.name, pluginView.marketplace, pluginView.context ?? { kind: 'all' })
       )
     setPluginView({ kind: 'list' })
-  }
-
-  function selectPluginFromPalette(name: string, marketplace: string): void {
-    handleSectionChange('plugins')
-    // The palette searches every plugin, so a narrowed sidebar filter would otherwise send you
-    // "back" from the detail page to a list that doesn't contain what you just opened.
-    setPluginFilter({ kind: 'all' })
-    openPluginDetail(name, marketplace)
   }
 
   function handleViewSkillsForPlugin(pluginName: string): void {
@@ -705,15 +689,10 @@ function App(): React.JSX.Element {
   function showWhatsNewAction(action: WhatsNewAction): void {
     const anchor = action.kind === 'palette' ? undefined : action.anchor
     whatsNew.dismiss(anchor)
-    if (action.kind === 'section') {
-      handleSectionChange(action.section)
-      if (action.section === 'skills') setView({ kind: 'list' })
-      if (action.section === 'plugins') setPluginView({ kind: 'list' })
-      if (action.section === 'mcp') setMcpView({ kind: 'list' })
-      const panel = anchor ? WHATS_NEW_ANCHOR_PANELS[anchor] : null
-      if (panel) setUsagePanel(panel)
-    } else if (action.kind === 'settings') openSettings(action.pane)
-    else setPaletteOpen(true)
+    if (action.kind === 'palette') setPaletteOpen(true)
+    else openTarget(action)
+    const panel = action.kind === 'section' && anchor ? WHATS_NEW_ANCHOR_PANELS[anchor] : null
+    if (panel) setUsagePanel(panel)
     if (anchor) whatsNew.startSpotlight(anchor)
   }
 
@@ -758,7 +737,7 @@ function App(): React.JSX.Element {
         onFilterChange={pickIn(target, handleFilterChange)}
         onFilterSnap={setFilter}
         contextBudget={contextBudget}
-        onSelectSkill={openDetailFromAnywhere}
+        onSelectSkill={(skillId) => openTarget({ kind: 'skill', skillId })}
         skills={skills}
         folders={folders}
         projectCatalog={projectCatalog}
@@ -839,7 +818,7 @@ function App(): React.JSX.Element {
           usesSince={usesSince}
           loading={!skills.length && !scanComplete}
           filter={filter}
-          onSelect={openDetail}
+          onSelect={(skillId) => openDetail(skillId, 'inventory')}
           onOpenSearch={() => setPaletteOpen(true)}
           onManageFolders={manageFolders}
           onGrantFolder={handleAddFolders}
@@ -852,7 +831,7 @@ function App(): React.JSX.Element {
         <PluginDetail
           name={pluginView.name}
           marketplace={pluginView.marketplace}
-          updateProgress={pluginUpdateProgress[`${pluginView.name}@${pluginView.marketplace}`]}
+          updateProgress={pluginUpdateProgress[pluginKey(pluginView.name, pluginView.marketplace)]}
           context={pluginView.context}
           availability={
             pluginView.context?.kind === 'project'
@@ -913,7 +892,7 @@ function App(): React.JSX.Element {
             mcpCheckError && mcpCheckError.projectPath !== null ? mcpCheckError : null
           }
           onActionSuccess={showPluginActionToast}
-          onOpenPlugin={selectPluginFromPalette}
+          onOpenPlugin={(name, marketplace) => openTarget({ kind: 'plugin', name, marketplace })}
           onServerGone={leaveMcpDetail}
           onAddFolders={handleAddFolders}
           onHideFolder={handleHideFolder}
@@ -980,8 +959,8 @@ function App(): React.JSX.Element {
         onSkillWindowChange={changeSkillWindow}
         mcpWindow={usageMcpWindow}
         onMcpWindowChange={setUsageMcpWindow}
-        onSelectSkill={openDetailFromUsage}
-        onSelectMcpServer={openMcpDetailFromUsage}
+        onSelectSkill={(skillId) => openTarget({ kind: 'skill', skillId }, 'usage')}
+        onSelectMcpServer={(serverId) => openTarget({ kind: 'mcp', serverId }, 'usage')}
         onShowInvocations={showSkillInvocations}
       />
     )
@@ -1065,18 +1044,19 @@ function App(): React.JSX.Element {
           open={section === 'usage' && skillInvocationOpen}
           onOpenChange={setSkillInvocationOpen}
           selection={skillInvocationSelection}
-          onSelectSkill={openDetailFromInvocationDialog}
+          onSelectSkill={(skillId) => {
+            setSkillInvocationOpen(false)
+            openTarget({ kind: 'skill', skillId }, 'usage-dialog')
+          }}
         />
       )}
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         skills={skills}
-        onSelect={openDetailFromAnywhere}
         plugins={plugins}
-        onSelectPlugin={selectPluginFromPalette}
         mcpServers={mcpServers}
-        onSelectMcpServer={selectMcpServerFromPalette}
+        onOpenTarget={openTarget}
       />
       <McpCheckDialog
         projectPath={mcpCheckTarget}

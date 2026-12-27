@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/ipc'
 import { getFolderBasename } from './source-name'
 import { isWithinProjectPath, normalizeProjectPath } from '../../../shared/project-path'
+import { pluginKey } from '../../../shared/resource'
 import { projectDisplayLabels } from './project-tree'
 
 // The Plugins section's equivalent of SourceFilter. Scope names follow Claude Code's own
@@ -243,7 +244,7 @@ export function createPluginRows(
           ? {
               skill_count: skillSources.filter(
                 (skill) =>
-                  skill.plugin_name === `${plugin.name}@${plugin.marketplace}` &&
+                  skill.plugin_name === pluginKey(plugin.name, plugin.marketplace) &&
                   installs.some((install) =>
                     isWithinProjectPath(skill.source_path, install.install_path)
                   )
