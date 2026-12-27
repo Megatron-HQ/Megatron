@@ -2,7 +2,7 @@
 
 Owns Megatron's two SQLite files: the index (`megatron.db`, a disposable derived cache) and the
 usage archive (`usage-history.db`, which can never be rebuilt). Covers the driver, the invariants
-the schema encodes, and plugin identity. `CLAUDE.md` stays authoritative for repo-wide decisions;
+the schema encodes, plugin identity, and the resource contract. `CLAUDE.md` stays authoritative for repo-wide decisions;
 the decisions below are locked here.
 
 Table shapes and per-column notes live in `src/main/db/schema.sql` and `usage-archive.ts`.
@@ -103,6 +103,37 @@ caches only, with zero network requests during a scan. A marketplace `installLoc
 `~/.claude/plugins/` stays unresolved until its folder is granted: a manifest is never an implicit
 permission grant. A moving branch ref like `main` is not a version, so without a commit SHA the
 result is `NULL`.
+
+## Resource contract
+
+What skills, plugins and MCP servers share, in types and helpers rather than a framework:
+`src/shared/resource.ts` (identity, scope, read status, finding), `src/main/ingest/read-status.ts`
+(a read's result as a status and a `ScanIssue`) and `src/shared/navigation-target.ts` ("open this").
+Each type keeps its own scanner, tables, precedence and detail page.
+
+- **A key outlives the index.** Anything stored about a resource uses `ResourceRef.key`, never a row
+  id, which a rebuild reassigns. A global or project skill's key is its folder: Windows case
+  and separators don't matter, and a POSIX path is kept as it is. A plugin's is `name@marketplace`,
+  and an MCP server's is the id it already has (`docs/mcp-servers.md`).
+- **A plugin skill's key is its plugin plus its name, not its folder,** which holds the version and
+  changes on every update. Two installed versions therefore share a key. Code holding a row opens it
+  by that row's id; `navigationTargetFor` is for a stored key, and returns null once the resource is
+  gone.
+- **Missing is an answer, denied is a problem.** A file that isn't there raises no issue. A folder
+  Megatron may not read is `needs-access` whether or not the file exists, since it never looked.
+- **Out on purpose:** precedence, enablement and approval differ per type and stay with their owners.
+  A kind or scope level is added with the scanner that needs it, not before.
+
+To add a type, such as agents or hooks:
+
+1. Read its files through `permissions.ts`, and report failures with `scanIssueForRead`.
+2. Add its kind to `ResourceKind`, and a `…Ref` helper whose key comes from what Claude Code calls
+   the resource or where the user keeps it. Test one name in two scopes, two repositories with the
+   same folder name, and Windows case. For a plugin's own agent or hook, use the plugin's identity.
+3. Add a scope helper, with a new `level` only if none fits, and make its findings a
+   `ResourceFinding`.
+4. Add its variant to `NavigationTarget`, its case to `navigationTargetFor`, and its page to
+   `openTarget` in `App.tsx`. The type check catches a missing case in the first, not the second.
 
 ## Usage project identity
 
