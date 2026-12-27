@@ -111,8 +111,8 @@ What skills, plugins and MCP servers share, in types and helpers rather than a f
 Each type keeps its own scanner, tables, precedence and detail page.
 
 - **A key outlives the index.** Anything stored about a resource uses `ResourceRef.key`, never a row
-  id, which a rebuild reassigns. A global or project skill's key is its normalized folder, so
-  Windows case and separators don't matter and POSIX case does. A plugin's is `name@marketplace`,
+  id, which a rebuild reassigns. A global or project skill's key is its folder: Windows case
+  and separators don't matter, and a POSIX path is kept as it is. A plugin's is `name@marketplace`,
   and an MCP server's is the id it already has (`docs/mcp-servers.md`).
 - **A plugin skill's key is its plugin plus its name, not its folder,** which holds the version and
   changes on every update. Two installed versions therefore share a key. Code holding a row opens it

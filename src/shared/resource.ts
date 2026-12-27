@@ -49,6 +49,12 @@ export function mcpServerRef(server: Pick<McpServerRow, 'id'>): ResourceRef {
   return { kind: 'mcp', key: server.id }
 }
 
+// normalizeProjectPath reads `\` as a separator, but a POSIX folder name can hold one. No Windows
+// path starts with a single slash.
+function folderKey(path: string): string {
+  return /^\/(?!\/)/.test(path) ? path : normalizeProjectPath(path)
+}
+
 // A plugin skill's folder holds the plugin's version, so an update would change a key made from it.
 export function skillRef(
   skill: Pick<SkillRow, 'name' | 'source_type' | 'source_path' | 'plugin_name'>
@@ -56,7 +62,7 @@ export function skillRef(
   const identity =
     skill.source_type === 'plugin' && skill.plugin_name !== null
       ? `${skill.plugin_name}:${skill.name}`
-      : normalizeProjectPath(skill.source_path)
+      : folderKey(skill.source_path)
   return { kind: 'skill', key: `${skill.source_type}:${identity}` }
 }
 

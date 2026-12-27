@@ -66,6 +66,12 @@ describe('skillRef', () => {
     expect(keyOf({ source_path: '/home/a/.claude/skills/Deploy' })).not.toBe(keyOf({}))
   })
 
+  it('reads a backslash in a POSIX path as part of the name, not a separator', () => {
+    expect(
+      keyOf({ source_type: 'project', source_path: '/work/a\\b/.claude/skills/deploy' })
+    ).not.toBe(keyOf({ source_type: 'project', source_path: '/work/a/b/.claude/skills/deploy' }))
+  })
+
   it('keeps a plugin skill key when an update moves it to a new version folder', () => {
     const plugin = { source_type: 'plugin', name: 'kit:deploy', plugin_name: 'kit@tools' } as const
     const before = keyOf({ ...plugin, source_path: '/p/cache/tools/kit/1.0.0/skills/deploy' })
