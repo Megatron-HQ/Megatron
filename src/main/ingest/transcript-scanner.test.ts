@@ -2622,6 +2622,46 @@ describe('MCP tool calls', () => {
       expect(calls().map((row) => row.tool_use_id)).toEqual(['toolu_2'])
     })
 
+    // Claude Code deletes expired transcripts all the time, so this has to stay cheap (#101).
+    it.each(['rewritten', 'deleted'])(
+      'reads only transcripts that hold a replay after another is %s',
+      (change) => {
+        const project = join(projectsDir, 'project-a')
+        const everyKind = (sessionId: string, suffix: string): Record<string, unknown>[] => [
+          metaLine({ sessionId }),
+          skillInvocationLine({ sessionId, uuid: `skill-${suffix}` }),
+          mcpCallLine(`toolu-${suffix}`, 'mcp__github__list', { sessionId, uuid: `mcp-${suffix}` }),
+          assistantUsageLine({
+            sessionId,
+            uuid: `turn-${suffix}`,
+            requestId: `request-${suffix}`,
+            message: { ...(assistantUsageLine().message as object), id: `message-${suffix}` }
+          })
+        ]
+        const owner = writeTranscriptFile(project, 'a-owner', everyKind('a-owner', 'shared'))
+        writeTranscriptFile(project, 'b-unrelated', everyKind('b-unrelated', 'other'))
+        const replay = writeTranscriptFile(project, 'c-replay', everyKind('c-replay', 'shared'))
+        writeSubagentTranscriptFile(project, 'b-unrelated', 'agent-other', [
+          assistantUsageLine({ sessionId: 'b-unrelated', isSidechain: true, uuid: 'agent-turn' })
+        ])
+        scanTranscripts(db, projectsDir)
+        if (change === 'deleted') rmSync(owner)
+        else writeFileSync(owner, linesToJsonl([metaLine({ sessionId: 'a-owner' })]))
+        const reads = vi.spyOn(permissions, 'visitAllowedUtf8LinesSync')
+
+        scanTranscripts(db, projectsDir)
+
+        const unchangedReads = reads.mock.calls
+          .map(([path]) => path)
+          .filter((path) => path !== owner)
+        expect([...new Set(unchangedReads)]).toEqual([replay])
+        const owners = (table: string): unknown[] =>
+          db.prepare(`SELECT DISTINCT session_id FROM ${table} ORDER BY 1`).pluck().all()
+        for (const table of ['skill_invocations', 'mcp_tool_calls', 'turn_usage'])
+          expect(owners(table)).toEqual(['b-unrelated', 'c-replay'])
+      }
+    )
+
     it('recovers a replayed call when its first owner no longer holds it', () => {
       const originalFile = writeTranscriptFile(projectDir, 'z-original', [
         metaLine({ sessionId: 'z-original' }),
