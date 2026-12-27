@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "Support report",
+    "highlights": [
+      {
+        "title": "Report a problem without sharing files",
+        "body": "Settings › About can create a support report with versions, scan results, and counts. It leaves out names, paths, and prompts, and sends nothing.",
+        "action": {
+          "kind": "settings",
+          "pane": "about"
+        }
+      }
+    ]
+  },
   "0.7.0": {
     "title": "Back up your usage history",
     "highlights": [

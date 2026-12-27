@@ -1,5 +1,6 @@
 import {
   app,
+  clipboard,
   shell,
   BrowserWindow,
   dialog,
@@ -42,8 +43,14 @@ import {
   usageArchivePath
 } from './db'
 import { removeLeftovers } from './usage-archive-files'
-import { startArchiveTask } from './usage-archive-tasks'
+import { startArchiveTask, type ArchiveRequest, type ArchiveResult } from './usage-archive-tasks'
 import { createUsageHistory, suggestedBackupPath } from './usage-history-service'
+import { mergeProjectFolders } from './support-report'
+import { createSupportReport } from './support-report-service'
+import { createProblemLog } from './problem-log'
+import { createScanRecord } from './scan-record'
+import { probeClaudeCli } from './claude-probe'
+import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
 import {
   getUsageOverviewData,
@@ -207,12 +214,17 @@ const APP_CONTENT_SECURITY_POLICY =
 separateDevDataFolder(app)
 const isPrimaryInstance = claimSingleInstance(app, () => BrowserWindow.getAllWindows())
 
+const problems = createProblemLog()
 if (isPrimaryInstance) securePrivateDataDirectory(app.getPath('userData'), ownedDataFolder(app))
 if (isPrimaryInstance) {
   try {
     removeLeftovers(app.getPath('userData'))
   } catch (error) {
-    console.error('[usage-history] could not remove unfinished files', error)
+    problems.report(
+      'leftover_files_not_removed',
+      '[usage-history] could not remove unfinished files',
+      error
+    )
   }
 }
 const themeStore: ThemeStore = new Store({ name: 'preferences' })
@@ -278,7 +290,7 @@ function reconcileProjectIdentity(): void {
   try {
     projectIdentity.reconcile()
   } catch (error) {
-    console.error('[usage] could not reconcile Usage projects', error)
+    problems.report('project_identity_failed', '[usage] could not reconcile Usage projects', error)
   }
 }
 // Chat titles decorate this IPC result only; the owner persists locations alone.
@@ -296,6 +308,7 @@ let usageComplete = false
 const usageSourceStatus = new Map<string, ScanSourceSummary['status']>()
 let scanSummary: ScanSummary | undefined
 const scanSession = createScanSession()
+const scanRecord = createScanRecord()
 let lastScanFinished: ScanFinished | null = null
 let updates: Updates | null = null
 // Usage history jobs are left out: a backup or restore cut off partway is already safe.
@@ -397,6 +410,7 @@ const scans = createScanController((scope) =>
     (progress) => {
       if (claudeFolder.paused() || claudeFolder.status().state === 'switching') return
       if (progress.type !== 'source-complete') return
+      scanRecord.add([progress.source], new Date().toISOString())
       if (progress.source.name === 'archivePrompts') usageComplete = true
       if (progress.source.name === 'scanTranscripts' || progress.source.name === 'archivePrompts') {
         usageSourceStatus.set(progress.source.name, progress.source.status)
@@ -415,7 +429,18 @@ const scans = createScanController((scope) =>
   )
 )
 
-const archiveTasks = new Set<{ waitForDatabaseLoad: () => void }>()
+const archiveTasks = new Set<{ result: Promise<unknown>; waitForDatabaseLoad: () => void }>()
+async function runArchiveTask<Request extends ArchiveRequest>(
+  request: Request
+): Promise<ArchiveResult<Request>> {
+  const task = startArchiveTask(join(import.meta.dirname, 'usage-archive-worker.js'), request)
+  archiveTasks.add(task)
+  try {
+    return await task.result
+  } finally {
+    archiveTasks.delete(task)
+  }
+}
 const usageHistory = createUsageHistory({
   archivePath: usageArchivePath,
   privateDirectory: app.getPath('userData'),
@@ -425,16 +450,13 @@ const usageHistory = createUsageHistory({
   },
   appVersion,
   now: () => new Date(),
-  run: async (request) => {
-    const task = startArchiveTask(join(import.meta.dirname, 'usage-archive-worker.js'), request)
-    archiveTasks.add(task)
-    try {
-      return await task.result
-    } finally {
-      archiveTasks.delete(task)
-    }
+  run: runArchiveTask,
+  holdScans: async () => {
+    const release = await scans.hold()
+    // A file check still reading the archive would stop Windows from renaming it.
+    await Promise.allSettled([...archiveTasks].map((task) => task.result))
+    return release
   },
-  holdScans: () => scans.hold(),
   startFreshArchive,
   lastBackup: {
     read: () => themeStore.get('usageBackups')?.[basename(usageArchivePath())] ?? null,
@@ -476,7 +498,7 @@ async function scanAndNotify(
     try {
       result = await scans.request({ fresh, scope })
     } catch (error) {
-      console.error('[ingest] scan failed', error)
+      problems.report('scan_failed', '[ingest] scan failed', error)
       result =
         error instanceof ScanWorkerError
           ? error.summary
@@ -485,6 +507,9 @@ async function scanAndNotify(
               completedAt: new Date().toISOString(),
               sources: [{ name: 'scanWorker', status: 'failed', failureReason: 'worker_crash' }]
             }
+      // Finished sources were recorded as they completed; this adds the one that never did.
+      if (error instanceof ScanWorkerError)
+        scanRecord.add(result.sources.slice(-1), result.completedAt)
     }
     const paused = claudeFolder.paused()
     // The renderer gets the summary only; the catalog, findings and gone folders stay in main.
@@ -518,14 +543,22 @@ async function scanAndNotify(
         try {
           themeStore.set('projectFolders', projects)
         } catch (error) {
-          console.error('[ingest] could not save project catalog', error)
+          problems.report(
+            'project_catalog_not_saved',
+            '[ingest] could not save project catalog',
+            error
+          )
         }
       }
       // After the catalog, which the owner reads while it reconciles.
       try {
         projectIdentity.recordScan(findings, goneFolders)
       } catch (error) {
-        console.error('[ingest] could not save Usage project identity', error)
+        problems.report(
+          'project_identity_failed',
+          '[ingest] could not save Usage project identity',
+          error
+        )
       }
     }
     scanComplete = true
@@ -558,7 +591,7 @@ async function askNatively(signal: AbortSignal): Promise<QuitAnswer> {
     })
     return NATIVE_QUIT_ANSWERS[response].answer
   } catch (error) {
-    console.error('[quit] could not ask whether to keep waiting', error)
+    problems.report('quit_question_failed', '[quit] could not ask whether to keep waiting', error)
     return 'wait'
   }
 }
@@ -762,6 +795,17 @@ app.whenReady().then(() => {
     return result.canceled ? [] : result.filePaths
   }
 
+  async function pickSaveFile(
+    sender: Electron.WebContents,
+    options: Electron.SaveDialogOptions
+  ): Promise<string | null> {
+    const window = BrowserWindow.fromWebContents(sender)
+    const result = window
+      ? await dialog.showSaveDialog(window, options)
+      : await dialog.showSaveDialog(options)
+    return result.canceled || !result.filePath ? null : result.filePath
+  }
+
   // Every grant change, so add, narrow and revoke share one ordering: persist first (a failed
   // write leaves access as it was), then update in-memory access, then drop skills no longer
   // readable. Picks are only registered once known not to be covered by another grant.
@@ -780,7 +824,11 @@ app.whenReady().then(() => {
       try {
         unhideForPicks(themeStore, [...selected.keys(), ...selected.values()])
       } catch (error) {
-        console.error('[folders] could not show picked folders again', error)
+        problems.report(
+          'folders_still_hidden',
+          '[folders] could not show picked folders again',
+          error
+        )
       }
       return { folders: change.next, skipped: change.skipped }
     } finally {
@@ -973,7 +1021,13 @@ app.whenReady().then(() => {
     scheduleBackground: () => {
       setImmediate(() => void scanAndNotify('quiet'))
     },
-    reportError: (verb, error) => console.error('[plugins] action verification failed', verb, error)
+    reportError: (verb, error) =>
+      problems.report(
+        'plugin_action_unverified',
+        '[plugins] action verification failed',
+        verb,
+        error
+      )
   })
   secureIpc.handle(IPC_CHANNELS.enablePlugin, (_event, input: PluginActionInput) =>
     pluginActions.run('enable', input)
@@ -1007,7 +1061,7 @@ app.whenReady().then(() => {
     serverStatus: checkMcpServer,
     forgetChecks: forgetMcpChecks,
     reportError: (action, error) =>
-      console.error('[mcp] action verification failed', action, error),
+      problems.report('mcp_action_unverified', '[mcp] action verification failed', action, error),
     addConflict: (name, scope, projectPath) => mcpAddConflict(getDb(), name, scope, projectPath),
     findDeclaration: (name, scope, projectPath) =>
       findMcpDeclaration(getDb(), name, scope, projectPath),
@@ -1086,18 +1140,13 @@ app.whenReady().then(() => {
   )
   secureIpc.handle(IPC_CHANNELS.usageHistoryStatus, () => usageHistory.status())
   secureIpc.handle(IPC_CHANNELS.backUpUsageHistory, (event) =>
-    usageHistory.backUp(async (suggestedName) => {
-      const window = BrowserWindow.fromWebContents(event.sender)
-      const options: Electron.SaveDialogOptions = {
+    usageHistory.backUp((suggestedName) =>
+      pickSaveFile(event.sender, {
         title: 'Back up usage history',
         defaultPath: suggestedBackupPath(suggestedName, () => app.getPath('documents')),
         filters: [{ name: 'Megatron usage backup', extensions: ['db'] }]
-      }
-      const result = window
-        ? await dialog.showSaveDialog(window, options)
-        : await dialog.showSaveDialog(options)
-      return result.canceled || !result.filePath ? null : result.filePath
-    })
+      })
+    )
   )
   secureIpc.handle(IPC_CHANNELS.chooseUsageBackup, (event) =>
     usageHistory.chooseBackup(async () => {
@@ -1257,6 +1306,60 @@ app.whenReady().then(() => {
     updateService.setAutoCheck(enabled)
   )
 
+  const supportReport = createSupportReport({
+    now: () => new Date(),
+    privateDirectory: app.getPath('userData'),
+    // Main writes the clipboard because the window has no permission to.
+    copy: (text) => clipboard.writeText(text),
+    collect: {
+      app: () => ({
+        version: appVersion,
+        packaged: app.isPackaged,
+        platform: process.platform,
+        systemVersion: process.getSystemVersion(),
+        arch: process.arch,
+        translated: app.runningUnderARM64Translation,
+        electronVersion: process.versions.electron
+      }),
+      updates: () => ({ ...updateService.getState(), failure: updateService.failureCode() }),
+      claudeCli: () =>
+        probeClaudeCli({
+          workingDirectory: app.getPath('userData'),
+          held: claudeFolder.cliRefusal() !== null
+        }),
+      claudeFolder: () => claudeFolder.status(),
+      scans: () => ({
+        running: scanSession.current() !== null,
+        last: scanSummary ?? null,
+        sources: scanRecord.sources()
+      }),
+      indexHealth: () => runArchiveTask({ task: 'health', archivePath: getDb().name }),
+      indexCounts: () => readIndexCounts(getDb()),
+      archiveHealth: () => runArchiveTask({ task: 'health', archivePath: usageArchivePath() }),
+      archiveContents: () => runArchiveTask({ task: 'contents', archivePath: usageArchivePath() }),
+      projects: () => ({
+        granted: listAllowedPaths(themeStore).length,
+        hidden: readHiddenProjects(themeStore).length,
+        folders: mergeProjectFolders(
+          projectIdentity.locations(),
+          sanitizeProjectFolders(themeStore.get('projectFolders'))
+        )
+      }),
+      problems: () => problems.counts()
+    }
+  })
+  secureIpc.handle(IPC_CHANNELS.createSupportReport, () => supportReport.create())
+  secureIpc.handle(IPC_CHANNELS.copySupportReport, () => supportReport.copy())
+  secureIpc.handle(IPC_CHANNELS.saveSupportReport, (event) =>
+    supportReport.save((suggestedName) =>
+      pickSaveFile(event.sender, {
+        title: 'Save support report',
+        defaultPath: suggestedBackupPath(suggestedName, () => app.getPath('documents')),
+        filters: [{ name: 'Text file', extensions: ['txt'] }]
+      })
+    )
+  )
+
   secureIpc.handle(IPC_CHANNELS.keepWaitingToQuit, () => quitGuard.keepWaiting())
   secureIpc.handle(IPC_CHANNELS.quitAnyway, () => quitGuard.quitAnyway())
   // Windows reports a shutdown to the window instead (session-end).
@@ -1276,7 +1379,8 @@ app.whenReady().then(() => {
     inventoryWatcher = createInventoryWatcher({
       getRoots: () => inventoryWatchRoots(claudeConfig(), getGrantedPaths()),
       refresh: () => scanAndNotify('quiet', true, 'inventory'),
-      reportError: (error) => console.error('[inventory] watch or refresh failed', error)
+      reportError: (error) =>
+        problems.report('watch_failed', '[inventory] watch or refresh failed', error)
     })
     void scanAndNotify('startup')
   })

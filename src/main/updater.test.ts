@@ -278,6 +278,59 @@ describe('check results', () => {
   })
 })
 
+// The support report gives this code instead of the error, whose text can hold paths and URLs.
+describe('failure code', () => {
+  const coded = (code: string, message = 'C:\\Users\\pat-example'): Error =>
+    Object.assign(new Error(message), { code })
+
+  it.each([
+    [new Error('net::ERR_INTERNET_DISCONNECTED'), 'network'],
+    [coded('ENOTFOUND'), 'network'],
+    [coded('HTTP_ERROR_404'), 'release_unavailable'],
+    [coded('ERR_UPDATER_CHANNEL_FILE_NOT_FOUND'), 'release_unavailable'],
+    [coded('ERR_UPDATER_LATEST_VERSION_NOT_FOUND'), 'release_unavailable'],
+    // electron-updater's GitHub provider wraps a failed release lookup in this one.
+    [coded('ERR_UPDATER_INVALID_RELEASE_FEED'), 'release_unavailable'],
+    [coded('ERR_CHECKSUM_MISMATCH'), 'download_invalid'],
+    [coded('ERR_UPDATER_INVALID_SIGNATURE'), 'download_invalid'],
+    [coded('ENOSPC'), 'disk_full'],
+    [coded('EPERM'), 'file_access'],
+    [coded('SOMETHING_NEW'), 'unexpected'],
+    ['not even an error', 'unexpected']
+  ])('names %s as %s', (error, code) => {
+    const updates = make('win32')
+    updater.emit('error', error)
+    expect(updates.failureCode()).toBe(code)
+  })
+
+  it('is cleared by the next check', () => {
+    const updates = make('win32')
+    expect(updates.failureCode()).toBeNull()
+    updater.emit('error', new Error('net::ERR_FAILED'))
+    updater.emit('checking-for-update')
+    expect(updates.failureCode()).toBeNull()
+  })
+
+  it('tells an app that cannot be replaced from an install that failed', async () => {
+    selfUpdate.blockedBy = 'read-only'
+    const blocked = make('darwin')
+    updater.emit('update-available', { version: '0.1.1' })
+    expect(blocked.failureCode()).toBe('cannot_replace_app')
+
+    selfUpdate.blockedBy = null
+    selfUpdate.lastFailure = 'swap failed'
+    expect(make('darwin').failureCode()).toBe('install_failed')
+
+    selfUpdate.lastFailure = null
+    updater.removeAllListeners()
+    selfUpdate.stage.mockRejectedValueOnce(new Error('bad download'))
+    const failed = make('darwin')
+    updater.emit('update-downloaded', downloaded)
+    await settle()
+    expect(failed.failureCode()).toBe('install_failed')
+  })
+})
+
 describe('schedule', () => {
   it('checks 10 seconds after start, then every 6 hours', () => {
     vi.useFakeTimers()

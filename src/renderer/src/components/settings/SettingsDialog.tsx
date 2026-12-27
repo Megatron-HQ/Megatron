@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ClaudeCodePane } from '@/components/settings/ClaudeCodePane'
 import { SettingRow, SettingsGroup } from '@/components/settings/SettingsGroup'
+import { SupportReportRow } from '@/components/settings/SupportReportRow'
 import { UsageHistoryGroup } from '@/components/settings/UsageHistoryGroup'
 import { settingsTargetId, type SettingsTarget } from '@/lib/settings-target'
 import { useElementGlideHighlight } from '@/lib/use-glide-highlight'
@@ -415,6 +416,7 @@ export function SettingsDialog({
                     Open
                   </Button>
                 </SettingRow>
+                <SupportReportRow />
                 {onShowWhatsNew && (
                   <SettingRow title="What's new" description="Highlights from the latest release.">
                     <Button type="button" variant="outline" size="sm" onClick={onShowWhatsNew}>

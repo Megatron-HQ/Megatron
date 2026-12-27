@@ -79,10 +79,9 @@ describe('usage scan stages', () => {
       getArchive: () => archive
     })
 
-    expect(runAllScans(index, sources).sources).toContainEqual({
-      name: 'archiveTokens',
-      status: 'complete'
-    })
+    expect(runAllScans(index, sources).sources).toContainEqual(
+      expect.objectContaining({ name: 'archiveTokens', status: 'complete' })
+    )
     expect(
       archive.prepare('SELECT source_uuid, skill_name FROM history_skill_invocations').all()
     ).toEqual([{ source_uuid: 'use-1', skill_name: 'grill-me' }])

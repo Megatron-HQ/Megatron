@@ -70,7 +70,6 @@ function readSessionFolders(db: Database.Database): string[] | null {
 const repos = createGitRepos(projectIdentity)
 // Filled by the plugin pass and read by the MCP pass; holds credentials, so it never leaves here.
 const pluginMcpEndpoints = new Map<string, string>()
-let sourceStartedAt = 0
 try {
   const summary = runAllScans(
     database,
@@ -126,10 +125,9 @@ try {
       console.error('[ingest] scan failed', error)
     },
     (progress) => {
-      if (progress.type === 'source-started') sourceStartedAt = Date.now()
-      else
+      if (progress.type === 'source-complete')
         console.info(
-          `[ingest] ${progress.source.name}: ${progress.source.status} (${Date.now() - sourceStartedAt} ms)`
+          `[ingest] ${progress.source.name}: ${progress.source.status} (${progress.source.durationMs} ms)`
         )
       parentPort?.postMessage(progress)
     }

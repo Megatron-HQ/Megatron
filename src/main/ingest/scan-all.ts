@@ -333,6 +333,7 @@ export function runAllScans(
     const name = task.name || 'scan'
     const scan = typeof task === 'function' ? task : task.run
     reportProgress({ type: 'source-started', name })
+    const startedAt = Date.now()
     let discoveredProjects: ScanResult['projects']
     let discoveredFindings: ScanResult['findings']
     try {
@@ -348,11 +349,17 @@ export function runAllScans(
       sources.push({
         name,
         status: result?.status === 'partial' ? 'partial' : 'complete',
+        durationMs: Date.now() - startedAt,
         ...(result?.issues?.length ? { issues: result.issues } : {})
       })
     } catch (error) {
       reportError(error)
-      sources.push({ name, status: 'failed', failureReason: 'scan_error' })
+      sources.push({
+        name,
+        status: 'failed',
+        failureReason: 'scan_error',
+        durationMs: Date.now() - startedAt
+      })
     }
     reportProgress({
       type: 'source-complete',

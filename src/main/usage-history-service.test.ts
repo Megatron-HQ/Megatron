@@ -11,6 +11,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ChosenBackup, UsageHistoryOutcome } from '../shared/usage-archive'
+import { readArchiveContents } from './db/archive-contents'
 import { openUsageArchive } from './db/usage-archive'
 import { archiveHealth, setDamagedArchiveAside } from './usage-archive-files'
 import type { ArchiveRequest } from './usage-archive-tasks'
@@ -38,6 +39,8 @@ async function runHere(request: ArchiveRequest): Promise<unknown> {
   switch (request.task) {
     case 'health':
       return archiveHealth(request.archivePath)
+    case 'contents':
+      return readArchiveContents(request.archivePath)
     case 'back-up':
       return writeBackup(request)
     case 'inspect':

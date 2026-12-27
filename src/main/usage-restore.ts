@@ -11,6 +11,7 @@ import {
 } from 'fs'
 import type { ArchiveSummary } from '../shared/usage-archive'
 import { combineArchives, replaceArchive } from './db/archive-merge'
+import { readArchiveActivity } from './db/archive-contents'
 import { openUsageArchive } from './db/usage-archive'
 import { MAX_SAFE_COST_USD } from './ingest/cost-parser'
 import { DERIVED_TABLES } from './ingest/usage-history'
@@ -220,29 +221,13 @@ function summarize(
   { manifest, shape, hasUnknownData }: CheckedArchive,
   claudeFolder: string
 ): ArchiveSummary {
-  const count = (table: string): number => (shape.has(table) ? countRows(database, table) : 0)
-  const activity = database
-    .prepare(
-      `SELECT MIN(at) AS first, MAX(at) AS last FROM
-         (SELECT typed_at AS at FROM history_prompts UNION ALL SELECT invoked_at FROM history_turns)`
-    )
-    .get() as { first: string | null; last: string | null }
   return {
     createdAt: manifest?.createdAt ?? null,
     appVersion: manifest?.appVersion ?? null,
     claudeFolder: manifest?.claudeFolder ?? null,
     sameClaudeFolder: manifest === null ? null : manifest.claudeFolder === claudeFolder,
     hasUnknownData,
-    firstActivityAt: activity.first,
-    lastActivityAt: activity.last,
-    prompts: database
-      .prepare('SELECT COALESCE(SUM(copies), 0) FROM history_prompts')
-      .pluck()
-      .get() as number,
-    sessions: count('history_sessions'),
-    responses: count('history_turns'),
-    skillUses: count('history_skill_invocations'),
-    mcpCalls: count('history_mcp_calls')
+    ...readArchiveActivity(database, (table) => shape.has(table))
   }
 }
 
