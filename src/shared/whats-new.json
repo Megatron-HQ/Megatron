@@ -1,7 +1,15 @@
 {
   "next": {
-    "title": "Support report",
+    "title": "Report problems more easily",
     "highlights": [
+      {
+        "title": "Report a plugin on GitHub",
+        "body": "A plugin's page can now open a new GitHub issue in its marketplace's repository.",
+        "action": {
+          "kind": "section",
+          "section": "plugins"
+        }
+      },
       {
         "title": "Report a problem without sharing files",
         "body": "Settings › About can create a support report with versions, scan results, and counts. It leaves out names, paths, and prompts, and sends nothing.",

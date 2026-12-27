@@ -32,7 +32,8 @@ Verified against real `~/.claude`:
   can be the literal string `"unknown"`. `scope` is `user`, `project`, or `local`; the last two carry
   `projectPath`. `installPath` is `cache/<marketplace>/<plugin>/<version>`.
 - `plugins/known_marketplaces.json` maps each marketplace name to
-  `{ source: { source, repo }, installLocation, lastUpdated }`.
+  `{ source: { source, repo }, installLocation, lastUpdated }`. A marketplace added by its GitHub
+  address has `{ source: "git", url }` and no `repo` (Claude Code 2.1.358, 2026-12-27).
 - Plugin enablement (`enabledPlugins`) and `skillOverrides` resolve `local > project > user`: user is
   `~/.claude/settings.json`, project is the repo's committed `.claude/settings.json`, local is that
   developer's `.claude/settings.local.json`.

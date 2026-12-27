@@ -1370,6 +1370,20 @@ export const scenarios = [
     }
   },
   {
+    name: 'plugin-detail-report',
+    screen: 'plugin-detail',
+    async run(window, app) {
+      await openPluginsSection(window)
+      await window.getByRole('button', { name: 'User', exact: true }).click()
+      await app.evaluate(() =>
+        globalThis.megatronVisualFixtures.set('plugins:detail', 'plugin-report')
+      )
+      await window.locator('tbody tr').first().click()
+      await window.getByRole('button', { name: 'Report on GitHub', exact: true }).waitFor()
+      await window.getByText(/author may use a different repository/).scrollIntoViewIfNeeded()
+    }
+  },
+  {
     name: 'plugin-update-pending-after-navigation',
     screen: 'plugin-detail',
     async run(window, app) {
