@@ -1379,9 +1379,8 @@ export const scenarios = [
         globalThis.megatronVisualFixtures.set('plugins:detail', 'plugin-report')
       )
       await window.locator('tbody tr').first().click()
-      await window
-        .getByRole('button', { name: 'Report on GitHub', exact: true })
-        .scrollIntoViewIfNeeded()
+      await window.getByRole('button', { name: 'Report on GitHub', exact: true }).waitFor()
+      await window.getByText(/author may use a different repository/).scrollIntoViewIfNeeded()
     }
   },
   {
