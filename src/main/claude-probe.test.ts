@@ -37,6 +37,19 @@ describe('probeClaudeCli', () => {
     expect(await probe()).toMatchObject({ install: 'npm' })
   })
 
+  it.each([
+    '/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe',
+    'C:\\Users\\pat-example\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe'
+  ])('knows the native program inside the npm package: %s', async (executable) => {
+    vi.mocked(resolveClaudeCommand).mockReturnValue({
+      executable,
+      prefixArguments: [],
+      environment: {}
+    })
+    answers({ ok: true, stdout: '2.1.358 (Claude Code)' })
+    expect(await probe()).toEqual({ status: 'found', install: 'npm', version: '2.1.358' })
+  })
+
   it('never runs anything while the Claude Code folder is held or no CLI is found', async () => {
     expect(await probe(true)).toEqual({ status: 'held', install: null, version: null })
     vi.mocked(resolveClaudeCommand).mockReturnValue(null)

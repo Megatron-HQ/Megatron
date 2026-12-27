@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { lstatSync, renameSync, rmSync, writeFileSync } from 'fs'
 import type { SupportReportSave, SupportReportSaveError } from '../shared/support-report'
 import {
   buildSupportReport,
@@ -111,7 +111,9 @@ export function createSupportReport({
   // keeps the old file, and a link is replaced rather than followed into Megatron's own data.
   function write(destination: string, text: string): void {
     assertOutsideDataFolder(destination, privateDirectory)
-    if (!existsSync(destination)) return writeNew(destination, text)
+    // lstat, so a link whose target is gone counts as something to replace.
+    if (lstatSync(destination, { throwIfNoEntry: false }) === undefined)
+      return writeNew(destination, text)
     const partial = `${destination}.${now().getTime()}.partial`
     writeNew(partial, text)
     try {

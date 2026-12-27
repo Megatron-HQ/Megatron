@@ -20,6 +20,9 @@ export interface ProjectIdentityOwner {
   identity(): ProjectIdentity
   // With live availability; the saved status is only a fallback.
   locations(): UsageProjectLocation[]
+  // As the last Scan left them, without touching the disk, which can hang on a lost network drive.
+  // unchecked: granted, but no Scan has looked at it.
+  scannedStatuses(): { path: string; status: UsageProjectLocation['status'] | 'unchecked' }[]
   reconcile(): void
   // `goneFolders`: ungranted folders the Scan proved deleted; undefined is no new evidence.
   recordScan(findings: RepoFindings | undefined, goneFolders?: readonly string[]): void
@@ -59,6 +62,11 @@ export function createProjectIdentity(options: {
     snapshot: () => snapshot,
     identity: () => identity,
     locations: () => refreshUsageProjectAvailability(locations, gone),
+    scannedStatuses: () =>
+      locations.map(({ path, status }) => {
+        if (!isPathAllowed(path)) return { path, status: ungrantedStatus(path, gone) }
+        return { path, status: status === 'needs_access' ? 'unchecked' : status }
+      }),
     reconcile: () => commit(reconciled(locations)),
     recordScan(findings, goneFolders) {
       if (goneFolders) gone = new Set(goneFolders.map(normalizeProjectPath))
@@ -83,16 +91,16 @@ const MAX_PATH_LENGTH = 8192
 const LOCATION_STATUSES = ['available', 'missing', 'unavailable', 'needs_access']
 const REPOSITORY_IDENTITY = /^\d{1,20}:\d{1,20}:-?\d{1,25}$/
 
+function ungrantedStatus(path: string, gone: ReadonlySet<string>): 'missing' | 'needs_access' {
+  return gone.has(normalizeProjectPath(path)) ? 'missing' : 'needs_access'
+}
+
 function refreshUsageProjectAvailability(
   locations: UsageProjectLocation[],
   gone: ReadonlySet<string>
 ): UsageProjectLocation[] {
   return locations.map((entry) => {
-    if (!isPathAllowed(entry.path))
-      return {
-        ...entry,
-        status: gone.has(normalizeProjectPath(entry.path)) ? 'missing' : 'needs_access'
-      }
+    if (!isPathAllowed(entry.path)) return { ...entry, status: ungrantedStatus(entry.path, gone) }
     if (allowedStatSync(entry.path)?.isDirectory()) return { ...entry, status: 'available' }
     const { status } = readAllowedDirectory(entry.path, 1)
     return {

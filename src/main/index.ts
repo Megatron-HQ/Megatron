@@ -43,6 +43,7 @@ import {
   usageArchivePath
 } from './db'
 import { removeLeftovers } from './usage-archive-files'
+import { createArchiveReadGate } from './archive-read-gate'
 import { startArchiveTask, type ArchiveRequest, type ArchiveResult } from './usage-archive-tasks'
 import { createUsageHistory, suggestedBackupPath } from './usage-history-service'
 import { mergeProjectFolders } from './support-report'
@@ -263,7 +264,8 @@ const claudeFolder = createClaudeFolder({
       if (claudeFolder.paused() || claudeFolder.status().state === 'switching') return
       inventoryWatcher?.update()
       void scanAndNotify('announce')
-    })
+    }),
+  reportProblem: problems.report
 })
 setClaudeConfig(claudeFolder.root)
 gateClaude(claudeFolder.cliRefusal)
@@ -429,7 +431,8 @@ const scans = createScanController((scope) =>
   )
 )
 
-const archiveTasks = new Set<{ result: Promise<unknown>; waitForDatabaseLoad: () => void }>()
+const archiveTasks = new Set<{ waitForDatabaseLoad: () => void }>()
+const archiveReads = createArchiveReadGate()
 async function runArchiveTask<Request extends ArchiveRequest>(
   request: Request
 ): Promise<ArchiveResult<Request>> {
@@ -441,6 +444,10 @@ async function runArchiveTask<Request extends ArchiveRequest>(
     archiveTasks.delete(task)
   }
 }
+// The tasks that only look at the archive, and so can run beside anything but a change to it.
+const readArchive = <Request extends Extract<ArchiveRequest, { task: 'health' | 'contents' }>>(
+  request: Request
+): Promise<ArchiveResult<Request>> => archiveReads.read(() => runArchiveTask(request))
 const usageHistory = createUsageHistory({
   archivePath: usageArchivePath,
   privateDirectory: app.getPath('userData'),
@@ -451,11 +458,14 @@ const usageHistory = createUsageHistory({
   appVersion,
   now: () => new Date(),
   run: runArchiveTask,
+  checkHealth: (archivePath) => readArchive({ task: 'health', archivePath }),
   holdScans: async () => {
-    const release = await scans.hold()
-    // A file check still reading the archive would stop Windows from renaming it.
-    await Promise.allSettled([...archiveTasks].map((task) => task.result))
-    return release
+    const releaseScans = await scans.hold()
+    const releaseReads = await archiveReads.hold()
+    return () => {
+      releaseReads()
+      releaseScans()
+    }
   },
   startFreshArchive,
   lastBackup: {
@@ -466,7 +476,8 @@ const usageHistory = createUsageHistory({
         [basename(usageArchivePath())]: at
       })
   },
-  changed: () => void scanAndNotify('announce', true)
+  changed: () => void scanAndNotify('announce', true),
+  reportProblem: problems.report
 })
 
 // The mcp-command-not-found lint's PATH lookup (docs/mcp-servers.md, Lint). Fresh for each read,
@@ -1335,13 +1346,13 @@ app.whenReady().then(() => {
       }),
       indexHealth: () => runArchiveTask({ task: 'health', archivePath: getDb().name }),
       indexCounts: () => readIndexCounts(getDb()),
-      archiveHealth: () => runArchiveTask({ task: 'health', archivePath: usageArchivePath() }),
-      archiveContents: () => runArchiveTask({ task: 'contents', archivePath: usageArchivePath() }),
+      archiveHealth: () => readArchive({ task: 'health', archivePath: usageArchivePath() }),
+      archiveContents: () => readArchive({ task: 'contents', archivePath: usageArchivePath() }),
       projects: () => ({
         granted: listAllowedPaths(themeStore).length,
         hidden: readHiddenProjects(themeStore).length,
         folders: mergeProjectFolders(
-          projectIdentity.locations(),
+          projectIdentity.scannedStatuses(),
           sanitizeProjectFolders(themeStore.get('projectFolders'))
         )
       }),

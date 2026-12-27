@@ -170,6 +170,17 @@ describe('save', () => {
     }
   )
 
+  it.skipIf(process.platform === 'win32')('replaces a link whose target is gone', async () => {
+    const report = make()
+    const text = await report.create()
+    const target = join(folder, 'gone.txt')
+    const destination = join(folder, 'notes.txt')
+    symlinkSync(target, destination)
+    expect(await report.save(async () => destination)).toEqual({ outcome: 'saved' })
+    expect(readFileSync(destination, 'utf8')).toBe(text)
+    expect(existsSync(target)).toBe(false)
+  })
+
   it('leaves no half-written file behind, and logs only the code', async () => {
     const report = make({}, fullDisk)
     await report.create()

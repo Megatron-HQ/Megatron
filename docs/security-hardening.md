@@ -64,14 +64,15 @@ Release and updates section here covers their security consequences.
     of granted, hidden and unreadable folders; how often each known error was logged.
   - Left out: every path, user, project, skill, plugin and server name, URL, environment value,
     prompt, response, argument and error message. Folders read `project-1`, `claude-folder` or
-    `other-folder`. Projects are numbered in the order one report mentions them, so labels can't link
-    two reports.
+    `other-folder`. Projects are numbered in the order one report mentions them, so a label means
+    nothing outside its own report.
   - Main keeps the text it returned for the preview; Copy and Save use that text, and none of the
     three calls takes an argument. Only a native save dialog opened by main names the file, which
     can't be in Megatron's data folder; an existing file or link is replaced, never written
     through. Creating a report runs `claude --version` and makes no network request of its own. Log
     lines hold a section name or a failure code only.
   - A section that fails or takes over 20 seconds reads "unavailable" and the rest still appears.
+    Folder statuses are the last scan's, so an unreachable drive can't hold the report up.
 - Cost aggregation uses objects without prototypes, including inner model buckets.
 
 ### Config root

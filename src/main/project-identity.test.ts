@@ -237,6 +237,28 @@ describe('Usage Projects', () => {
     }
   })
 
+  it('gives the last Scan statuses without looking at the disk', () => {
+    const granted = join(tmpdir(), 'usage-project-never-created')
+    try {
+      grantPath(granted)
+      const { owner, state } = harness()
+      state.projects = [repository(granted), repository('/ungranted')]
+      state.paths = [join(granted, '..', 'usage-project-never-created-too'), '/deleted']
+      owner.recordScan({ worktrees: [], canonicalCheckouts: [] }, ['/deleted'])
+      grantPath(state.paths[0])
+      const status = (path: string): string | undefined =>
+        owner.scannedStatuses().find((entry) => entry.path === path)?.status
+      // Live, this one is missing.
+      expect(status(granted)).toBe('available')
+      expect(status('/ungranted')).toBe('needs_access')
+      expect(status('/deleted')).toBe('missing')
+      // Granted since, so no Scan has looked at it.
+      expect(status(state.paths[0])).toBe('unchecked')
+    } finally {
+      resetGrantedPaths()
+    }
+  })
+
   it('reports an ungranted folder as missing while the last Scan proved it gone', () => {
     const directory = mkdtempSync(join(tmpdir(), 'usage-project-gone-'))
     try {

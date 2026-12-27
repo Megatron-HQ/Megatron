@@ -8,6 +8,9 @@ export type ProblemCode =
   | 'mcp_action_unverified'
   | 'watch_failed'
   | 'quit_question_failed'
+  | 'usage_history_failed'
+  | 'claude_folder_not_remembered'
+  | 'scans_not_suspended'
 
 export interface ProblemCount {
   code: ProblemCode

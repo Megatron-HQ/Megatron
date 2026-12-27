@@ -46,7 +46,11 @@ export interface ScanFacts {
   sources: ScanSourceRecord[]
 }
 
-type FolderStatus = Pick<ProjectFolder, 'path' | 'status'>
+interface FolderStatus {
+  path: string
+  // unchecked: no scan has looked at it since it was granted.
+  status: ProjectFolder['status'] | 'unchecked'
+}
 
 export interface ProjectFacts {
   granted: number
@@ -158,11 +162,12 @@ const SCAN_SOURCES: Known<string> = {
   scanWorker: true
 }
 const FILE_CHECKS: Known<ArchiveHealth> = { ok: true, damaged: true, unavailable: true }
-const PROJECT_STATUSES: Known<ProjectFolder['status']> = {
+const PROJECT_STATUSES: Known<FolderStatus['status']> = {
   available: true,
   unavailable: true,
   missing: true,
-  needs_access: true
+  needs_access: true,
+  unchecked: true
 }
 const PROBLEMS: Known<ProblemCode> = {
   leftover_files_not_removed: true,
@@ -173,7 +178,10 @@ const PROBLEMS: Known<ProblemCode> = {
   plugin_action_unverified: true,
   mcp_action_unverified: true,
   watch_failed: true,
-  quit_question_failed: true
+  quit_question_failed: true,
+  usage_history_failed: true,
+  claude_folder_not_remembered: true,
+  scans_not_suspended: true
 }
 
 function known(codes: Partial<Record<string, true>>, value: unknown): string {
@@ -207,22 +215,28 @@ const inBrackets = (text: string | null): string => (text === null ? '' : ` (${t
 
 type FolderLabel = (path: unknown) => string
 
+// Upwards from the path, so a nested project is told apart from the one around it.
+function closestRoot(path: string, roots: ReadonlySet<string>): string | null {
+  let folder = path
+  while (!roots.has(folder || '/')) {
+    const parentEnd = folder.lastIndexOf('/')
+    if (parentEnd === -1) return null
+    folder = folder.slice(0, parentEnd)
+  }
+  return folder || '/'
+}
+
 // Numbered in the order the report mentions them, so two reports can't be matched by their labels.
 function createFolderLabels(folders: FolderStatus[], claudeFolder: string | null): FolderLabel {
-  const roots = folders.map(({ path }) => normalizeProjectPath(path))
-  if (claudeFolder !== null) roots.push(normalizeProjectPath(claudeFolder))
-  // Longest first, so a nested project is told apart from the one around it.
-  roots.sort((a, b) => b.length - a.length)
+  const roots = new Set(folders.map(({ path }) => normalizeProjectPath(path)))
+  if (claudeFolder !== null) roots.add(normalizeProjectPath(claudeFolder))
   const labels = new Map<string, string>()
   if (claudeFolder !== null) labels.set(normalizeProjectPath(claudeFolder), 'claude-folder')
   let projects = 0
   return (path) => {
     if (typeof path !== 'string') return 'other-folder'
-    const wanted = normalizeProjectPath(path)
-    const root = roots.find(
-      (root) => wanted === root || wanted.startsWith(root.endsWith('/') ? root : `${root}/`)
-    )
-    if (root === undefined) return 'other-folder'
+    const root = closestRoot(normalizeProjectPath(path), roots)
+    if (root === null) return 'other-folder'
     const label = labels.get(root) ?? `project-${++projects}`
     labels.set(root, label)
     return label

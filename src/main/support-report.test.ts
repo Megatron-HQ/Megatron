@@ -333,6 +333,33 @@ describe('size', () => {
   })
 })
 
+describe('folder labels', () => {
+  // Comparing every issue with every folder takes minutes at this size and would freeze the app.
+  it('finds the closest folder quickly among thousands', () => {
+    const folders = Array.from({ length: 20_000 }, (_, index) => ({
+      path: `/work/folder-${index}`,
+      status: 'available' as const
+    }))
+    const text = report({
+      projects: {
+        granted: 1,
+        hidden: 0,
+        folders: [...folders, { path: '/', status: 'unchecked' }]
+      },
+      scans: scansWith([
+        ...folders.map((_, index): ScanIssue => ({
+          code: 'link_unapproved',
+          path: `/work/folder-7/deep/link-${index}`
+        })),
+        { code: 'scan_limit', path: '/elsewhere' }
+      ])
+    })
+    expect(text).toContain('link_unapproved: 20000 (project-1)')
+    expect(text).toContain('scan_limit: 1 (project-2)')
+    expect(text).toContain('unchecked: 1 (project-2)')
+  })
+})
+
 describe('mergeProjectFolders', () => {
   it('lists each folder once and leaves out Claude app chats', () => {
     const chat =

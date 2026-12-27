@@ -40,6 +40,8 @@ function SupportReportBody(): React.JSX.Element {
     queryFn: () => window.api.createSupportReport(),
     staleTime: Infinity,
     gcTime: 0,
+    // Works offline: a failed update check is a reason to open this.
+    networkMode: 'always',
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false

@@ -27,6 +27,7 @@ let clock: number
 let claudeFolder: string
 let lastBackup: string | null
 let events: string[]
+let problems: string[]
 let beforeRun: (request: ArchiveRequest) => void | Promise<void>
 let history: UsageHistory
 // The one the open confirmation shows.
@@ -61,6 +62,7 @@ beforeEach(() => {
   claudeFolder = '/home/ada/.claude'
   lastBackup = null
   events = []
+  problems = []
   beforeRun = () => undefined
   selection = 0
   history = createUsageHistory({
@@ -70,6 +72,7 @@ beforeEach(() => {
     appVersion: '0.7.0',
     now: () => new Date((clock += 1000)),
     run: runHere as never,
+    checkHealth: (path) => runHere({ task: 'health', archivePath: path }) as never,
     holdScans: async () => {
       events.push('hold')
       return () => void events.push('release')
@@ -79,7 +82,8 @@ beforeEach(() => {
       return setDamagedArchiveAside(archivePath, now)
     },
     lastBackup: { read: () => lastBackup, write: (at) => void (lastBackup = at) },
-    changed: () => void events.push('changed')
+    changed: () => void events.push('changed'),
+    reportProblem: (code) => void problems.push(code)
   })
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -102,6 +106,15 @@ function prompts(): unknown {
   }
 }
 const pick = async (): Promise<string> => chosen
+
+it('reports a failed job as a problem, and a cancelled one as none', async () => {
+  expect(await history.backUp(async () => null)).toEqual({ outcome: 'canceled' })
+  expect(problems).toEqual([])
+  writeFileSync(chosen, DAMAGED)
+  expect(await history.chooseBackup(pick)).toMatchObject({ outcome: 'failed' })
+  expect(problems).toEqual(['usage_history_failed'])
+})
+
 async function choose(): Promise<ChosenBackup> {
   const choice = await history.chooseBackup(pick)
   if (choice.outcome === 'chosen') selection = choice.selection
