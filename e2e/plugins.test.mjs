@@ -167,6 +167,45 @@ e2eTest(
   }
 )
 
+// The second is what `claude plugin marketplace add https://github.com/…` records.
+for (const [description, marketplaceSource] of [
+  ['by name', { source: 'github', repo: 'fixture-org/plugins' }],
+  ['by address', { source: 'git', url: 'https://github.com/fixture-org/plugins.git' }]
+]) {
+  e2eTest(
+    `reports a problem to the repository of a GitHub marketplace added ${description}`,
+    { plugins: [DEMO], marketplaceSource },
+    async (session) => {
+      const { window } = session
+      await openPlugin(window, 'demo')
+      await text(window, 'fixture-org/plugins').waitFor()
+      await button(window, 'Report on GitHub').click()
+      const opened = await waitUntil(async () => {
+        const opens = await session.takeExternalOpens()
+        return opens.length > 0 && opens
+      }, 'the issue page to open')
+      assert.deepEqual(opened, [
+        { name: 'openExternal', target: 'https://github.com/fixture-org/plugins/issues/new' }
+      ])
+    }
+  )
+}
+
+for (const [description, marketplaceSource] of [
+  ['is not on GitHub', { source: 'git', url: 'https://git.example.com/fixture-org/plugins.git' }],
+  ['names an invalid repository', { source: 'github', repo: 'fixture-org/plugins/../../other' }]
+]) {
+  e2eTest(
+    `offers no report when the marketplace ${description}`,
+    { plugins: [DEMO], marketplaceSource },
+    async ({ window }) => {
+      await openPlugin(window, 'demo')
+      await button(window, 'Uninstall').waitFor()
+      assert.equal(await window.getByRole('button', { name: /report/i }).count(), 0)
+    }
+  )
+}
+
 e2eTest('runs one action at a time for an install', { plugins: [DEMO] }, async (session) => {
   const { fixture, window } = session
   await session.grantProject()
