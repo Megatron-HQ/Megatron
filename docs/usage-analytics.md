@@ -126,7 +126,11 @@ these; this is why cost reads `cost-state` rather than computing it.
      relative and the fork are in two counters: a source at $2, a fork at $3, and a fork of that fork
      at $3.50 read as $4.50 once the middle one was gone. The replies both transcripts hold are a lower
      bound for what they share, so the one that starts later starts after them instead. The cost of
-     those replies is split by output tokens, so the total is an estimate.
+     those replies is split by output tokens, so the total is an estimate. A saved total whose
+     overlap no transcript shows any more keeps its amount and is only called an estimate. In a rare
+     case that marks a correct total: a deleted fork whose background requests used as much output as
+     an earlier reply of a relative looks the same. Accepted, because the other choice is showing some
+     wrong totals as exact.
 
    Rejected: counting the max or dominant counter (a real `--fork-session` experiment produced a
    branch whose counter sits under its sibling's on every field, so dominance mistakes it for an
