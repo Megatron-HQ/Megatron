@@ -34,7 +34,7 @@ interface PluginInstallEntry {
 }
 
 interface MarketplaceEntry {
-  source?: { repo?: unknown }
+  source?: { repo?: unknown; url?: unknown }
   installLocation?: unknown
 }
 
@@ -42,6 +42,17 @@ interface MarketplacePluginManifestEntry {
   name?: unknown
   version?: unknown
   source?: unknown
+}
+
+const GITHUB_REPOSITORY_URL =
+  /^(?:https:\/\/(?:[^/@]*@)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/i
+
+// `marketplace add owner/repo` records `repo`; adding the same repository by its address records
+// only a git `url`, which can hold a token, so nothing but `owner/repo` is kept from it.
+function marketplaceRepository(source: MarketplaceEntry['source']): string | null {
+  if (typeof source?.repo === 'string') return source.repo
+  if (typeof source?.url !== 'string') return null
+  return GITHUB_REPOSITORY_URL.exec(source.url)?.[1] ?? null
 }
 
 function shortCommitSha(value: unknown): string | null {
@@ -454,8 +465,7 @@ export function scanPluginRegistry(
         continue
       }
       const { name, marketplace } = splitPluginKey(key)
-      const marketplaceRepo = marketplaceEntries[marketplace]?.source?.repo
-      const repo = typeof marketplaceRepo === 'string' ? marketplaceRepo : null
+      const repo = marketplaceRepository(marketplaceEntries[marketplace]?.source)
       const marketplaceEntry = getMarketplaceEntry(marketplace, name)
       const availableVersion =
         marketplaceEntry === null || marketplaceEntry === 'unavailable'

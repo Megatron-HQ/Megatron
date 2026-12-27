@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "Report a broken plugin",
+    "highlights": [
+      {
+        "title": "Report a plugin on GitHub",
+        "body": "A plugin's page can now open a new GitHub issue in its marketplace's repository.",
+        "action": {
+          "kind": "section",
+          "section": "plugins"
+        }
+      }
+    ]
+  },
   "0.7.0": {
     "title": "Back up your usage history",
     "highlights": [
