@@ -281,6 +281,29 @@ describe('readings the archive does not hold yet', () => {
     expect(overview().models.last24h).toEqual(responses)
   })
 
+  // Without start times only the session a chain ends in counts, so nothing starts from the middle one.
+  it('count a chain of continued sessions without start times like the archive does', () => {
+    const unstamped = (
+      id: string,
+      replies: Array<[string, number]>,
+      usd: number,
+      next?: string
+    ): object[] => [
+      ...conversation(id, replies, { usd, out: usd * 100 }).slice(0, -1),
+      { ...counter(id, { usd, out: usd * 100 }), startTime: undefined },
+      ...(next ? [session(id).continuedIn(next)] : [])
+    ]
+    scan({ one: unstamped('one', [['t1', 100]], 1) })
+    readTranscripts({
+      one: unstamped('one', [['t1', 100]], 1, 'two'),
+      two: unstamped('two', [['t2', 100]], 2, 'three'),
+      three: unstamped('three', [['t3', 100]], 3)
+    })
+    expect(dayUsd()).toBeCloseTo(3, 9)
+    save()
+    expect(dayUsd()).toBeCloseTo(3, 9)
+  })
+
   // Background requests make cost and output tokens disagree: t1 cost $2, t2 $5, the fork $1.
   it('start a fork from what its source had reached, not from what was archived', () => {
     scan({ source: SOURCE })
@@ -474,6 +497,15 @@ describe('cost recorded for only part of a session', () => {
     expect(cost().last24h.hasPartialCost).toBe(true)
     expect(partialHours()).toEqual([true, false, true])
     expect(overview().skills.last24h.attribution.hasPartialCost).toBe(true)
+  })
+
+  it('is never rounded up in the skills total', () => {
+    scan({
+      late: [...late.slice(0, -1), counter('late', { usd: 1.996, out: 300, startMinute: 120 })]
+    })
+    const { totalEstimatedCostCents, rows } = overview().skills.last24h.attribution
+    expect(totalEstimatedCostCents).toBe(199)
+    expect(rows.reduce((all, row) => all + row.estimatedCostCents, 0)).toBe(199)
   })
 
   it('is told apart from an estimate, which may be too high', () => {

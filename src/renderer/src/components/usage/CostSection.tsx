@@ -11,7 +11,7 @@ import { Punchcard } from './Punchcard'
 import { ProjectRankedList } from './ProjectRankedList'
 import { SpendBar } from './SpendBar'
 import { formatModelName, formatUsd } from './chart-utils'
-import { isMinimumCost, MISSING_COST_NOTE } from './minimum-usd'
+import { atLeastUsd, isMinimumCost, MISSING_COST_NOTE } from './minimum-usd'
 
 const formatDollars = (value: number): string => formatUsd(value, { cents: true })
 
@@ -146,7 +146,7 @@ export function CostSection({
                 value: day.costUsd,
                 weekday: day.weekday,
                 partial: day.partial,
-                isMinimum: isMinimumCost(day)
+                minimumLabel: isMinimumCost(day) ? atLeastUsd(day.costUsd) : undefined
               }))}
               formatValue={formatDollars}
               onSelectDay={(day, trigger) => {

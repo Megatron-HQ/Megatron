@@ -15,7 +15,7 @@ export interface DayStripDatum {
   value: number
   weekday: number // 0 = Sunday, server-computed — never re-parsed from `date`
   partial?: boolean
-  isMinimum?: boolean // the value is a floor
+  minimumLabel?: string // shown for a value that is only a floor
 }
 
 interface DayStripProps {
@@ -43,8 +43,7 @@ export function DayStrip({
   const [hovered, setHovered] = useState<number | null>(null)
   const max = Math.max(1, ...data.map((d) => d.value))
   const wide = days <= 7
-  const valueLabel = (day: DayStripDatum): string =>
-    `${day.isMinimum ? 'at least ' : ''}${formatValue(day.value)}`
+  const valueLabel = (day: DayStripDatum): string => day.minimumLabel ?? formatValue(day.value)
 
   return (
     <div className="relative">

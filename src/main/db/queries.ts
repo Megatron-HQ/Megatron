@@ -1282,6 +1282,9 @@ function reduceSkillStatsWindow(
   }
 }
 
+// Sums of recorded cost can end a hair below the amount they add up to.
+const CENT_ROUNDING_EPSILON = 0.0001
+
 function getSkillCostAttribution(
   costs: KnownCosts,
   skillTargets: SkillTargets,
@@ -1311,7 +1314,11 @@ function getSkillCostAttribution(
   }
   const rawRows = [...bySkill.values()]
   const totalCostUsd = rawRows.reduce((sum, row) => sum + row.estimated_cost_usd, 0)
-  const targetCents = Math.round(totalCostUsd * 100)
+  const hasPartialCost = [...contributing.values()].some((lineage) => lineage.isPartial)
+  // Shown after "at least", which rounding up would make false.
+  const targetCents = hasPartialCost
+    ? Math.floor(totalCostUsd * 100 + CENT_ROUNDING_EPSILON)
+    : Math.round(totalCostUsd * 100)
   const rounded = rawRows.map((row) => {
     const exactCents = row.estimated_cost_usd * 100
     return { row, cents: Math.floor(exactCents), remainder: exactCents - Math.floor(exactCents) }
@@ -1369,7 +1376,7 @@ function getSkillCostAttribution(
     trackedSessionCount: contributing.size,
     hasUnknownModelCost: [...contributing.values()].some((lineage) => lineage.hasUnknownModelCost),
     hasEstimatedCost: [...contributing.values()].some((lineage) => lineage.isEstimate),
-    hasPartialCost: [...contributing.values()].some((lineage) => lineage.isPartial),
+    hasPartialCost,
     hasUndatedCost,
     rows
   }

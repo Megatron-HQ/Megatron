@@ -15,8 +15,14 @@ export function isMinimumCost({
 // Sums of recorded cost can end a hair below the amount they add up to.
 const ROUNDING_EPSILON = 0.000001
 
-// The hero numeral after "At least": rounding up would make that false, and so would `<$1`.
+const floorToCents = (amount: number): string =>
+  `$${(Math.floor(amount * 100 + ROUNDING_EPSILON) / 100).toFixed(2)}`
+
+// Rounding up after "at least" would make it false.
+export const atLeastUsd = (amount: number): string => `at least ${floorToCents(amount)}`
+
+// The hero numeral after "At least", where `<$1` would be false too.
 export function formatMinimumUsd(amount: number): string {
-  if (amount < 1) return `$${(Math.floor(amount * 100 + ROUNDING_EPSILON) / 100).toFixed(2)}`
+  if (amount < 1) return floorToCents(amount)
   return `$${Math.floor(amount + ROUNDING_EPSILON).toLocaleString()}`
 }

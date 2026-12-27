@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMinimumUsd, isMinimumCost } from './minimum-usd'
+import { atLeastUsd, formatMinimumUsd, isMinimumCost } from './minimum-usd'
 
 describe('isMinimumCost', () => {
   it.each([
@@ -8,6 +8,16 @@ describe('isMinimumCost', () => {
     ['nothing is missing', false, false, false]
   ])('when %s', (_when, hasPartialCost, hasEstimatedCost, expected) => {
     expect(isMinimumCost({ hasPartialCost, hasEstimatedCost })).toBe(expected)
+  })
+})
+
+describe('atLeastUsd', () => {
+  it.each([
+    [1.996, 'at least $1.99'],
+    [2.9999999999, 'at least $3.00'],
+    [0.29, 'at least $0.29']
+  ])('never says more than %d', (amount, label) => {
+    expect(atLeastUsd(amount)).toBe(label)
   })
 })
 

@@ -331,6 +331,8 @@ function addUnsavedGrowth(
     for (const reading of [...counters.filter(isSaved), ...unsaved]) {
       const previous = earlierReading(stored, reading)
       const part = unsavedPart(reading, stored, relatives, reading.session_id === head, replies)
+      // Nothing can start from a reading that isn't counted.
+      if (part === null && !previous) continue
       // A later fork is compared with where this one started, not with what it grew by.
       relatives.push({ ...reading, ...(previous ? keepStart(reading, previous) : part) })
       if (part === null) continue
