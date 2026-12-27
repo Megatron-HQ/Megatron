@@ -521,6 +521,37 @@ describe('scanPluginRegistry', () => {
     })
   })
 
+  // Claude Code 2.1.358 stores a marketplace added by its GitHub address as a git URL, with no `repo`.
+  it.each([
+    ['an HTTPS address', 'https://github.com/org/repo.git', 'org/repo'],
+    ['an HTTPS address without .git', 'https://github.com/org/repo', 'org/repo'],
+    ['a www address', 'https://www.github.com/org/repo/', 'org/repo'],
+    ['an SSH address', 'git@github.com:org/repo.git', 'org/repo'],
+    ['an ssh:// address', 'ssh://git@github.com/org/repo.git', 'org/repo'],
+    ['an address holding a token', 'https://user:secret@github.com/org/repo.git', 'org/repo'],
+    ['another host', 'https://gitlab.com/org/repo.git', null],
+    ['a lookalike host', 'https://github.com.example.com/org/repo.git', null],
+    ['GitHub in another host’s path', 'https://example.com/@github.com/org/repo.git', null],
+    ['a file inside a repository', 'https://github.com/org/repo/blob/main/marketplace.json', null],
+    ['an address with a query', 'https://github.com/org/repo.git?token=secret', null],
+    ['an address with a fragment', 'https://github.com/org/repo#secret', null],
+    ['a value that is not text', 7, null]
+  ])('resolves the repo of a marketplace added by %s', (_label, url, expected) => {
+    writeInstalledPlugins({
+      version: 2,
+      plugins: {
+        'plugin-a@market-1': [
+          { scope: 'user', installPath: join(tmpDir, 'install-a'), version: '1.0.0' }
+        ]
+      }
+    })
+    writeMarketplaces({ 'market-1': { source: { source: 'git', url } } })
+
+    scanPluginRegistry(db, pluginsDir)
+
+    expect(allRegistry()[0].marketplace_repo).toBe(expected)
+  })
+
   it('sets repo to NULL when the marketplace is missing from known_marketplaces.json', () => {
     writeInstalledPlugins({
       version: 2,
