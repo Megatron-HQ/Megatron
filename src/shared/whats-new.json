@@ -1,6 +1,6 @@
 {
   "next": {
-    "title": "Cost and effort history",
+    "title": "Cost history and plugin reports",
     "highlights": [
       {
         "title": "Cost and effort history stays",
@@ -8,6 +8,14 @@
         "action": {
           "kind": "section",
           "section": "usage"
+        }
+      },
+      {
+        "title": "Report a plugin on GitHub",
+        "body": "A plugin's page can now open a new GitHub issue in its marketplace's repository.",
+        "action": {
+          "kind": "section",
+          "section": "plugins"
         }
       }
     ]
