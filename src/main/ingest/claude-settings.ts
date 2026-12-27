@@ -7,6 +7,7 @@ import {
   readAllowedFile
 } from '../permissions'
 import type { ScanIssue } from '../../shared/ipc'
+import { scanIssueForRead } from './read-status'
 
 export type JsonReadStatus = 'ok' | 'missing' | 'unavailable' | 'invalid'
 
@@ -110,13 +111,10 @@ export function readPluginEnablement(
   for (const [index, snapshot] of snapshots.entries()) {
     if (index > 0 && projectIssue) continue
     if (isKnownSettings(snapshot)) continue
-    issues.push({
-      code: !isPathAllowed(paths[index])
-        ? 'permission_required'
-        : (snapshot.reason ??
-          (snapshot.status === 'unavailable' ? 'source_unavailable' : 'settings_invalid')),
-      path: paths[index]
-    })
+    // A file that parsed but isn't shaped like settings has no read problem of its own.
+    issues.push(
+      scanIssueForRead(paths[index], snapshot) ?? { code: 'settings_invalid', path: paths[index] }
+    )
   }
   const known = issues.length === 0
   const merged = new Map<string, boolean>()
