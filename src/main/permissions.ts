@@ -208,6 +208,7 @@ export function inspectCliCandidate(
   if (!isAbsolute(candidate) || candidate.startsWith('\\\\')) return null
   try {
     const canonical = realpathSync(candidate)
+    if (canonical.startsWith('\\\\')) return null
     const normalized = normalizeFsPath(canonical)
     if (
       excludedDirectories.some((directory) => {
