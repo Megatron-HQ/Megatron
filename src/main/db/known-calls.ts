@@ -117,11 +117,13 @@ const INDEX_RESPONSES = `
 
 // The archive keeps the largest token counts it saw, and a response's first model and time.
 const ARCHIVED_RESPONSES = `
-  SELECT a.model, COALESCE(tu.effort, f.effort) AS effort,
-    MAX(a.output_tokens, COALESCE(tu.output_tokens, 0)) AS output_tokens, a.invoked_at
+  SELECT a.model, COALESCE(tu.effort, same.effort, f.effort) AS effort,
+    MAX(a.output_tokens, COALESCE(tu.output_tokens, same.output_tokens, 0)) AS output_tokens,
+    a.invoked_at
   FROM ${ARCHIVE_SCHEMA}.history_turns a
   LEFT JOIN ${ARCHIVE_SCHEMA}.history_turn_facts f ON f.logical_turn_key = a.logical_turn_key
-  LEFT JOIN turn_usage tu ON tu.logical_turn_key = a.logical_turn_key`
+  LEFT JOIN turn_usage tu ON tu.logical_turn_key = a.logical_turn_key
+  LEFT JOIN turn_usage same ON tu.logical_turn_key IS NULL AND same.source_uuid = a.source_uuid`
 
 // A parenthesized subquery with model, effort (NULL when not recorded), output_tokens and
 // invoked_at: every model response Megatron knows of, once. The archive may hold one under another

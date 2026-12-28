@@ -176,8 +176,10 @@ function continuedCounter(
 
 // The index knows no source for a fork first read after Claude Code deleted the session it came from.
 // The archive still does: a fork copies every reply of its source, so of the deleted sessions with
-// the same start, the source is the largest whose archived replies it all holds. The replies the
-// archive has never seen are the fork's own, so its counter must have grown by at least those.
+// the same start, the source is the largest whose archived replies it all holds. Its counter must
+// have grown by at least the replies the source can't have had: those the archive has never seen, and
+// those from after the source's last one, which another fork may have had archived. An earlier reply
+// filed under another session proves nothing, since the source can be a fork that copied it.
 function deletedSources(
   index: Database.Database,
   archive: Database.Database,
@@ -200,12 +202,16 @@ function deletedSources(
     .prepare('SELECT logical_turn_key FROM history_turns WHERE session_id = ?')
     .pluck()
   const isArchived = archive.prepare('SELECT 1 FROM history_turns WHERE logical_turn_key = ?')
+  const lastReplyAt = archive
+    .prepare('SELECT MAX(invoked_at) FROM history_turns WHERE session_id = ?')
+    .pluck()
   const { repliesOf, holds } = knownReplies(index, archive)
   const hasRoomForNewReplies = (reading: SessionCounter, source: SessionCounter): boolean => {
+    const sourceEnd = lastReplyAt.get(source.session_id) as string
     const fresh = repliesOf(reading.session_id).filter(
       (reply) =>
         reply.invoked_at >= reading.counter_start &&
-        isArchived.get(reply.logical_turn_key) === undefined
+        (reply.invoked_at > sourceEnd || isArchived.get(reply.logical_turn_key) === undefined)
     )
     const recordedBy = (counter: SessionCounter, model: string): Amounts =>
       counter.models.find((candidate) => candidate.model === model)?.recorded ?? NOTHING

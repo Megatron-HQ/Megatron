@@ -161,7 +161,9 @@ export function CostSection({
               byHourWeekday={window.byHourWeekday}
               byHour={window.byHour}
               byWeekday={window.byWeekday}
-              formatValue={formatDollars}
+              formatValue={(value) =>
+                isMinimumCost(window) && value > 0 ? atLeastUsd(value) : formatDollars(value)
+              }
             />
           </ChartBlock>
         </>

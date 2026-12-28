@@ -3098,7 +3098,8 @@ export const scenarios = [
     name: `cost-partial-${theme}`,
     screen: 'usage',
     async run(window, app) {
-      if (theme === 'dark') await setDarkTheme(window)
+      await window.evaluate((selected) => window.api.setTheme(selected), theme)
+      await window.reload()
       await showPartialCost(app)
       await openUsagePanel(window, 'Cost')
       await window.getByText(/^At least/).waitFor()

@@ -200,8 +200,9 @@ So:
    non-terminal in its chain.
 5. Cost history starts with the first session that has a recorded cost of its own, not one only
    continued by such a session, and the Cost panel names that date.
-   Megatron keeps cost since v0.7.1; what a transcript deleted before that recorded is gone. Its session
-   counts under point 3, and its responses show no effort ("Not recorded"), never a zero.
+   Megatron keeps cost since v0.7.1; what a transcript deleted before that recorded is gone. If an
+   older version had archived its session, that counts under point 3 and its responses show no effort
+   ("Not recorded"), never a zero. A transcript Megatron never read counts nowhere.
 
 ## Per-skill cost attribution
 

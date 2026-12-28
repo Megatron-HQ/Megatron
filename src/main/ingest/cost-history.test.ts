@@ -238,6 +238,26 @@ describe('what a session inherited', () => {
     expect(saved()).toEqual({ usd: 4, estimate: 1 })
   })
 
+  // The same misfit, with b1 archived already under a fork that recorded no cost. All of them used $5:
+  // $2 for t1, $2 for b1 and $1 for what fork-a did in the background.
+  it('is not taken from one that leaves no room for a reply another fork had', () => {
+    const forkB: Array<[string, number]> = [
+      ['t1', 200],
+      ['b1', 200]
+    ]
+    scan({ 'fork-a': conversation('fork-a', [['t1', 200]], { usd: 3, out: 300 }) })
+    scan({ 'fork-c': conversation('fork-c', forkB, { usd: 0, out: 0 }) })
+    scan({
+      'fork-a': null,
+      'fork-c': null,
+      'fork-b': conversation('fork-b', forkB, { usd: 4, out: 400 })
+    })
+    for (let scans = 0; scans < 2; scans++) {
+      expect(saved()).toEqual({ usd: 5, estimate: 1 })
+      scan()
+    }
+  })
+
   // Three forks of a source nobody read. The largest is certain; what the others add is not.
   it('never drops below the largest fork when another one is read later', () => {
     const fork = (id: string, own: number): object[] =>

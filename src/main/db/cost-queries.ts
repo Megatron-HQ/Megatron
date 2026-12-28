@@ -35,7 +35,8 @@ function summarizeShares(
   for (const row of rows) {
     const model = row.model ?? UNATTRIBUTED_COST_MODEL
     models.set(model, (models.get(model) ?? 0) + row.costUsd)
-    projects.set(row.lineage.project, (projects.get(row.lineage.project) ?? 0) + row.costUsd)
+    const project = row.project ?? row.lineage.project
+    projects.set(project, (projects.get(project) ?? 0) + row.costUsd)
     sessions.add(row.lineageId)
     totalCostUsd += row.costUsd
     hasUnknownModelCost ||= row.lineage.hasUnknownModelCost

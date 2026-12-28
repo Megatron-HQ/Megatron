@@ -244,9 +244,17 @@ describe('model responses', () => {
     attachUsageArchive(index, archivePath)
     expect(efforts()).toEqual([
       { effort: 'medium', output: 10 },
-      { effort: null, output: 20 },
+      { effort: 'high', output: 20 },
       { effort: 'high', output: 20 }
     ])
+  })
+
+  it('take the larger output from the index under another key too', () => {
+    indexResponse('k1', 'u1', 'high')
+    index.prepare('UPDATE turn_usage SET output_tokens = 500').run()
+    archivedResponse('another-key', 'u1', 'low')
+    attachUsageArchive(index, archivePath)
+    expect(efforts()).toEqual([{ effort: 'high', output: 500 }])
   })
 })
 

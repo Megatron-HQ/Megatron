@@ -43,6 +43,7 @@ export interface CostShare {
   model: string | null
   allocatedAt: string
   costUsd: number
+  project?: string // when it isn't the lineage's: a fork counted with a deleted source until archived
 }
 
 export interface KnownSession {
@@ -297,6 +298,17 @@ function unsavedTurns(
   return byModel
 }
 
+// The project the archive will file an index lineage under: that of the session it ends in, unless
+// the archive already ends it in one whose transcript is gone.
+function projectOnceArchived(
+  head: string,
+  costs: KnownCosts,
+  isIndexed: (sessionId: string) => boolean
+): string {
+  const archived = costs.lineages.get(costs.lineageOf.get(head) ?? '')
+  return archived && !isIndexed(archived.id) ? archived.project : costs.sessions.get(head)!.project
+}
+
 // For an index lineage the archive already counts a session of, adds only what the counters grew by
 // since, placed at the replies the archive has not seen. Returns the lineages it holds nothing of.
 function addUnsavedGrowth(
@@ -311,6 +323,8 @@ function addUnsavedGrowth(
   const unknown = new Map<string, string[]>()
   const replies = knownReplies(db, db)
   const placed = new Set<string>()
+  const indexed = new Set(db.prepare('SELECT session_id FROM sessions_meta').pluck().all())
+  const isIndexed = (id: string): boolean => indexed.has(id)
   let partial: ReturnType<typeof partialReader> | undefined
   for (const [head, members] of held) {
     const counters = members.flatMap((id) => readings.get(id) ?? [])
@@ -327,7 +341,12 @@ function addUnsavedGrowth(
     const unsaved = counters
       .filter((reading) => !isSaved(reading))
       .sort((a, b) => a.total_cost_usd - b.total_cost_usd)
-    for (const id of members) if (!costs.lineageOf.has(id)) costs.lineageOf.set(id, target)
+    const project = projectOnceArchived(head, costs, isIndexed)
+    for (const id of members) {
+      const archived = costs.lineages.get(costs.lineageOf.get(id) ?? '')
+      if (!archived) costs.lineageOf.set(id, target)
+      else if (isIndexed(archived.id)) costs.lineages.set(archived.id, { ...archived, project })
+    }
     for (const reading of [...counters.filter(isSaved), ...unsaved]) {
       const previous = earlierReading(stored, reading)
       const part = unsavedPart(reading, stored, relatives, reading.session_id === head, replies)
@@ -339,7 +358,7 @@ function addUnsavedGrowth(
       partial ??= partialReader(db, db, stored)
       const is_partial = partial(reading, previous)
       const lineageId = costs.lineageOf.get(reading.session_id) ?? target
-      addPart(costs, lineageId, { ...part, is_partial }, since, () =>
+      addPart(costs, { id: lineageId, project }, { ...part, is_partial }, since, () =>
         unsavedTurns(db, reading.session_id, placed)
       )
     }
@@ -349,7 +368,7 @@ function addUnsavedGrowth(
 
 function addPart(
   costs: KnownCosts,
-  lineageId: string,
+  { id: lineageId, project }: Pick<KnownLineage, 'id' | 'project'>,
   part: SessionCounter,
   since: string,
   turns: () => Map<string, WeightedTurn[]>
@@ -372,7 +391,8 @@ function addPart(
     isPartial: lineage.isPartial || part.is_partial === 1
   })
   for (const { amount, ...share } of timed)
-    if (share.allocatedAt >= since) costs.shares.push({ ...share, lineageId, costUsd: amount })
+    if (share.allocatedAt >= since)
+      costs.shares.push({ ...share, lineageId, project, costUsd: amount })
 }
 
 export function readKnownCosts(db: Database.Database, since: string): KnownCosts {

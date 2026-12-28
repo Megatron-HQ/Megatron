@@ -281,6 +281,31 @@ describe('readings the archive does not hold yet', () => {
     expect(overview().models.last24h).toEqual(responses)
   })
 
+  it.each<[string, Files, Files]>([
+    [
+      'a session continued in another folder',
+      { source: SOURCE },
+      { source: continued, next: inFolder('/synthetic/new', next) }
+    ],
+    [
+      'a fork in another folder',
+      { source: SOURCE },
+      { 'fork-a': inFolder('/synthetic/new', FORK_A) }
+    ],
+    [
+      'a fork in another folder whose source went at once',
+      { source: SOURCE },
+      { source: null, 'fork-a': inFolder('/synthetic/new', FORK_A) }
+    ]
+  ])('count under the same project as once archived: %s', (_name, saved, unsaved) => {
+    scan(saved)
+    readTranscripts(unsaved)
+    const before = cost().last24h.byProject
+    save()
+    expect(before).toEqual(cost().last24h.byProject)
+    expect(before.map((row) => row.project)).toContain('/synthetic/new')
+  })
+
   // Without start times only the session a chain ends in counts, so nothing starts from the middle one.
   it('count a chain of continued sessions without start times like the archive does', () => {
     const unstamped = (
