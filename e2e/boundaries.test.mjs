@@ -297,7 +297,13 @@ e2eTest(
     const { window, fixture } = session
     await startHeldChange(session)
     const exited = await session.startQuitting()
-    await button(window, 'Quit anyway').click()
+    // Megatron can be gone before Playwright sees its own click finish. exited() tells whether it
+    // quit cleanly, and it would still be waiting for the change had the click not arrived.
+    await button(window, 'Quit anyway')
+      .click()
+      .catch((error) => {
+        if (!error.message.includes('has been closed')) throw error
+      })
     await exited()
     assert.equal(demoEnabled(fixture), true)
   }
