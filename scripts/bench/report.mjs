@@ -14,7 +14,7 @@ const SCAN_LABELS = {
 const QUERY_LABELS = {
   skillsList: 'Skills list',
   usageOverview: 'Usage overview',
-  usageCalendar: 'Usage calendar, one year',
+  usageCalendar: 'Usage calendar',
   usageMcp: 'Usage of MCP servers',
   mcpList: 'MCP servers list',
   pluginsList: 'Plugins list',
@@ -113,6 +113,12 @@ function sizeReport(result, budgets) {
   ]
 }
 
+const reportedBy = ({ issues, failed, partial }) => [
+  ...new Set(issues),
+  ...failed.map((name) => `${name} failed`),
+  ...partial.map((name) => `${name} partial`)
+]
+
 function limitsReport({ probes, limits }) {
   return [
     '### Limits, reached on purpose',
@@ -125,7 +131,7 @@ function limitsReport({ probes, limits }) {
         probe.error ? 'failed' : formatMs(probe.wallMs),
         probe.error ? 'unknown' : `${formatMb(probe.heapMb)} of ${limits.heapMb} MB`,
         `${probe.indexedSessions} of ${probe.sessions}`,
-        probe.error ?? ([...new Set([...probe.issues, ...probe.failed])].join(', ') || 'nothing')
+        probe.error ?? (reportedBy(probe).join(', ') || 'nothing')
       ])
     )
   ]

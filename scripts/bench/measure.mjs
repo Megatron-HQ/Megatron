@@ -190,6 +190,7 @@ async function scan(folders, profile, { watchMemory = false } = {}) {
       sources,
       issues: result.sources.flatMap(({ issues = [] }) => issues.map(({ code }) => code)).sort(),
       failed: result.sources.filter(({ status }) => status === 'failed').map(({ name }) => name),
+      partial: result.sources.filter(({ status }) => status === 'partial').map(({ name }) => name),
       heapMb: toMb(peak.heap),
       memoryMb: toMb(peak.rss - memoryBefore)
     }

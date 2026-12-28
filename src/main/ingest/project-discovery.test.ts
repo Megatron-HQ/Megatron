@@ -102,6 +102,23 @@ describe('missing project paths through aliases', () => {
   })
 })
 
+describe('large folder trees', () => {
+  // Resolving a path checks every folder above it, and a tree can hold 50,000 folders.
+  it('resolves an ordinary folder once, while reading it', () => {
+    const folders = ['one', 'two', join('two', 'nested')].map((name) => join(root, name))
+    for (const folder of folders) mkdirSync(folder)
+    const read = vi.spyOn(permissions, 'readAllowedDirectoryEntries')
+    const resolved = vi.spyOn(permissions, 'allowedRealpathSync')
+
+    discoverProjects([root])
+
+    for (const folder of folders) {
+      expect(read).toHaveBeenCalledWith(folder)
+      expect(resolved).not.toHaveBeenCalledWith(folder)
+    }
+  })
+})
+
 describe('hidden projects', () => {
   let shown: string
   let hidden: string
