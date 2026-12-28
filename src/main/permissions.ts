@@ -202,7 +202,8 @@ const UNAPPROVED_TARGET = 'EUNAPPROVEDTARGET'
 // Never grant these executable locations to the skill/file-viewing permission set.
 export function inspectCliCandidate(
   candidate: string,
-  excludedDirectories: string[]
+  excludedDirectories: string[],
+  minimumBytes = 0
 ): string | null {
   if (!isAbsolute(candidate) || candidate.startsWith('\\\\')) return null
   try {
@@ -226,7 +227,8 @@ export function inspectCliCandidate(
       })
     )
       return null
-    return statSync(canonical).isFile() ? canonical : null
+    const stats = statSync(canonical)
+    return stats.isFile() && stats.size >= minimumBytes ? canonical : null
   } catch {
     return null
   }
