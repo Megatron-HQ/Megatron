@@ -239,7 +239,7 @@ export function discoverProjects(
         })
       return
     }
-    // Not resolved again: that is most of the walk's time in a large tree (docs/performance.md).
+    // Not resolved again: that added a third to the walk of a large tree (docs/performance.md).
     const { canonical } = directory
     if (canonical === undefined) {
       unavailable(directoryPath)
