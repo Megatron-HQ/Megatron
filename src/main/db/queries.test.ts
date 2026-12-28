@@ -969,6 +969,40 @@ describe('listSkills usage aggregation', () => {
     expect(listSkills(db, identity)[0]).toMatchObject({ total_invocations: 1 })
   })
 
+  // An archive keeps years of uses, and the list is read on the main process (docs/performance.md).
+  it('matches repeated uses from one folder to a project once, however many there are', () => {
+    let pathLookups = 0
+    const register = db.function.bind(db)
+    db.function = ((name: string, implementation: (path: unknown) => unknown) =>
+      register(name, (path: unknown) => {
+        pathLookups++
+        return implementation(path)
+      })) as typeof db.function
+    insertSkill('deploy', { source_type: 'project', project_root: '/repo' })
+    insertSession('sess-1', '/repo/packages/web')
+    const use = (day: number): void =>
+      insertInvocation({
+        source_uuid: `u${day}`,
+        session_id: 'sess-1',
+        skill_name: 'deploy',
+        invoked_at: `2026-08-${String(day).padStart(2, '0')}T00:00:00.000Z`
+      })
+
+    use(1)
+    listSkills(db, identity)
+    const lookupsForOneUse = pathLookups
+    for (let day = 2; day <= 20; day++) use(day)
+    pathLookups = 0
+    const [skill] = listSkills(db, identity)
+
+    expect(skill).toMatchObject({
+      total_invocations: 20,
+      last_invoked_at: '2026-08-20T00:00:00.000Z'
+    })
+    expect(lookupsForOneUse).toBeGreaterThan(0)
+    expect(pathLookups).toBe(lookupsForOneUse)
+  })
+
   it('counts a session whose cwd exactly equals the project root', () => {
     insertSkill('deploy', { source_type: 'project', project_root: '/repo' })
     insertSession('sess-1', '/repo')
