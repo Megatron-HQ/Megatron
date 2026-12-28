@@ -14,9 +14,10 @@ Release and updates section here covers their security consequences.
   bundled `out/preload/index.cjs` is the generated-output exception required by Electron.
 - Plugin actions require validated identifiers, an enumerated scope, a matching indexed install,
   known enablement, and permission for a recorded project directory. Writes use Claude's CLI,
-  resolved to an absolute executable outside the project and launched without a shell. Trusted npm
-  installs run through an absolute Node executable and CLI entry. Relative, empty, network and
-  project-owned PATH candidates are excluded; Node startup injection variables are removed. Threat:
+  resolved to an absolute executable outside the project and launched without a shell. A
+  trusted npm install runs its native program directly, or an older one's CLI entry through an
+  absolute Node executable. Relative, empty, network and project-owned PATH candidates are excluded,
+  also when a link leads there; Node startup injection variables are removed. Threat:
   plugin actions run with a repository as their working directory, and a cloned repository can
   ship its own `claude` executable or poison `PATH` to be run in its place.
 - MCP actions (`claude mcp remove`, `reset-project-choices`, `logout`) take the same CLI path. IPC
