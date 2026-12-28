@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -98,12 +98,19 @@ function McpAddForm({
   const [problem, setProblem] = useState<string | null>(null)
   const [unconfirmed, setUnconfirmed] = useState(false)
   const form = useRef<HTMLFormElement>(null)
+  const confirmation = useRef<HTMLDivElement>(null)
   const errors = submitted ? mcpAddDraftErrors(draft) : {}
   const stdio = draft.transport === 'stdio'
   const literal = hasLiteralValues(draft)
   const projectFile = draft.projectPath
     ? `${draft.projectPath.replace(/[\\/]+$/, '')}${draft.projectPath.includes('\\') ? '\\' : '/'}.mcp.json`
     : '.mcp.json'
+
+  // The confirmation replaces the fields, and Enter submits from one of them, so without this its
+  // text would go unread and focus would be lost with the field.
+  useEffect(() => {
+    if (confirming) confirmation.current?.focus()
+  }, [confirming])
 
   function update(fields: Partial<McpAddDraft>): void {
     setDraft((current) => ({ ...current, ...fields }))
@@ -127,6 +134,8 @@ function McpAddForm({
     event.preventDefault()
     if (saving || unconfirmed) return
     setSubmitted(true)
+    // Pasting is optional, so an old paste error must not take focus from the field that blocks.
+    setPasteError(null)
     const input = mcpAddInput(draft)
     if (
       Object.keys(mcpAddDraftErrors(draft)).length > 0 ||
@@ -203,7 +212,7 @@ function McpAddForm({
             </p>
           )}
           {unconfirmed ? null : confirming ? (
-            <div className="space-y-2 text-sm">
+            <div ref={confirmation} tabIndex={-1} className="space-y-2 text-sm outline-none">
               {draft.scope === 'project' && (
                 <p>
                   Claude Code will add <strong>{draft.name.trim()}</strong> to{' '}
@@ -236,13 +245,19 @@ function McpAddForm({
                       id={`${id}-paste`}
                       rows={3}
                       className={`${FIELD_CLASS} resize-y font-mono`}
+                      aria-invalid={Boolean(pasteError)}
+                      aria-describedby={describedBy(pasteError && errorId(`${id}-paste`))}
                       value={paste}
                       onChange={(event) => setPaste(event.target.value)}
                       spellCheck={false}
                       autoComplete="off"
                     />
                     {pasteError && (
-                      <p role="alert" className="text-xs text-destructive">
+                      <p
+                        id={errorId(`${id}-paste`)}
+                        role="alert"
+                        className="text-xs text-destructive"
+                      >
                         {pasteError}
                       </p>
                     )}
@@ -260,7 +275,10 @@ function McpAddForm({
                   autoComplete="off"
                   spellCheck={false}
                   aria-invalid={Boolean(errors.name)}
-                  aria-describedby={`${id}-name-note`}
+                  aria-describedby={describedBy(
+                    errors.name && errorId(`${id}-name`),
+                    draft.name.trim() && `${id}-name-note`
+                  )}
                 />
                 {draft.name.trim() && (
                   <p
@@ -309,6 +327,7 @@ function McpAddForm({
                     className={`${FIELD_CLASS} h-9`}
                     value={draft.projectPath ?? ''}
                     aria-invalid={Boolean(projectError)}
+                    aria-describedby={describedBy(projectError && errorId(`${id}-project`))}
                     onChange={(event) => update({ projectPath: event.target.value || null })}
                   >
                     <option value="">Choose a folder</option>
@@ -335,6 +354,7 @@ function McpAddForm({
                       autoComplete="off"
                       spellCheck={false}
                       aria-invalid={Boolean(errors.command)}
+                      aria-describedby={describedBy(errors.command && errorId(`${id}-command`))}
                     />
                   </AddField>
                   <AddField id={`${id}-args`} label="Arguments">
@@ -359,6 +379,7 @@ function McpAddForm({
                     autoComplete="off"
                     spellCheck={false}
                     aria-invalid={Boolean(errors.url)}
+                    aria-describedby={describedBy(errors.url && errorId(`${id}-url`))}
                   />
                 </AddField>
               )}
@@ -400,6 +421,12 @@ function McpAddForm({
   )
 }
 
+const errorId = (fieldId: string): string => `${fieldId}-error`
+
+function describedBy(...ids: (string | false | null | undefined)[]): string | undefined {
+  return ids.filter(Boolean).join(' ') || undefined
+}
+
 function AddField({
   id,
   label,
@@ -416,7 +443,7 @@ function AddField({
       <Label htmlFor={id}>{label}</Label>
       {children}
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p id={errorId(id)} role="alert" className="text-xs text-destructive">
           {error}
         </p>
       )}
@@ -471,6 +498,7 @@ function ValueFields({
                   autoComplete="off"
                   spellCheck={false}
                   aria-invalid={Boolean(error)}
+                  aria-describedby={describedBy(error && errorId(nameId))}
                 />
               </AddField>
               <AddField id={valueId} label={entry.literal ? 'Literal value' : 'Variable reference'}>
@@ -483,6 +511,7 @@ function ValueFields({
                   autoComplete="off"
                   spellCheck={false}
                   aria-invalid={Boolean(error)}
+                  aria-describedby={describedBy(error && errorId(nameId))}
                 />
               </AddField>
               <Button
@@ -504,7 +533,7 @@ function ValueFields({
               Use a literal value
             </label>
             {error && (
-              <p role="alert" className="text-xs text-destructive">
+              <p id={errorId(nameId)} role="alert" className="text-xs text-destructive">
                 {error}
               </p>
             )}

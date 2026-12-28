@@ -49,7 +49,9 @@ export function CommandPalette({
     >
       <CommandInput placeholder="Search skills, plugins, MCP servers, projects..." />
       <CommandList>
-        <CommandEmpty>Nothing found.</CommandEmpty>
+        <CommandEmpty>
+          <span role="status">Nothing found.</span>
+        </CommandEmpty>
         <CommandGroup heading="Plugins">
           {plugins.map((plugin) => (
             <CommandItem

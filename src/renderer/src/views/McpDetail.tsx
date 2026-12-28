@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -660,6 +660,7 @@ function Connection({
   projectCheckError: { projectPath: string | null; message: string } | null
 }): React.JSX.Element {
   const resolveProjectLabel = useProjectLabel()
+  const id = useId()
   const projects = projectPathsOf(detail)
   const statusIn = (path: string): McpServerDetail['projectStatuses'][number] | undefined =>
     detail.projectStatuses.find((entry) => entry.projectPath === path)
@@ -673,13 +674,14 @@ function Connection({
             <McpConnectionBadge live={detail.server.liveStatus} />
           </li>
         )}
-        {projects.map((path) => {
+        {projects.map((path, index) => {
+          const projectId = `${id}-${index}`
           const status = statusIn(path)
           const availability = projectAvailability(path)
           const checking = checkingProject === path
           return (
             <li key={path} className="flex min-w-0 items-center gap-2">
-              <span title={path} className="min-w-0 truncate">
+              <span id={projectId} title={path} className="min-w-0 truncate">
                 <ProjectName label={resolveProjectLabel(path)} />
               </span>
               <McpConnectionBadge
@@ -687,6 +689,7 @@ function Connection({
               />
               {availability === 'available' ? (
                 <TextLink
+                  aria-describedby={projectId}
                   onClick={() => onCheckProject(path)}
                   disabled={checkingProject !== null}
                   className="flex shrink-0 items-center gap-1 text-[11px]"
@@ -776,6 +779,7 @@ function Declarations({
   declarations: McpDeclarationDetail[]
 } & DeclarationActionState): React.JSX.Element | null {
   const resolveProjectLabel = useProjectLabel()
+  const id = useId()
   if (declarations.length === 0) return null
   return (
     <section className="flex flex-col gap-2">
@@ -795,14 +799,20 @@ function Declarations({
               className="flex flex-col gap-1.5 rounded-md border border-border px-3 py-2"
             >
               <div className="flex min-w-0 items-center gap-2 text-[13px]">
-                <span className="shrink-0 font-medium">{SCOPE_LABEL[declaration.scope]}</span>
+                <span id={`${id}-${index}`} className="shrink-0 font-medium">
+                  {SCOPE_LABEL[declaration.scope]}
+                </span>
                 {declaration.plugin && (
                   <span className="truncate text-muted-foreground">
                     {declaration.plugin.name}@{declaration.plugin.marketplace}
                   </span>
                 )}
                 {declaration.projectPath && (
-                  <span title={declaration.projectPath} className="min-w-0 truncate">
+                  <span
+                    id={`${id}-${index}-project`}
+                    title={declaration.projectPath}
+                    className="min-w-0 truncate"
+                  >
                     <ProjectName label={resolveProjectLabel(declaration.projectPath)} />
                   </span>
                 )}
@@ -820,6 +830,7 @@ function Declarations({
                       void window.api.revealMcpSource(serverId, declaration.sourcePath!)
                     }
                     title={declaration.sourcePath}
+                    aria-describedby={`${id}-${index} ${id}-${index}-project`}
                     className="ml-auto flex shrink-0 items-center gap-1 text-[11px]"
                   >
                     <FolderOpen aria-hidden="true" className="size-3" />
@@ -884,6 +895,7 @@ function DeclarationActions({
   serverId: string
   declaration: McpDeclarationDetail
 } & DeclarationActionState): React.JSX.Element | null {
+  const resolveProjectLabel = useProjectLabel()
   const plugin = declaration.plugin
   if (plugin !== null)
     return (
@@ -909,8 +921,10 @@ function DeclarationActions({
     pendingKind === kind ? <Loader2 className="animate-spin" /> : <Idle />
   const ownFailure = failure?.cardKey === key ? failure : null
   const loginRef = actions.login && changeable ? mcpLoginRef(serverId, declaration) : null
+  // Every declaration repeats these buttons, so the group says which one they act on.
+  const groupLabel = `${SCOPE_LABEL[declaration.scope]} declaration${projectPhrase(declaration.projectPath, resolveProjectLabel)}`
   return (
-    <div className="flex flex-col gap-1.5">
+    <div role="group" aria-label={groupLabel} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <Button
           type="button"
@@ -1014,21 +1028,30 @@ function Tools({ tools }: { tools: McpToolUsage[] }): React.JSX.Element | null {
     <section className="flex flex-col gap-2">
       <Caption label="Tools used" count={tools.length} />
       <div className="overflow-hidden rounded-md bg-muted px-3 py-2">
-        <table className="w-full table-fixed text-[12px]">
+        <table aria-label="Tools used" className="w-full table-fixed text-[12px]">
           <thead>
             <tr className="text-left text-[11px] text-muted-foreground">
-              <th className="w-auto py-1 font-medium">Tool</th>
-              <th className="w-[70px] py-1 text-right font-medium">Calls</th>
-              <th className="w-[70px] py-1 text-right font-medium">Errors</th>
-              <th className="w-[70px] py-1 text-right font-medium max-[1000px]:hidden">Refused</th>
+              <th scope="col" className="w-auto py-1 font-medium">
+                Tool
+              </th>
+              <th scope="col" className="w-[70px] py-1 text-right font-medium">
+                Calls
+              </th>
+              <th scope="col" className="w-[70px] py-1 text-right font-medium">
+                Errors
+              </th>
+              <th scope="col" className="w-[70px] py-1 text-right font-medium max-[1000px]:hidden">
+                Refused
+              </th>
               <th
+                scope="col"
                 className="w-[100px] py-1 text-right font-medium"
                 title="Estimated from the characters each call returned"
               >
                 Returned
               </th>
               {/* Wide enough for "59 minutes ago" in mono, so a row never wraps to two lines. */}
-              <th className="w-[130px] py-1 text-right font-medium max-[1000px]:hidden">
+              <th scope="col" className="w-[130px] py-1 text-right font-medium max-[1000px]:hidden">
                 Last used
               </th>
             </tr>

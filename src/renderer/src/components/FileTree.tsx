@@ -171,108 +171,115 @@ export function FileTree({
   const highlightId = hoveredId ?? focusedId
   const highlightIndex = highlightId ? rows.findIndex((row) => row.node.id === highlightId) : -1
 
-  if (rows.length === 0) {
-    return (
-      <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-        {searchQuery.trim() ? `No files match "${searchQuery.trim()}"` : 'No files found.'}
-      </div>
-    )
-  }
-
+  const isEmpty = rows.length === 0
+  // Stays in the page while the tree shows: a screen reader can miss text that arrives together
+  // with its region.
   return (
-    <div
-      ref={containerRef}
-      role="tree"
-      aria-label="Skill files"
-      className="relative flex-1 overflow-auto py-1"
-      onMouseLeave={onMouseLeave}
-    >
-      <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
-        {highlightIndex >= 0 && (
-          <motion.div
-            className="absolute inset-x-1 z-0 rounded-md bg-accent"
-            initial={false}
-            animate={{ top: highlightIndex * ROW_HEIGHT, height: ROW_HEIGHT }}
-            transition={transition}
-          />
-        )}
-        {/* Rows on screen when the viewer mounts ride its enter; rows a folder expand or a scroll
-            mounts later fade in. */}
-        <AnimatePresence initial={false}>
-          {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-            const row = rows[virtualRow.index]
-            const { node, siblingIndex, siblingCount } = row
-            const isOpen = node.isDirectory && expandedIds.has(node.id)
-            const isSelected = !node.isDirectory && node.file?.relativePath === selectedPath
-            const Icon = node.isDirectory ? null : resolveFileIcon(node.label)
-
-            return (
-              <motion.div
-                key={node.id}
-                className="absolute inset-x-0 z-10"
-                style={{ top: virtualRow.start, height: ROW_HEIGHT }}
-                initial={reduceMotion ? false : { opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={reduceMotion ? { duration: 0 } : ENTER}
-              >
-                <button
-                  ref={(el) => {
-                    if (el) rowRefs.current.set(node.id, el)
-                    else rowRefs.current.delete(node.id)
-                  }}
-                  type="button"
-                  role="treeitem"
-                  aria-expanded={node.isDirectory ? isOpen : undefined}
-                  aria-selected={isSelected}
-                  aria-level={node.depth + 1}
-                  aria-posinset={siblingIndex + 1}
-                  aria-setsize={siblingCount}
-                  tabIndex={focusedId === node.id ? 0 : -1}
-                  style={{ paddingLeft: BASE_PADDING + node.depth * INDENT_SIZE }}
-                  onClick={() => activateNode(node)}
-                  onFocus={() => setFocusedId(node.id)}
-                  onMouseEnter={() => setHoveredId(node.id)}
-                  onKeyDown={(event) => handleRowKeyDown(event, row, virtualRow.index)}
-                  className={cn(
-                    'flex h-full w-full items-center gap-1.5 truncate pr-3 text-left font-mono text-[13px] focus-visible:outline-none',
-                    isSelected ? 'font-medium text-foreground' : 'text-muted-foreground',
-                    'hover:text-foreground focus-visible:text-foreground'
-                  )}
-                >
-                  {node.isDirectory ? (
-                    <>
-                      <motion.span
-                        className="inline-flex shrink-0"
-                        animate={{ rotate: isOpen ? 90 : 0 }}
-                        transition={
-                          reduceMotion
-                            ? { duration: 0 }
-                            : { type: 'spring', stiffness: 500, damping: 30 }
-                        }
-                      >
-                        <ChevronRight className="size-3.5" />
-                      </motion.span>
-                      {isOpen ? (
-                        <FolderOpen className="size-3.5 shrink-0" />
-                      ) : (
-                        <Folder className="size-3.5 shrink-0" />
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <span className="inline-block size-3.5 shrink-0" />
-                      {Icon && <Icon className="size-3.5 shrink-0" />}
-                    </>
-                  )}
-                  <span className="truncate" title={node.label}>
-                    {node.label}
-                  </span>
-                </button>
-              </motion.div>
-            )
-          })}
-        </AnimatePresence>
+    <>
+      <div
+        role="status"
+        className={isEmpty ? 'px-3 py-6 text-center text-sm text-muted-foreground' : 'sr-only'}
+      >
+        {isEmpty &&
+          (searchQuery.trim() ? `No files match "${searchQuery.trim()}"` : 'No files found.')}
       </div>
-    </div>
+      {!isEmpty && (
+        <div
+          ref={containerRef}
+          role="tree"
+          aria-label="Skill files"
+          className="relative flex-1 overflow-auto py-1"
+          onMouseLeave={onMouseLeave}
+        >
+          <div role="none" style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
+            {highlightIndex >= 0 && (
+              <motion.div
+                className="absolute inset-x-1 z-0 rounded-md bg-accent"
+                initial={false}
+                animate={{ top: highlightIndex * ROW_HEIGHT, height: ROW_HEIGHT }}
+                transition={transition}
+              />
+            )}
+            {/* Rows on screen when the viewer mounts ride its enter; rows a folder expand or a scroll
+            mounts later fade in. */}
+            <AnimatePresence initial={false}>
+              {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                const row = rows[virtualRow.index]
+                const { node, siblingIndex, siblingCount } = row
+                const isOpen = node.isDirectory && expandedIds.has(node.id)
+                const isSelected = !node.isDirectory && node.file?.relativePath === selectedPath
+                const Icon = node.isDirectory ? null : resolveFileIcon(node.label)
+
+                return (
+                  <motion.div
+                    key={node.id}
+                    role="none"
+                    className="absolute inset-x-0 z-10"
+                    style={{ top: virtualRow.start, height: ROW_HEIGHT }}
+                    initial={reduceMotion ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={reduceMotion ? { duration: 0 } : ENTER}
+                  >
+                    <button
+                      ref={(el) => {
+                        if (el) rowRefs.current.set(node.id, el)
+                        else rowRefs.current.delete(node.id)
+                      }}
+                      type="button"
+                      role="treeitem"
+                      aria-expanded={node.isDirectory ? isOpen : undefined}
+                      aria-selected={isSelected}
+                      aria-level={node.depth + 1}
+                      aria-posinset={siblingIndex + 1}
+                      aria-setsize={siblingCount}
+                      tabIndex={focusedId === node.id ? 0 : -1}
+                      style={{ paddingLeft: BASE_PADDING + node.depth * INDENT_SIZE }}
+                      onClick={() => activateNode(node)}
+                      onFocus={() => setFocusedId(node.id)}
+                      onMouseEnter={() => setHoveredId(node.id)}
+                      onKeyDown={(event) => handleRowKeyDown(event, row, virtualRow.index)}
+                      className={cn(
+                        'flex h-full w-full items-center gap-1.5 truncate pr-3 text-left font-mono text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                        isSelected ? 'font-medium text-foreground' : 'text-muted-foreground',
+                        'hover:text-foreground focus-visible:text-foreground'
+                      )}
+                    >
+                      {node.isDirectory ? (
+                        <>
+                          <motion.span
+                            className="inline-flex shrink-0"
+                            animate={{ rotate: isOpen ? 90 : 0 }}
+                            transition={
+                              reduceMotion
+                                ? { duration: 0 }
+                                : { type: 'spring', stiffness: 500, damping: 30 }
+                            }
+                          >
+                            <ChevronRight className="size-3.5" />
+                          </motion.span>
+                          {isOpen ? (
+                            <FolderOpen className="size-3.5 shrink-0" />
+                          ) : (
+                            <Folder className="size-3.5 shrink-0" />
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="inline-block size-3.5 shrink-0" />
+                          {Icon && <Icon className="size-3.5 shrink-0" />}
+                        </>
+                      )}
+                      <span className="truncate" title={node.label}>
+                        {node.label}
+                      </span>
+                    </button>
+                  </motion.div>
+                )
+              })}
+            </AnimatePresence>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

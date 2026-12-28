@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import { Blocks, ChevronRight, Globe, List } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ContextBudgetDialog } from '@/components/ContextBudgetDialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { budgetStatus, type ContextBudgetStatus } from '@/lib/context-budget'
@@ -51,6 +51,7 @@ export function Sidebar({
   onHideProject
 }: SidebarProps): React.JSX.Element {
   const [pluginExpanded, setPluginExpanded] = useState(false)
+  const reduceMotion = useReducedMotion() === true
   const { containerRef, highlightRect, onItemHover, onMouseLeave, transition } =
     useElementGlideHighlight<HTMLElement>()
 
@@ -123,6 +124,7 @@ export function Sidebar({
       <div className="flex-1 overflow-y-auto px-2">
         <nav
           ref={containerRef}
+          aria-label="Skill filters"
           className="relative flex flex-col gap-0.5"
           onMouseLeave={onMouseLeave}
         >
@@ -141,6 +143,7 @@ export function Sidebar({
           )}
           <button
             type="button"
+            aria-current={filter.kind === 'all' ? 'true' : undefined}
             onClick={() => onFilterChange({ kind: 'all' })}
             onMouseEnter={(e) => onItemHover(e.currentTarget)}
             className={cn(
@@ -156,6 +159,7 @@ export function Sidebar({
 
           <button
             type="button"
+            aria-current={filter.kind === 'global' ? 'true' : undefined}
             onClick={() => onFilterChange({ kind: 'global' })}
             onMouseEnter={(e) => onItemHover(e.currentTarget)}
             className={cn(
@@ -199,6 +203,7 @@ export function Sidebar({
             >
               <button
                 type="button"
+                aria-current={filter.kind === 'plugin' && !filter.pluginName ? 'true' : undefined}
                 onClick={handlePluginClick}
                 className="flex h-full flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -217,7 +222,7 @@ export function Sidebar({
               >
                 <ChevronRight
                   className={cn(
-                    'size-3.5 shrink-0 transition-transform duration-200',
+                    'size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
                     pluginExpanded && 'rotate-90'
                   )}
                 />
@@ -227,10 +232,10 @@ export function Sidebar({
             <AnimatePresence initial={false}>
               {pluginExpanded && (
                 <motion.div
-                  initial={{ height: 0, opacity: 0 }}
+                  initial={reduceMotion ? false : { height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.15, ease: 'easeOut' }}
+                  transition={{ duration: reduceMotion ? 0 : 0.15, ease: 'easeOut' }}
                   className="overflow-hidden"
                 >
                   <div className="my-0.5 ml-3 flex flex-col gap-0.5 border-l border-border/70 pl-2 py-0.5">
@@ -247,6 +252,7 @@ export function Sidebar({
                             key={plugin.pluginName}
                             type="button"
                             title={plugin.pluginName}
+                            aria-current={isSelected ? 'true' : undefined}
                             onClick={() =>
                               onFilterChange({ kind: 'plugin', pluginName: plugin.pluginName })
                             }
@@ -325,6 +331,8 @@ function ContextBudgetReadout({
         <TooltipTrigger asChild>
           <button
             type="button"
+            aria-label={`Skill listing: ${statusLabel}, ${tokensLabel}`}
+            aria-haspopup="dialog"
             onClick={() => setDialogOpen(true)}
             className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent hover:text-accent-foreground"
           >

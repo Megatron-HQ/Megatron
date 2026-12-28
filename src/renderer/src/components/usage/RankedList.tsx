@@ -127,6 +127,7 @@ export function RankedList({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span
+                    role="img"
                     tabIndex={0}
                     aria-label={formatExactValue(item.value)}
                     className="rounded-[2px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -169,7 +170,8 @@ export function RankedList({
     <button
       type="button"
       onClick={() => setExpanded(!expanded)}
-      className="mt-1 self-start text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground hover:text-foreground"
+      aria-expanded={expanded}
+      className="mt-1 self-start rounded-[2px] text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
       aria-label={
         formatExactValue
           ? expanded

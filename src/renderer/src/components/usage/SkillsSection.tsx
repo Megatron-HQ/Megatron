@@ -4,9 +4,9 @@ import { InvocationTrend } from './InvocationTrend'
 import { RankedList } from './RankedList'
 import { SkillAssociationTable } from './SkillAssociationTable'
 import { formatCount } from './chart-utils'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { WhatsNewDot } from '@/components/whats-new/WhatsNewDot'
 import { getSkillDisplayName } from '@/lib/source-name'
-import { cn } from '@/lib/utils'
 import { anchorProps } from '@/lib/whats-new'
 import type { SkillInvocationSelection } from './SkillInvocationDialog'
 import type {
@@ -16,10 +16,10 @@ import type {
   TriggerType
 } from '../../../../shared/ipc'
 
-const WINDOWS: { key: SkillStatsWindowKey; label: string }[] = [
-  { key: '24h', label: '24 hours' },
-  { key: '7d', label: '7 days' },
-  { key: '30d', label: '30 days' }
+const WINDOWS: { value: SkillStatsWindowKey; label: string }[] = [
+  { value: '24h', label: '24 hours' },
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' }
 ]
 
 const TRIGGER_LABELS: Record<TriggerType, string> = {
@@ -44,30 +44,14 @@ export function SkillWindowToggle({
   ariaLabel?: string
 }): React.JSX.Element {
   return (
-    <div
-      role="radiogroup"
-      aria-label={ariaLabel}
+    <SegmentedControl
+      label={ariaLabel}
+      value={value}
+      options={WINDOWS}
+      onChange={onChange}
       className="flex gap-1 rounded-md border border-border p-0.5"
-    >
-      {WINDOWS.map(({ key, label }) => {
-        const active = key === value
-        return (
-          <button
-            key={key}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => onChange(key)}
-            className={cn(
-              'rounded-sm px-2 py-0.5 text-[12px] transition-colors',
-              active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {label}
-          </button>
-        )
-      })}
-    </div>
+      optionClassName="px-2 py-0.5 text-[12px]"
+    />
   )
 }
 

@@ -86,6 +86,7 @@ export function ContextBudgetDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-2 border-t border-border pt-2">
+          <ListingCheckStatus />
           <ListingVerdict measured={measured} skills={skills} onSelectSkill={selectSkill} />
           {budget.excludedCount > 0 && (
             <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
@@ -144,6 +145,17 @@ export function ContextBudgetDialog({
   )
 }
 
+// Apart from the verdict, whose whole layout changes with the first result: a screen reader only
+// announces text that changes inside a region that stays.
+function ListingCheckStatus(): React.JSX.Element {
+  const { data, isFetching, isSuccess } = useQuery({ ...contextBaselineQuery, enabled: false })
+  return (
+    <p role="status" className="sr-only">
+      {isFetching ? 'Checking the skill listing…' : isSuccess && data.ok ? 'Check finished.' : ''}
+    </p>
+  )
+}
+
 // Rendered inside DialogContent, which mounts on open, so the confirmation is re-read each time
 // the dialog opens rather than frozen at app start.
 function ListingVerdict({
@@ -168,11 +180,14 @@ function ListingVerdict({
     }
     void refetch()
   }
-  const failure = isError
-    ? "Megatron couldn't run Claude Code's /context."
-    : data !== undefined && !data.ok
-      ? data.error
-      : null
+  // Gone while checking, so the same failure twice is announced twice.
+  const failure = isFetching
+    ? null
+    : isError
+      ? "Megatron couldn't run Claude Code's /context."
+      : data !== undefined && !data.ok
+        ? data.error
+        : null
 
   const checkButton = (
     <CheckButton
@@ -196,7 +211,11 @@ function ListingVerdict({
             ? 'Check with Claude Code’s /context to see whether any description is stripped.'
             : 'Megatron runs Claude Code’s /context from an empty folder to see its real skill listing. That starts your user-level MCP servers and runs your SessionStart hooks, so it can take a few seconds. It makes no API call, costs nothing, and the result stays in memory.'}
         </p>
-        {failure !== null && <p className="text-[13px] text-destructive">{failure}</p>}
+        {failure !== null && (
+          <p role="alert" className="text-[13px] text-destructive">
+            {failure}
+          </p>
+        )}
         <div>{checkButton}</div>
       </>
     )
@@ -228,7 +247,11 @@ function ListingVerdict({
           </p>
         </>
       )}
-      {failure !== null && <p className="text-[13px] text-destructive">{failure}</p>}
+      {failure !== null && (
+        <p role="alert" className="text-[13px] text-destructive">
+          {failure}
+        </p>
+      )}
       <p className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
         <span>Checked {formatRelativeTime(measured.measuredAt)}</span>
         {checkButton}
@@ -279,7 +302,7 @@ function SkillRows({
             key={skill.id}
             type="button"
             onClick={() => onSelectSkill(skill.id)}
-            className="flex items-center gap-2 rounded-md px-1 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="flex items-center gap-2 rounded-md px-1 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
           >
             <Icon className="size-4 shrink-0 text-muted-foreground" />
             <span className="flex-1 truncate">

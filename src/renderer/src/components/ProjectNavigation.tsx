@@ -72,6 +72,7 @@ export function ProjectNavigation(props: ProjectNavigationProps): React.JSX.Elem
         <button
           type="button"
           aria-label="Projects"
+          aria-current={selected && !selection.path ? 'true' : undefined}
           onClick={() => {
             onSelect()
             if (selected && !selection.path) {
@@ -108,6 +109,7 @@ export function ProjectNavigation(props: ProjectNavigationProps): React.JSX.Elem
           {!!unknown?.count && (
             <button
               type="button"
+              aria-current={unknown.selected ? 'true' : undefined}
               onClick={unknown.onSelect}
               onMouseEnter={(event) => onItemHover(event.currentTarget)}
               className={cn(
@@ -228,6 +230,7 @@ function ProjectNode({
           >
             <button
               type="button"
+              aria-current={isSelected ? 'true' : undefined}
               onClick={() => {
                 onSelect(node.path, exact)
                 onToggle(node.key)
@@ -257,6 +260,7 @@ function ProjectNode({
           <button
             type="button"
             title={`${node.path}${unavailable ? ` — ${node.status === 'needs_access' ? 'Folder access required' : 'Unavailable; showing cached data'}` : ''}`}
+            aria-current={isSelected ? 'true' : undefined}
             onClick={() => onSelect(node.path, exact)}
             onMouseEnter={(event) => onItemHover(event.currentTarget)}
             className={cn(
@@ -284,6 +288,7 @@ function ProjectNode({
               <button
                 type="button"
                 title={`${node.path} — direct items only`}
+                aria-current={selected && samePath && selection.exact ? 'true' : undefined}
                 onClick={() => onSelect(node.path, true)}
                 onMouseEnter={(event) => onItemHover(event.currentTarget)}
                 className={cn(

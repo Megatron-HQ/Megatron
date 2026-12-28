@@ -183,19 +183,29 @@ export function ModelsSection({
 
       <ChartBlock label="Model × effort" empty={window.turnCount === 0} emptyMessage={emptyMessage}>
         <div className="flex flex-col gap-3">
-          {/* min-w fits the ~544px content width at the 860px window minimum (rail + sidebar +
-              gutters), so the table never scrolls sideways; below it the Effort bar gets cramped. */}
+          {/* min-w stays under the content width at the 860px window minimum, scrollbar included, so
+              Output tokens is never cut off there; below it the Effort bar gets cramped. */}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left">
+            <table
+              aria-label="Turns by model and effort"
+              className="w-full min-w-[460px] text-left"
+            >
               <thead>
                 <tr className="h-7 border-b border-border text-[11px] uppercase tracking-[0.04em] text-muted-foreground">
                   {/* w-px: Model hugs its longest name so the Effort column takes the slack. */}
-                  <th className="w-px pr-4 font-medium">Model</th>
-                  <th className="pr-4 font-medium">Effort</th>
-                  <th className="w-32 whitespace-nowrap text-right font-medium">
+                  <th scope="col" className="w-px pr-4 font-medium">
+                    Model
+                  </th>
+                  <th scope="col" className="pr-4 font-medium">
+                    Effort
+                  </th>
+                  <th scope="col" className="w-32 whitespace-nowrap text-right font-medium">
                     {activeEffort === null ? 'Total' : `${EFFORT_LABELS[activeEffort]} / Total`}
                   </th>
-                  <th className="w-28 border-l border-border pl-3 text-right font-medium">
+                  <th
+                    scope="col"
+                    className="w-28 border-l border-border pl-3 text-right font-medium"
+                  >
                     Output tokens
                   </th>
                 </tr>
@@ -305,6 +315,8 @@ function ModelStat({
         <Tooltip>
           <TooltipTrigger asChild>
             <span
+              role="img"
+              aria-label={label}
               tabIndex={0}
               className={cn(
                 labelClass,

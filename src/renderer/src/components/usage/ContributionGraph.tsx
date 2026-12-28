@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import type { ContributionDay, UsageCalendar } from '../../../../shared/ipc'
 import { formatCount } from './chart-utils'
+import { FocusTooltip } from './FocusTooltip'
 import { formatExactTokenCount, formatTokenCount } from '../../../../shared/token-format'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -27,7 +27,6 @@ function intensity(day: ContributionDay, thresholds: number[]): number {
 }
 
 function dayLabel(day: ContributionDay, date: string): string {
-  if (day.coverage === 'future') return `${date} · Future date`
   if (day.coverage === 'unavailable') return `${date} · Prompt history unavailable`
   return `${date} · ${formatCount(day.count)} recorded ${day.count === 1 ? 'prompt' : 'prompts'}${day.coverage === 'partial' ? ' · Partial history' : ''}`
 }
@@ -133,79 +132,75 @@ export function ContributionGraph({
                     if (cell === null) return <span key={`padding-${rowIndex}`} />
                     const { day, dateLabel, index } = cell
                     if (day.coverage === 'future')
-                      return (
-                        <span
-                          key={day.date}
-                          className="aspect-square"
-                          aria-label={dayLabel(day, dateLabel)}
-                        />
-                      )
+                      return <span key={day.date} aria-hidden className="aspect-square" />
                     const canOpen = day.coverage !== 'unavailable' || day.tokens !== null
                     return (
-                      <Tooltip key={day.date}>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            ref={(element) => {
-                              if (element) buttons.current.set(day.date, element)
-                              else buttons.current.delete(day.date)
-                            }}
-                            tabIndex={day.date === tabDate ? 0 : -1}
-                            aria-label={dayLabel(day, dateLabel)}
-                            aria-disabled={!canOpen}
-                            aria-haspopup={canOpen ? 'dialog' : undefined}
-                            onFocus={() => setFocusedDate(day.date)}
-                            onKeyDown={(event) => {
-                              const offset = {
-                                ArrowLeft: -DAYS_PER_WEEK,
-                                ArrowRight: DAYS_PER_WEEK,
-                                ArrowUp: -1,
-                                ArrowDown: 1
-                              }[event.key]
-                              if (offset === undefined) return
-                              event.preventDefault()
-                              const next = data.days[index + offset]
-                              if (next) buttons.current.get(next.date)?.focus()
-                            }}
-                            onClick={(event) => {
-                              if (canOpen) onSelectDay(day.date, event.currentTarget)
-                            }}
-                            className={cn(
-                              'aspect-square min-w-0 rounded-[2px] border border-border/60 outline-none hover:ring-1 hover:ring-usage-bar focus-visible:ring-2 focus-visible:ring-ring',
-                              day.coverage === 'unavailable' && 'border-dashed',
-                              !canOpen && 'cursor-default',
-                              day.date === today && 'ring-1 ring-usage-bar'
-                            )}
-                            style={{
-                              backgroundColor:
-                                day.coverage === 'unavailable'
-                                  ? 'transparent'
-                                  : LEVELS[intensity(day, data.thresholds)]
-                            }}
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p>{dateLabel}</p>
-                          <p className="mt-1">
-                            Prompts:{' '}
-                            {day.coverage === 'unavailable'
-                              ? 'Unavailable'
-                              : formatCount(day.count)}
-                            {day.coverage === 'partial' && ' · Partial history'}
-                          </p>
-                          <p className="mt-1 opacity-75">
-                            Tokens:{' '}
-                            {day.tokens
-                              ? `${formatTokenCount(day.tokens.total)} estimated`
-                              : 'Unavailable'}
-                          </p>
-                          {day.tokens && (
-                            <p className="mt-1 text-[11px] opacity-75">
-                              {formatExactTokenCount(day.tokens.total)} exact tokens
+                      <FocusTooltip
+                        key={day.date}
+                        content={
+                          <>
+                            <p>{dateLabel}</p>
+                            <p className="mt-1">
+                              Prompts:{' '}
+                              {day.coverage === 'unavailable'
+                                ? 'Unavailable'
+                                : formatCount(day.count)}
+                              {day.coverage === 'partial' && ' · Partial history'}
                             </p>
+                            <p className="mt-1 opacity-75">
+                              Tokens:{' '}
+                              {day.tokens
+                                ? `${formatTokenCount(day.tokens.total)} estimated`
+                                : 'Unavailable'}
+                            </p>
+                            {day.tokens && (
+                              <p className="mt-1 text-[11px] opacity-75">
+                                {formatExactTokenCount(day.tokens.total)} exact tokens
+                              </p>
+                            )}
+                          </>
+                        }
+                      >
+                        <button
+                          type="button"
+                          ref={(element) => {
+                            if (element) buttons.current.set(day.date, element)
+                            else buttons.current.delete(day.date)
+                          }}
+                          tabIndex={day.date === tabDate ? 0 : -1}
+                          aria-label={dayLabel(day, dateLabel)}
+                          aria-disabled={!canOpen}
+                          aria-haspopup={canOpen ? 'dialog' : undefined}
+                          onFocus={() => setFocusedDate(day.date)}
+                          onKeyDown={(event) => {
+                            const offset = {
+                              ArrowLeft: -DAYS_PER_WEEK,
+                              ArrowRight: DAYS_PER_WEEK,
+                              ArrowUp: -1,
+                              ArrowDown: 1
+                            }[event.key]
+                            if (offset === undefined) return
+                            event.preventDefault()
+                            const next = data.days[index + offset]
+                            if (next) buttons.current.get(next.date)?.focus()
+                          }}
+                          onClick={(event) => {
+                            if (canOpen) onSelectDay(day.date, event.currentTarget)
+                          }}
+                          className={cn(
+                            'aspect-square min-w-0 rounded-[2px] border border-border/60 outline-none hover:ring-1 hover:ring-usage-bar focus-visible:ring-2 focus-visible:ring-ring',
+                            day.coverage === 'unavailable' && 'border-dashed',
+                            !canOpen && 'cursor-default',
+                            day.date === today && 'ring-1 ring-usage-bar'
                           )}
-                        </TooltipContent>
-                      </Tooltip>
+                          style={{
+                            backgroundColor:
+                              day.coverage === 'unavailable'
+                                ? 'transparent'
+                                : LEVELS[intensity(day, data.thresholds)]
+                          }}
+                        />
+                      </FocusTooltip>
                     )
                   })}
                 </div>
@@ -216,6 +211,7 @@ export function ContributionGraph({
         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
           <span>Prompts per day · local time · dashed squares: unavailable history</span>
           <div
+            role="img"
             className="flex items-center gap-1"
             aria-label="Contribution intensity: less to more prompts"
           >

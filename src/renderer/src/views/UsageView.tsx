@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { usageOverviewQuery } from '@/lib/usage-overview-query'
 import { mcpUsageQuery } from '@/lib/mcp-usage-query'
 import { motion, useReducedMotion } from 'motion/react'
@@ -20,6 +21,7 @@ import {
   HistoryYearToggle
 } from '@/components/usage/HistorySection'
 import { Skeleton } from '@/components/ui/skeleton'
+import { SCREEN_TITLE_PROPS } from '@/lib/screen-focus'
 import { cn } from '@/lib/utils'
 import { formatRelativeTime } from '@/lib/relative-time'
 import { buildModelIdentity } from '@/lib/model-identity'
@@ -41,6 +43,7 @@ import { ModelsSection } from '@/components/usage/ModelsSection'
 import { McpUsageSection } from '@/components/usage/McpUsageSection'
 import { ResidentTaxRefresh, ResidentTaxSection } from '@/components/usage/ResidentTaxSection'
 import { formatCount } from '@/components/usage/chart-utils'
+import { promptCount } from '@/components/usage/coverage-copy'
 import type { UsagePanel } from '@/components/UsageSidebar'
 import type {
   ActivityHour,
@@ -51,6 +54,12 @@ import type {
 } from '../../../shared/ipc'
 
 export type ActivityWindowKey = '24h' | '7d' | '30d'
+
+const ACTIVITY_WINDOWS: { value: ActivityWindowKey; label: string }[] = [
+  { value: '24h', label: '24 hours' },
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' }
+]
 
 // Scan sources that write the usage archive: one failing is the other sign of a damaged file.
 const ARCHIVE_SOURCES = new Set(['archiveTokens', 'archivePrompts', 'archivePluginSkills'])
@@ -191,10 +200,13 @@ export function UsageView({
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <header className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
-        <span className="flex items-center gap-1.5 text-[13px] font-semibold">
-          <Icon className="size-3.5" />
+        <h2
+          {...SCREEN_TITLE_PROPS}
+          className="flex items-center gap-1.5 text-[13px] font-semibold outline-none"
+        >
+          <Icon aria-hidden="true" className="size-3.5" />
           {label}
-        </span>
+        </h2>
         <div className="flex min-w-0 items-center gap-3">
           {/* Resident tax reads Claude Code's /context, not the index, so it never waits on a scan
             and its freshness is its own measurement, not the overview's. */}
@@ -245,13 +257,12 @@ export function UsageView({
                   />
                 )}
                 {data?.activity && (
-                  <span
-                    className={cn(
-                      'shrink-0 text-[11px] text-muted-foreground',
-                      isFetching && 'animate-pulse'
-                    )}
-                  >
-                    Updated {formatRelativeTime(data.activity.generatedAt)}
+                  // One cell for both, so the words that stand in for the pulse move nothing.
+                  <span className="grid shrink-0 justify-items-end text-[11px] text-muted-foreground *:col-start-1 *:row-start-1">
+                    <span className={cn(isFetching && 'animate-pulse motion-reduce:invisible')}>
+                      Updated {formatRelativeTime(data.activity.generatedAt)}
+                    </span>
+                    {isFetching && <span className="hidden motion-reduce:inline">Updating…</span>}
                   </span>
                 )}
               </div>
@@ -287,7 +298,7 @@ export function UsageView({
                   <p>Could not load usage data.</p>
                   <button
                     type="button"
-                    className="mt-2 underline underline-offset-2 hover:text-foreground"
+                    className="mt-2 rounded-[2px] underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => {
                       void refetch()
                       void projects.refetch()
@@ -370,36 +381,15 @@ function ActivityWindowToggle({
   onChange: (value: ActivityWindowKey) => void
   ariaLabel?: string
 }): React.JSX.Element {
-  const windows: { key: ActivityWindowKey; label: string }[] = [
-    { key: '24h', label: '24 hours' },
-    { key: '7d', label: '7 days' },
-    { key: '30d', label: '30 days' }
-  ]
-
   return (
-    <div
-      role="radiogroup"
-      aria-label={ariaLabel}
+    <SegmentedControl
+      label={ariaLabel}
+      value={value}
+      options={ACTIVITY_WINDOWS}
+      onChange={onChange}
       className="flex gap-1 rounded-md border border-border p-0.5"
-    >
-      {windows.map(({ key, label }) => (
-        <button
-          key={key}
-          type="button"
-          role="radio"
-          aria-checked={key === value}
-          onClick={() => onChange(key)}
-          className={cn(
-            'rounded-sm px-2 py-0.5 text-[12px] transition-colors',
-            key === value
-              ? 'bg-muted text-foreground'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+      optionClassName="px-2 py-0.5 text-[12px]"
+    />
   )
 }
 
@@ -510,7 +500,7 @@ function ActivitySection({
                 partial: day.partial
               }))}
               days={win.days}
-              formatValue={(value) => `${formatCount(value)} prompts`}
+              formatValue={promptCount}
               onSelectDay={(day, trigger) => {
                 triggerRef.current = trigger
                 setSelectedBucket({ kind: 'day', date: day.date })

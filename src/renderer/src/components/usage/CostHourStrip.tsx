@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
+import { useRovingFocus } from '@/lib/use-roving-focus'
 import type { CostHour } from '../../../../shared/ipc'
+import { ChartSummary } from './ChartSummary'
 import { formatUsd } from './chart-utils'
 import { atLeastUsd, isMinimumCost } from './minimum-usd'
 
@@ -11,6 +13,10 @@ function hourLabel(timestamp: string): string {
   return new Date(timestamp).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 }
 
+function costLabel(hour: CostHour): string {
+  return isMinimumCost(hour) ? atLeastUsd(hour.costUsd) : formatUsd(hour.costUsd, { cents: true })
+}
+
 function bucketLabel(hour: CostHour): string {
   const start = new Date(hour.startAt).toLocaleString(undefined, {
     weekday: 'short',
@@ -19,10 +25,7 @@ function bucketLabel(hour: CostHour): string {
     hour: 'numeric',
     minute: '2-digit'
   })
-  const cost = isMinimumCost(hour)
-    ? atLeastUsd(hour.costUsd)
-    : formatUsd(hour.costUsd, { cents: true })
-  return `${start}–${hourLabel(hour.endAt)} · ${cost}`
+  return `${start}–${hourLabel(hour.endAt)} · ${costLabel(hour)}`
 }
 
 export function CostHourStrip({
@@ -35,9 +38,22 @@ export function CostHourStrip({
   const reduceMotion = useReducedMotion() === true
   const [hovered, setHovered] = useState<number | null>(null)
   const maximum = Math.max(1, ...data.map((hour) => hour.costUsd))
+  const { containerProps, itemProps } = useRovingFocus({
+    count: data.length,
+    initialIndex: data.length - 1
+  })
   return (
     <div>
+      <ChartSummary
+        points={data.map((hour) => ({
+          label: hourLabel(hour.startAt),
+          value: hour.costUsd,
+          text: costLabel(hour)
+        }))}
+        unit="hour"
+      />
       <div
+        {...containerProps}
         className="flex items-end gap-1 border-b border-border"
         style={{ height: PLOT_HEIGHT }}
         onMouseLeave={() => setHovered(null)}
@@ -46,6 +62,7 @@ export function CostHourStrip({
           <button
             type="button"
             key={index}
+            {...itemProps(index)}
             aria-label={bucketLabel(hour)}
             aria-disabled={hour.costUsd === 0}
             aria-haspopup={hour.costUsd > 0 ? 'dialog' : undefined}

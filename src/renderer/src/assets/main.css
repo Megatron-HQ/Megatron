@@ -61,7 +61,7 @@
   --dormant: #8f73a1;
   --border: #e3dfd8;
   --input: #e3dfd8;
-  --ring: oklch(0.708 0.011 82);
+  --ring: oklch(0.6 0.011 82);
   --radius: 0.625rem;
   --sheet-shadow: 0 1px 3px 0 rgb(19 17 15 / 0.07), 0 1px 2px -1px rgb(19 17 15 / 0.07);
   /* Acid lime brand accent — same literal value in both themes, per DESIGN.md */
@@ -292,7 +292,8 @@
 }
 
 /* tw-animate-css doesn't honor reduced motion itself: dialogs and tooltips keep their fades and
-   lose their zoom and slide. */
+   lose their zoom and slide. Spinners and skeletons hold still; the text beside a spinner says
+   what is running. */
 @media (prefers-reduced-motion: reduce) {
   * {
     --tw-enter-scale: 1;
@@ -301,6 +302,10 @@
     --tw-enter-translate-y: 0;
     --tw-exit-translate-x: 0;
     --tw-exit-translate-y: 0;
+  }
+  .animate-spin,
+  .animate-pulse {
+    animation: none;
   }
 }
 
@@ -355,7 +360,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     /* Views and dialogs own their scroll containers. A portal or entering sidebar must never

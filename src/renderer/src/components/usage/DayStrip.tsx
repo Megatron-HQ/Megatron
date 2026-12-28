@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
+import { useRovingFocus } from '@/lib/use-roving-focus'
 import { cn } from '@/lib/utils'
+import { ChartSummary } from './ChartSummary'
 import { WEEKDAY_INITIALS, WEEKDAY_LABELS } from './chart-utils'
 
 const PLOT_HEIGHT = 72
@@ -44,10 +46,23 @@ export function DayStrip({
   const max = Math.max(1, ...data.map((d) => d.value))
   const wide = days <= 7
   const valueLabel = (day: DayStripDatum): string => day.minimumLabel ?? formatValue(day.value)
+  const { containerProps, itemProps } = useRovingFocus({
+    count: data.length,
+    initialIndex: data.length - 1
+  })
 
   return (
     <div className="relative">
+      <ChartSummary
+        points={data.map((day) => ({
+          label: formatShortDate(day.date),
+          value: day.value,
+          text: valueLabel(day)
+        }))}
+        unit="day"
+      />
       <div
+        {...containerProps}
         className={cn('flex items-end border-b border-border', wide ? 'gap-1.5' : 'gap-[3px]')}
         style={{ height: PLOT_HEIGHT }}
         onMouseLeave={() => setHovered(null)}
@@ -69,6 +84,7 @@ export function DayStrip({
               {onSelectDay && (
                 <button
                   type="button"
+                  {...itemProps(index)}
                   aria-label={`${day.date}: ${valueLabel(day)}${day.partial ? ' · partial day' : ''}`}
                   aria-disabled={day.value === 0}
                   aria-haspopup={day.value > 0 ? 'dialog' : undefined}

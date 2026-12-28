@@ -14,6 +14,7 @@ import {
   TriangleAlert
 } from 'lucide-react'
 import appIcon from '../../../../../build/icon-source/icon.svg'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -79,15 +80,15 @@ const REPOSITORY_URL = 'https://github.com/Megatron-HQ/Megatron'
 const INSTALL_COMMAND = `curl -fsSL ${REPOSITORY_URL}/releases/latest/download/install.sh | bash`
 
 const APPEARANCE_OPTIONS = [
-  { value: 'light', label: 'Light', Icon: Sun },
-  { value: 'dark', label: 'Dark', Icon: Moon },
-  { value: 'system', label: 'System', Icon: Monitor }
+  { value: 'light', name: 'Light', Icon: Sun },
+  { value: 'dark', name: 'Dark', Icon: Moon },
+  { value: 'system', name: 'System', Icon: Monitor }
 ] as const
 
 // Each pane scrolls on its own, so switching keeps every pane's place. Inactive panes stay
 // mounted (forceMount) and only hide, so the Claude Code pane's folder actions survive a switch.
 const PANE_CLASS =
-  'min-w-0 flex-1 overflow-y-auto px-8 py-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=inactive]:hidden'
+  'min-w-0 flex-1 overflow-y-auto px-8 py-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=inactive]:hidden'
 
 function updateStatusText({ status, version, detail }: UpdateState): string {
   switch (status) {
@@ -227,7 +228,7 @@ export function SettingsDialog({
                   value={itemPane}
                   onMouseEnter={(event) => onItemHover(event.currentTarget)}
                   className={cn(
-                    'relative z-10 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                    'relative z-10 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring',
                     itemPane === pane
                       ? 'bg-muted text-foreground'
                       : 'text-muted-foreground hover:text-accent-foreground'
@@ -262,33 +263,22 @@ export function SettingsDialog({
             <div className="flex flex-col gap-6">
               <SettingsGroup title="Appearance">
                 <SettingRow title="Theme" description="Follow the system, or keep one theme.">
-                  <div
-                    role="radiogroup"
-                    aria-label="Appearance"
-                    className="grid shrink-0 grid-cols-3 gap-1 rounded-md border border-border p-1"
-                  >
-                    {APPEARANCE_OPTIONS.map(({ value, label, Icon }) => {
-                      const active = value === themePreference
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => onThemeChange(value)}
-                          className={cn(
-                            'flex items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-sm transition-colors',
-                            active
-                              ? 'bg-muted text-foreground'
-                              : 'text-muted-foreground hover:text-foreground'
-                          )}
-                        >
-                          <Icon className="size-4" />
-                          {label}
-                        </button>
+                  <SegmentedControl
+                    label="Appearance"
+                    value={themePreference}
+                    options={APPEARANCE_OPTIONS.map(({ value, name, Icon }) => ({
+                      value,
+                      label: (
+                        <>
+                          <Icon aria-hidden="true" className="size-4" />
+                          {name}
+                        </>
                       )
-                    })}
-                  </div>
+                    }))}
+                    onChange={onThemeChange}
+                    className="grid shrink-0 grid-cols-3 gap-1 rounded-md border border-border p-1"
+                    optionClassName="flex items-center justify-center gap-1.5 px-2 py-1.5 text-sm"
+                  />
                 </SettingRow>
               </SettingsGroup>
               <UsageHistoryGroup />

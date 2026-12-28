@@ -6,6 +6,7 @@ import type { CostHour, CostModelSpend, CostStats, CostWindowKey } from '../../.
 import { ChartBlock } from './ChartBlock'
 import { CostDetailsDialog, COST_ATTRIBUTION_NOTE } from './CostDetailsDialog'
 import { CostHourStrip } from './CostHourStrip'
+import { costCoverage } from './coverage-copy'
 import { DayStrip } from './DayStrip'
 import { Punchcard } from './Punchcard'
 import { ProjectRankedList } from './ProjectRankedList'
@@ -119,9 +120,8 @@ export function CostSection({
         )}
         {(cost.preTrackingSessionCount > 0 || cost.unusableSessionCount > 0) && (
           <p className="max-w-[520px] text-[11px] text-muted-foreground">
-            Across retained history, {cost.preTrackingSessionCount.toLocaleString()} sessions
-            predate cost tracking and {cost.unusableSessionCount.toLocaleString()} have no usable
-            cost data.
+            Across retained history,{' '}
+            {costCoverage(cost.preTrackingSessionCount, cost.unusableSessionCount)}
           </p>
         )}
       </div>

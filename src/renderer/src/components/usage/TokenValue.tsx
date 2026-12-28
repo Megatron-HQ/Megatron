@@ -16,6 +16,7 @@ export function TokenValue({
     <Tooltip>
       <TooltipTrigger asChild>
         <span
+          role="img"
           tabIndex={0}
           aria-label={`${exact} tokens`}
           className={cn(

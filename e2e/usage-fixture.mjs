@@ -25,6 +25,24 @@ export function writePromptHistory({ config, project }) {
   )
 }
 
+// Prompts in several projects, most-used first, so a chart has rows to move through. They are from
+// now, because History opens on the current year.
+export function writePromptsInProjects({ config, root }, names) {
+  writeFileSync(
+    join(config, 'history.jsonl'),
+    jsonLines(
+      names.flatMap((name, index) =>
+        Array.from({ length: names.length - index }, () => ({
+          display: 'An invented prompt',
+          project: join(root, name),
+          sessionId: name,
+          timestamp: Date.now()
+        }))
+      )
+    )
+  )
+}
+
 function sessionRecords(project, sessionId) {
   let minute = STARTED_MINUTES_AGO
   const record = (type, message, extra = {}) => ({

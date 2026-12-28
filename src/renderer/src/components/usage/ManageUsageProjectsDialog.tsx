@@ -194,6 +194,7 @@ export function ManageUsageProjectsDialog({
                     <Button
                       variant="outline"
                       size="sm"
+                      aria-label={`Link locations of ${projectName(project)}`}
                       disabled={mutation.isPending || !targets[project.id]}
                       onClick={() =>
                         mutation.mutate({
