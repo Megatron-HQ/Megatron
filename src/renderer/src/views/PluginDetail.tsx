@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, Power, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowLeft, ExternalLink, Loader2, Power, RefreshCw, Trash2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { GlideTitle } from '@/components/GlideTitle'
 import {
@@ -43,6 +43,7 @@ import {
   type PluginContext
 } from '@/lib/plugin-filter'
 import { ProjectAvailabilityNotice } from '@/components/ProjectAvailabilityNotice'
+import { marketplaceIssueUrl } from '../../../shared/marketplace-issue-url'
 import { missingProjectInstallMessage } from '../../../shared/missing-project'
 import { EntityGlyph, type Entity } from '@/components/EntityGlyph'
 import { Badge } from '@/components/ui/badge'
@@ -378,6 +379,8 @@ export function PluginDetail({
                 />
               ))}
             </div>
+
+            <ReportProblem marketplaceRepo={plugin.marketplace_repo} />
           </div>
         </div>
       </motion.div>
@@ -460,6 +463,40 @@ function PluginHeader({
       </GlideTitle>
       {children}
     </div>
+  )
+}
+
+// The marketplace's repository is the only one Megatron knows, and it may not be the plugin
+// author's own, so the text beside the button names it.
+function ReportProblem({
+  marketplaceRepo
+}: {
+  marketplaceRepo: string | null
+}): React.JSX.Element | null {
+  const issueUrl = marketplaceIssueUrl(marketplaceRepo)
+  if (issueUrl === null) return null
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+        Problems
+      </h3>
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          onClick={() => void window.api.openExternal(issueUrl)}
+        >
+          <ExternalLink aria-hidden="true" className="size-3.5" />
+          Report on GitHub
+        </Button>
+        <p className="min-w-0 text-[11px] text-muted-foreground">
+          Opens a new issue in <span className="font-mono break-all">{marketplaceRepo}</span>, this
+          plugin&apos;s marketplace. The plugin&apos;s author may use a different repository.
+        </p>
+      </div>
+    </section>
   )
 }
 

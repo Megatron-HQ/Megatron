@@ -13,6 +13,7 @@ let store: ThemeStore
 let onWatch: (() => void) | undefined
 let watched: string[]
 let events: string[]
+let problems: string[]
 let broadcasts: ClaudeFolderStatus[]
 let idle: Promise<void>
 let suspension: Promise<void>
@@ -24,6 +25,7 @@ beforeEach(() => {
   onWatch = undefined
   watched = []
   events = []
+  problems = []
   broadcasts = []
   idle = Promise.resolve()
   suspension = Promise.resolve()
@@ -65,7 +67,8 @@ function controller(
     resumeScans: () => {},
     relaunch: () => events.push('relaunch'),
     broadcast: (status) => broadcasts.push(status),
-    onResume: () => events.push('resume')
+    onResume: () => events.push('resume'),
+    reportProblem: (code) => void problems.push(code)
   })
 }
 
@@ -76,22 +79,17 @@ describe('a folder chosen in Settings that goes missing', () => {
     suspension = Promise.reject(new Error('worker termination failed'))
     // The dependency consumes this rejection when suspension starts.
     void suspension.catch(() => {})
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      const folder = controller()
-      rmSync(work, { recursive: true })
-      onWatch?.()
-      await vi.waitFor(() => expect(errorLog).toHaveBeenCalledOnce())
-      profile('.claude-work')
-      suspension = Promise.resolve()
-      expect(folder.paused()).toBe(true)
-      expect(folder.cliRefusal()).toContain(work)
-      expect(events).toEqual([])
-      await vi.waitFor(() => expect(events).toEqual(['resume']))
-      expect(suspensionCount).toBe(2)
-    } finally {
-      errorLog.mockRestore()
-    }
+    const folder = controller()
+    rmSync(work, { recursive: true })
+    onWatch?.()
+    await vi.waitFor(() => expect(problems).toEqual(['scans_not_suspended']))
+    profile('.claude-work')
+    suspension = Promise.resolve()
+    expect(folder.paused()).toBe(true)
+    expect(folder.cliRefusal()).toContain(work)
+    expect(events).toEqual([])
+    await vi.waitFor(() => expect(events).toEqual(['resume']))
+    expect(suspensionCount).toBe(2)
   })
 
   it('waits for cancellation before resuming and revalidates a second disappearance', async () => {
@@ -391,7 +389,8 @@ describe('choosing a folder', () => {
       resumeScans: () => {},
       relaunch: () => events.push('relaunch'),
       broadcast: () => {},
-      onResume: () => {}
+      onResume: () => {},
+      reportProblem: () => {}
     })
     await folder.choose('home:.claude-work')
     await vi.waitFor(() => expect(events).toEqual(['relaunch']))

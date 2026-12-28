@@ -78,6 +78,116 @@ function tokenWindow(days, empty) {
   }
 }
 
+// Cost that is only known in part, so every figure it adds to reads "at least", unless it also holds
+// an estimate.
+function partialCostWindow(days, hasEstimatedCost) {
+  const now = new Date()
+  const start = new Date(now.getTime() - days * 86400000)
+  const spend = (costUsd) => ({
+    costUsd,
+    pricedSessionCount: costUsd > 0 ? 2 : 0,
+    hasUnknownModelCost: false,
+    hasEstimatedCost: hasEstimatedCost && costUsd > 0,
+    hasPartialCost: costUsd > 0,
+    byModel: costUsd > 0 ? [{ model: 'claude-opus-5', costUsd }] : [],
+    byProject: costUsd > 0 ? [{ project: 'C:\\Projects\\Megatron', costUsd }] : []
+  })
+  const bucket = (from, to, index) => ({
+    ...spend(index % 3 === 0 ? 0 : 1.25 + (index % 7) * 0.4),
+    startAt: from.toISOString(),
+    endAt: to.toISOString()
+  })
+  const byDay = Array.from({ length: days + 1 }, (_, index) => {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + index)
+    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+    const from = day < start ? start : day
+    const to = next > now ? now : next
+    return {
+      ...bucket(from, to, index),
+      date: localDate(day),
+      weekday: day.getDay(),
+      partial: day < start || next > now
+    }
+  })
+  const byHourChronological =
+    days === 1
+      ? Array.from({ length: 24 }, (_, index) =>
+          bucket(
+            new Date(start.getTime() + index * 3600000),
+            new Date(start.getTime() + (index + 1) * 3600000),
+            index
+          )
+        )
+      : []
+  const total = (days === 1 ? byHourChronological : byDay).reduce(
+    (sum, { costUsd }) => sum + costUsd,
+    0
+  )
+  return {
+    ...spend(total),
+    days,
+    startAt: start.toISOString(),
+    endAt: now.toISOString(),
+    totalCostUsd: total,
+    byDay,
+    byHourChronological,
+    byHourWeekday: Array.from({ length: 7 }, () => Array(24).fill(0)),
+    byHour: Array(24).fill(0),
+    byWeekday: Array(7).fill(0)
+  }
+}
+
+function partialCostOverview(original, hasEstimatedCost) {
+  const windows = { last24h: 1, last7d: 7, last30d: 30 }
+  const cost = Object.fromEntries(
+    Object.entries(windows).map(([key, days]) => [key, partialCostWindow(days, hasEstimatedCost)])
+  )
+  const attribution = (cents) => ({
+    totalEstimatedCostCents: cents,
+    trackedSessionCount: 2,
+    hasUnknownModelCost: false,
+    hasEstimatedCost,
+    hasPartialCost: true,
+    hasUndatedCost: false,
+    rows: [
+      {
+        skillName: null,
+        skillId: null,
+        sourceType: null,
+        trackedSessionCount: 2,
+        estimatedCostCents: cents,
+        share: 1,
+        resolution: 'general'
+      }
+    ]
+  })
+  return {
+    ...original,
+    cost: {
+      ...cost,
+      trackedSince: cost.last30d.startAt,
+      totalTrackedCostUsd: cost.last30d.totalCostUsd,
+      pricedSessionCount: 2,
+      preTrackingSessionCount: 3,
+      unusableSessionCount: 0,
+      undatedCostUsd: 0,
+      undatedSessionCount: 0
+    },
+    skills: {
+      ...original.skills,
+      ...Object.fromEntries(
+        Object.keys(windows).map((key) => [
+          key,
+          {
+            ...original.skills[key],
+            attribution: attribution(Math.round(cost[key].totalCostUsd * 100))
+          }
+        ])
+      )
+    }
+  }
+}
+
 function localDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
@@ -211,6 +321,12 @@ export function usageHistoryFixture(channel, args, original, mode) {
         undatedTokens: counts(1)
       }
     }
+  }
+  if (channel === 'usage:overview' && mode === 'usage-history-partial-cost') {
+    return partialCostOverview(original, false)
+  }
+  if (channel === 'usage:overview' && mode === 'usage-history-partial-estimate') {
+    return partialCostOverview(original, true)
   }
   if (channel === 'usage:overview' && mode === 'usage-history-format') {
     return {

@@ -79,7 +79,10 @@ export const IPC_CHANNELS = {
   claudeFolderState: 'claudeFolder:state',
   quitState: 'app:quitState',
   keepWaitingToQuit: 'app:keepWaitingToQuit',
-  quitAnyway: 'app:quitAnyway'
+  quitAnyway: 'app:quitAnyway',
+  createSupportReport: 'supportReport:create',
+  copySupportReport: 'supportReport:copy',
+  saveSupportReport: 'supportReport:save'
 } as const
 
 export interface QuitState {
@@ -301,6 +304,8 @@ export interface ScanSourceSummary {
   status: 'complete' | 'partial' | 'failed'
   issues?: ScanIssue[]
   failureReason?: 'timeout' | 'worker_crash' | 'scan_error'
+  // Absent when the worker stopped before the source finished.
+  durationMs?: number
 }
 
 export type ScanWorkerProgress =
@@ -365,6 +370,8 @@ export type ScanResult = ScanSummary & {
   projects?: ProjectFolder[]
   findings?: RepoFindings
   goneFolders?: string[]
+  // Granted folders Claude Code has run in, checked in the worker.
+  checkedFolders?: Pick<ProjectFolder, 'path' | 'status'>[]
 }
 
 export type FileStatus = 'ok' | 'too_large' | 'unreadable' | 'preview_limit'
@@ -874,6 +881,7 @@ export interface CostDay {
   pricedSessionCount: number
   hasUnknownModelCost: boolean
   hasEstimatedCost: boolean
+  hasPartialCost: boolean
   byModel: CostModelSpend[]
   byProject: CostProjectSpend[]
 }
@@ -885,6 +893,7 @@ export interface CostHour {
   pricedSessionCount: number
   hasUnknownModelCost: boolean
   hasEstimatedCost: boolean
+  hasPartialCost: boolean
   byModel: CostModelSpend[]
   byProject: CostProjectSpend[]
 }
@@ -896,9 +905,12 @@ export interface CostWindow {
   totalCostUsd: number
   pricedSessionCount: number // distinct priced terminals contributing timestamped shares
   hasUnknownModelCost: boolean
-  // A contributing fork lineage lost a shared ancestor to Claude Code's cleanup, so its cost is
-  // the head's own counter rather than the exact branch sum.
+  // What the sessions of a contributing fork lineage share could not be read exactly, because one
+  // of them was cleaned up by Claude Code or went on after the fork.
   hasEstimatedCost: boolean
+  // Some of a contributing session's cost was never recorded, so the figure is a floor, unless it
+  // also holds an estimate, which can be too high.
+  hasPartialCost: boolean
   byModel: CostModelSpend[]
   byProject: CostProjectSpend[]
   byDay: CostDay[] // all local dates intersecting the rolling window, zero-filled
@@ -909,7 +921,7 @@ export interface CostWindow {
 }
 
 export interface CostStats {
-  trackedSince: string
+  trackedSince: string // when the first session with a known cost started
   totalTrackedCostUsd: number
   pricedSessionCount: number
   preTrackingSessionCount: number
@@ -1026,6 +1038,8 @@ export interface SkillCostAttribution {
   totalEstimatedCostCents: number
   trackedSessionCount: number
   hasUnknownModelCost: boolean
+  hasEstimatedCost: boolean
+  hasPartialCost: boolean
   hasUndatedCost: boolean
   rows: SkillCostAttributionRow[]
 }

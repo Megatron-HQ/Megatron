@@ -3,9 +3,11 @@ import type { CostModelSpend } from '../../../../shared/ipc'
 import { ShareBars } from './ShareBars'
 import { percentLabel } from './share-bars'
 import { formatModelName, formatUsd } from './chart-utils'
+import { formatMinimumUsd } from './minimum-usd'
 
 interface SpendBarProps {
   total: number // CostStats.totalCostUsd — the hero figure
+  isMinimum: boolean // some of it was never recorded
   byModel: CostModelSpend[]
   identifyModel: (key: string) => ModelIdentity
 }
@@ -15,12 +17,22 @@ interface SpendBarProps {
 // family. Not a separate "by model" block, which would read as by-project twice. Not a donut: a
 // small model becomes an invisible hairline arc, and a ring is the dashboard busyness DESIGN.md
 // rejects.
-export function SpendBar({ total, byModel, identifyModel }: SpendBarProps): React.JSX.Element {
+export function SpendBar({
+  total,
+  isMinimum,
+  byModel,
+  identifyModel
+}: SpendBarProps): React.JSX.Element {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <span className="text-usage-stat text-foreground">
-          {formatUsd(total, { cents: false })}
+          {isMinimum && (
+            <span className="text-[13px] font-normal tracking-normal text-muted-foreground">
+              At least{' '}
+            </span>
+          )}
+          {isMinimum ? formatMinimumUsd(total) : formatUsd(total, { cents: false })}
         </span>
         <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
           Estimated API-equivalent cost

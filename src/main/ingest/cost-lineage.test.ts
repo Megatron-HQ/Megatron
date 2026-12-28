@@ -34,7 +34,8 @@ function turn(output: number, input = 0, model = OPUS): LineageTurn {
     input_tokens: input,
     output_tokens: output,
     cache_read_tokens: 0,
-    cache_creation_tokens: 0
+    cache_creation_tokens: 0,
+    invoked_at: STARTED_AT
   }
 }
 
@@ -264,6 +265,26 @@ describe('resolveCostLineages', () => {
       expect(result.lineage(head)?.models[0].output_tokens).toBe(200 + output)
     }
   )
+
+  it('counts what two forks share once when the one they came through went on', () => {
+    const counter = (usd: number): Record<string, Counter> => ({
+      [OPUS]: { cost_usd: usd, output_tokens: usd * 100 }
+    })
+    const result = resolve(
+      [
+        session('source', 2, counter(2), ['t1']),
+        session('middle', 3.7, counter(3.7), ['t1', 'm1', 'm2']),
+        session('last', 3.5, counter(3.5), ['t1', 'm1', 'l1'])
+      ],
+      { t1: turn(200), m1: turn(100), m2: turn(70), l1: turn(50) }
+    )
+    expect(result.parent('last')).toBe('source')
+    const lineage = result.lineage('middle')!
+    expect(lineage.total_cost_usd).toBeCloseTo(4.2, 9)
+    expect(lineage.is_estimate).toBe(true)
+    expect(lineage.models[0]).toMatchObject({ output_tokens: 420 })
+    expect(lineage.models[0].cost_usd).toBeCloseTo(4.2, 9)
+  })
 
   it('estimates only the counters whose start is shared, and still adds one that restarted', () => {
     const result = resolve(

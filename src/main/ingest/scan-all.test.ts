@@ -58,7 +58,7 @@ describe('runAllScans', () => {
     const result = runAllScans(database, [
       { name: 'scanTranscripts', run: () => ({ status: 'complete' }) }
     ])
-    expect(result.sources).toEqual([{ name: 'scanTranscripts', status: 'complete' }])
+    expect(result.sources).toMatchObject([{ name: 'scanTranscripts', status: 'complete' }])
   })
   it('publishes committed source results before beginning the next source', () => {
     const progress: unknown[] = []
@@ -73,7 +73,7 @@ describe('runAllScans', () => {
     const result = runAllScans(database, [transcripts, skills], undefined, (event) =>
       progress.push(event)
     )
-    expect(beforeSkills).toEqual([
+    expect(beforeSkills).toMatchObject([
       { type: 'source-started', name: 'transcripts' },
       { type: 'source-complete', source: { name: 'transcripts', status: 'complete' } },
       { type: 'source-started', name: 'skills' }
@@ -85,10 +85,25 @@ describe('runAllScans', () => {
         { name: 'skills', status: 'failed', failureReason: 'scan_error' }
       ]
     })
-    expect(progress.at(-1)).toEqual({
+    expect(progress.at(-1)).toMatchObject({
       type: 'source-complete',
       source: { name: 'skills', status: 'failed', failureReason: 'scan_error' }
     })
+  })
+  it('times every source, failed ones included', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      const result = runAllScans(database, [
+        () => void clock.mockReturnValue(1_040),
+        () => {
+          clock.mockReturnValue(1_100)
+          throw new Error('later')
+        }
+      ])
+      expect(result.sources.map((source) => source.durationMs)).toEqual([40, 60])
+    } finally {
+      clock.mockRestore()
+    }
   })
   it('carries discovered empty projects through the worker summary', () => {
     const projects = [{ path: '/HQ/empty', kind: 'repository', status: 'available' }]

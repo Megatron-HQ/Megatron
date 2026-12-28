@@ -83,7 +83,7 @@ function installFixtureCli(root) {
 }
 
 // One plugin install per entry: { name, version, available, enabled, scope, gitCommitSha }.
-function installPlugins(config, project, plugins) {
+function installPlugins(config, project, plugins, marketplaceSource) {
   const marketplace = folder(config, 'plugins', 'marketplaces', MARKETPLACE)
   const enabled = (matches) =>
     Object.fromEntries(
@@ -100,7 +100,7 @@ function installPlugins(config, project, plugins) {
     plugins: plugins.map(({ name, version, available = version }) => ({ name, version: available }))
   })
   writeJson(join(config, 'plugins', 'known_marketplaces.json'), {
-    [MARKETPLACE]: { installLocation: marketplace }
+    [MARKETPLACE]: { source: marketplaceSource, installLocation: marketplace }
   })
   const registry = {}
   for (const { name, version, scope = 'project', gitCommitSha } of plugins) {
@@ -119,7 +119,12 @@ function installPlugins(config, project, plugins) {
   writeJson(join(config, 'plugins', 'installed_plugins.json'), { version: 2, plugins: registry })
 }
 
-function createFixture({ plugins = [], pathPrefix = () => [], prepare = () => {} }) {
+function createFixture({
+  plugins = [],
+  marketplaceSource,
+  pathPrefix = () => [],
+  prepare = () => {}
+}) {
   // The long, link-free spelling: CI's temp folder is a short name on Windows and a link on macOS,
   // while child processes report the real path.
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'megatron-e2e-')))
@@ -133,7 +138,7 @@ function createFixture({ plugins = [], pathPrefix = () => [], prepare = () => {}
     'project-skill',
     'A fixture project skill.'
   )
-  installPlugins(config, project, plugins)
+  installPlugins(config, project, plugins, marketplaceSource)
   const fixture = {
     root,
     home,
@@ -256,11 +261,25 @@ class Session {
     }, filePaths)
   }
 
-  // Answers every native save dialog from now on.
-  chooseInSaveDialog(filePath) {
+  // Answers every native save dialog from now on; no path means the user cancelled it.
+  chooseInSaveDialog(filePath = null) {
     return this.app.evaluate(({ dialog }, path) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
+      dialog.showSaveDialog = async () => ({ canceled: path === null, filePath: path ?? '' })
     }, filePath)
+  }
+
+  // Keeps copied text here instead of replacing the developer's own clipboard.
+  captureClipboard() {
+    return this.app.evaluate(({ clipboard }) => {
+      globalThis.megatronE2eCopied = null
+      clipboard.writeText = (text) => {
+        globalThis.megatronE2eCopied = text
+      }
+    })
+  }
+
+  copiedText() {
+    return this.app.evaluate(() => globalThis.megatronE2eCopied)
   }
 
   async grantProject() {
@@ -272,6 +291,11 @@ class Session {
   // The scripts of the terminals opened since the last call; quit() fails on any left unread.
   takeTerminals() {
     return this.app.evaluate(() => globalThis.megatronE2eObserved.terminals.splice(0))
+  }
+
+  // What Megatron opened outside itself since the last call; quit() fails on any left unread.
+  takeExternalOpens() {
+    return this.app.evaluate(() => globalThis.megatronE2eObserved.externalOpens.splice(0))
   }
 
   observed() {

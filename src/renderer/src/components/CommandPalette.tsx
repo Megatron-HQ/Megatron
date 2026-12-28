@@ -15,29 +15,31 @@ import {
 } from '@/components/ui/command'
 import { mcpSourceLabel } from '@/lib/mcp-filter'
 import type { McpServerRow, PluginRow, SkillRow } from '../../../shared/ipc'
+import type { NavigationTarget } from '../../../shared/navigation-target'
+import { pluginKey } from '../../../shared/resource'
 
 interface CommandPaletteProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   skills: SkillRow[]
-  onSelect: (id: number) => void
   plugins: PluginRow[]
-  onSelectPlugin: (name: string, marketplace: string) => void
   mcpServers: McpServerRow[]
-  onSelectMcpServer: (id: string) => void
+  onOpenTarget: (target: NavigationTarget) => void
 }
 
 export function CommandPalette({
   open,
   onOpenChange,
   skills,
-  onSelect,
   plugins,
-  onSelectPlugin,
   mcpServers,
-  onSelectMcpServer
+  onOpenTarget
 }: CommandPaletteProps): React.JSX.Element {
   const resolveProjectLabel = useProjectLabel()
+  const openAndClose = (target: NavigationTarget): void => {
+    onOpenTarget(target)
+    onOpenChange(false)
+  }
   return (
     <CommandDialog
       open={open}
@@ -51,12 +53,15 @@ export function CommandPalette({
         <CommandGroup heading="Plugins">
           {plugins.map((plugin) => (
             <CommandItem
-              key={`${plugin.name}@${plugin.marketplace}`}
+              key={pluginKey(plugin.name, plugin.marketplace)}
               value={`${plugin.name} ${plugin.marketplace}`}
-              onSelect={() => {
-                onSelectPlugin(plugin.name, plugin.marketplace)
-                onOpenChange(false)
-              }}
+              onSelect={() =>
+                openAndClose({
+                  kind: 'plugin',
+                  name: plugin.name,
+                  marketplace: plugin.marketplace
+                })
+              }
             >
               {/* Same width as the skill rows' entity tile so both groups' text lines up;
                   plugins aren't an entity, so no tile. */}
@@ -79,10 +84,7 @@ export function CommandPalette({
             <CommandItem
               key={server.id}
               value={`${server.name} ${server.prefix} mcp ${mcpSourceLabel(server)}`}
-              onSelect={() => {
-                onSelectMcpServer(server.id)
-                onOpenChange(false)
-              }}
+              onSelect={() => openAndClose({ kind: 'mcp', serverId: server.id })}
             >
               <EntityGlyph entity="mcp" disabled={server.pluginDisabled} />
               <div className="flex flex-1 items-center gap-2 overflow-hidden">
@@ -112,10 +114,7 @@ export function CommandPalette({
               <CommandItem
                 key={skill.id}
                 value={`${skill.name} ${skill.description ?? ''} ${sourceName} ${skill.plugin_name ?? ''}`}
-                onSelect={() => {
-                  onSelect(skill.id)
-                  onOpenChange(false)
-                }}
+                onSelect={() => openAndClose({ kind: 'skill', skillId: skill.id })}
               >
                 <EntityGlyph entity="skills" disabled={isDisabled} />
                 <div className="flex flex-1 flex-col overflow-hidden">

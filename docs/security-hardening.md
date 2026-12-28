@@ -14,9 +14,10 @@ Release and updates section here covers their security consequences.
   bundled `out/preload/index.cjs` is the generated-output exception required by Electron.
 - Plugin actions require validated identifiers, an enumerated scope, a matching indexed install,
   known enablement, and permission for a recorded project directory. Writes use Claude's CLI,
-  resolved to an absolute executable outside the project and launched without a shell. Trusted npm
-  installs run through an absolute Node executable and CLI entry. Relative, empty, network and
-  project-owned PATH candidates are excluded; Node startup injection variables are removed. Threat:
+  resolved to an absolute executable outside the project and launched without a shell. A
+  trusted npm install runs its native program directly, or an older one's CLI entry through an
+  absolute Node executable. Relative, empty, network and project-owned PATH candidates are excluded,
+  also when a link leads there; Node startup injection variables are removed. Threat:
   plugin actions run with a repository as their working directory, and a cloned repository can
   ship its own `claude` executable or poison `PATH` to be run in its place.
 - MCP actions (`claude mcp remove`, `reset-project-choices`, `logout`) take the same CLI path. IPC
@@ -51,6 +52,28 @@ Release and updates section here covers their security consequences.
   `trusted_schema = OFF`. Rows are copied by known table and column name after their types and
   ranges are checked, so nothing else in the file (tables, triggers, views) reaches the archive.
   Threat: a crafted or damaged file corrupting history that can't be rebuilt.
+- The support report (Settings › About) is pasted into public GitHub issues, so it is built from an
+  allow-list (`support-report.ts`), never copied and then scrubbed: each value is a code from a
+  fixed table, a count, a date or a strictly matched version, and anything else reads "other",
+  "unknown" or "unrecognized". Threat: a path, a name or a credential in an error message, a setting
+  or a file Megatron read reaching a public page.
+  - Included: Megatron, Electron, system and Claude CLI versions; processor type; installed or
+    development build; update status and failure code; how the CLI was installed; how the Claude Code
+    folder was chosen and its state; each scan source's last status, issue codes, duration and time;
+    file checks of the index and archive; counts of skills, plugins, MCP declarations, sessions,
+    prompts, responses, skill uses and MCP calls; first and last activity and coverage dates; counts
+    of granted, hidden and unreadable folders; how often each known error was logged.
+  - Left out: every path, user, project, skill, plugin and server name, URL, environment value,
+    prompt, response, argument and error message. Folders read `project-1`, `claude-folder` or
+    `other-folder`. Projects are numbered in the order one report mentions them, so a label means
+    nothing outside its own report.
+  - Main keeps the text it returned for the preview; Copy and Save use that text, and none of the
+    three calls takes an argument. Only a native save dialog opened by main names the file, which
+    can't be in Megatron's data folder; an existing file or link is replaced, never written
+    through. Creating a report runs `claude --version` and makes no network request of its own. Log
+    lines hold a section name or a failure code only.
+  - A section that fails or takes over 20 seconds reads "unavailable" and the rest still appears.
+    Folder statuses are the last scan's, so an unreachable drive can't hold the report up.
 - Cost aggregation uses objects without prototypes, including inner model buckets.
 
 ### Config root

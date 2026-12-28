@@ -245,6 +245,15 @@ globalThis.megatronVisualFixtures = {
         if (channel === 'usage:overview') return { ...result, scanComplete: true }
         if (channel === 'mcp:list') return { ...result, servers: [] }
       }
+      // Long enough to wrap beside the button at the smallest window.
+      if (mode === 'plugin-report' && channel === 'plugins:detail' && result)
+        return {
+          ...result,
+          plugin: {
+            ...result.plugin,
+            marketplace_repo: 'fixture-organization/community-plugins-marketplace-for-claude-code'
+          }
+        }
       if (mode === 'plugin-disabled' || mode === 'plugin-enabled') {
         const disabled = mode === 'plugin-disabled' ? 'plugin' : null
         const transform = (plugin) => ({

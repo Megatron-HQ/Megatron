@@ -119,6 +119,15 @@ describe('renderer trust boundary', () => {
     expect(() => security.validateIpcArguments(channel, args)).toThrow()
   })
   it.each([
+    IPC_CHANNELS.createSupportReport,
+    IPC_CHANNELS.copySupportReport,
+    IPC_CHANNELS.saveSupportReport
+  ])('takes no text or path from the window for %s', (channel) => {
+    expect(() => security.validateIpcArguments(channel, [])).not.toThrow()
+    for (const argument of [ABS, 'report text', undefined])
+      expect(() => security.validateIpcArguments(channel, [argument])).toThrow()
+  })
+  it.each([
     [IPC_CHANNELS.listMcpServers, []],
     [IPC_CHANNELS.getMcpServerDetail, ['configured:github']],
     [IPC_CHANNELS.getMcpServerDetail, ['plugin:p:s'.padEnd(1024, 'x')]],

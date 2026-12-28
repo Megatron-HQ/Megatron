@@ -2,7 +2,7 @@
 
 Owns Megatron's two SQLite files: the index (`megatron.db`, a disposable derived cache) and the
 usage archive (`usage-history.db`, which can never be rebuilt). Covers the driver, the invariants
-the schema encodes, and plugin identity. `CLAUDE.md` stays authoritative for repo-wide decisions;
+the schema encodes, plugin identity, and the resource contract. `CLAUDE.md` stays authoritative for repo-wide decisions;
 the decisions below are locked here.
 
 Table shapes and per-column notes live in `src/main/db/schema.sql` and `usage-archive.ts`.
@@ -32,7 +32,8 @@ Verified against real `~/.claude`:
   can be the literal string `"unknown"`. `scope` is `user`, `project`, or `local`; the last two carry
   `projectPath`. `installPath` is `cache/<marketplace>/<plugin>/<version>`.
 - `plugins/known_marketplaces.json` maps each marketplace name to
-  `{ source: { source, repo }, installLocation, lastUpdated }`.
+  `{ source: { source, repo }, installLocation, lastUpdated }`. A marketplace added by its GitHub
+  address has `{ source: "git", url }` and no `repo` (Claude Code 2.1.358, 2026-12-27).
 - Plugin enablement (`enabledPlugins`) and `skillOverrides` resolve `local > project > user`: user is
   `~/.claude/settings.json`, project is the repo's committed `.claude/settings.json`, local is that
   developer's `.claude/settings.local.json`.
@@ -102,6 +103,37 @@ caches only, with zero network requests during a scan. A marketplace `installLoc
 `~/.claude/plugins/` stays unresolved until its folder is granted: a manifest is never an implicit
 permission grant. A moving branch ref like `main` is not a version, so without a commit SHA the
 result is `NULL`.
+
+## Resource contract
+
+What skills, plugins and MCP servers share, in types and helpers rather than a framework:
+`src/shared/resource.ts` (identity, scope, read status, finding), `src/main/ingest/read-status.ts`
+(a read's result as a status and a `ScanIssue`) and `src/shared/navigation-target.ts` ("open this").
+Each type keeps its own scanner, tables, precedence and detail page.
+
+- **A key outlives the index.** Anything stored about a resource uses `ResourceRef.key`, never a row
+  id, which a rebuild reassigns. A global or project skill's key is its folder: Windows case
+  and separators don't matter, and a POSIX path is kept as it is. A plugin's is `name@marketplace`,
+  and an MCP server's is the id it already has (`docs/mcp-servers.md`).
+- **A plugin skill's key is its plugin plus its name, not its folder,** which holds the version and
+  changes on every update. Two installed versions therefore share a key. Code holding a row opens it
+  by that row's id; `navigationTargetFor` is for a stored key, and returns null once the resource is
+  gone.
+- **Missing is an answer, denied is a problem.** A file that isn't there raises no issue. A folder
+  Megatron may not read is `needs-access` whether or not the file exists, since it never looked.
+- **Out on purpose:** precedence, enablement and approval differ per type and stay with their owners.
+  A kind or scope level is added with the scanner that needs it, not before.
+
+To add a type, such as agents or hooks:
+
+1. Read its files through `permissions.ts`, and report failures with `scanIssueForRead`.
+2. Add its kind to `ResourceKind`, and a `…Ref` helper whose key comes from what Claude Code calls
+   the resource or where the user keeps it. Test one name in two scopes, two repositories with the
+   same folder name, and Windows case. For a plugin's own agent or hook, use the plugin's identity.
+3. Add a scope helper, with a new `level` only if none fits, and make its findings a
+   `ResourceFinding`.
+4. Add its variant to `NavigationTarget`, its case to `navigationTargetFor`, and its page to
+   `openTarget` in `App.tsx`. The type check catches a missing case in the first, not the second.
 
 ## Usage project identity
 
@@ -214,15 +246,25 @@ delete it, and nothing syncs off device.
   - A start is learned while the index can read the source, and then stands. Once the source goes on,
     restarts or is deleted, or the fork itself grows without a reply, the index can name another
     relative. Only a session read for the first time, which explains more of the start, replaces it.
+    A fork first read after its source was deleted finds that source here: the largest deleted session
+    with the same start whose archived replies the fork all holds, if the fork's own replies fit in
+    what its counter recorded beyond it.
   - A counter that restarts (`docs/usage-analytics.md`, hazard 11) is another row for the same
     session, and both count. Of two readings of one counter the larger is the later one.
   - Forks whose source was never read have an unknown start. The largest counts whole and the others
     add only what it can't hold: a low estimate (`is_estimate`) that another fork can't lower.
+  - Two counters that include the same replies count them once (`docs/usage-analytics.md`, hazard 3).
+    Megatron v0.7.1 kept both as exact, so its total could be too high. Each Scan corrects such rows
+    while a transcript still shows what the forks share. Afterwards nothing does, so the total stays
+    and is only called an estimate: when a fork whose transcript is gone claims more output than the
+    replies filed under it explain. That can also mark a correct total, whose extra output came from
+    background requests, so the mark is calculated with the lineage totals and never stored with a
+    counter. It goes once the transcript is read again.
   - `is_partial` means the figure is a floor: responses came before the counter began, or a
     session was archived by a version that kept no cost. Such a version's token totals are never
     lowered. Cost it didn't keep is unknown, never zero.
   - `history_lineage_costs` and `history_cost_shares` are calculated from the rest, like the token
-    shares. Nothing reads them yet (#126).
+    shares. The Usage panels read them (Read back through an attachment, below).
 - **Idempotent identity.** A prompt is identified by session, project, timestamp, and slash
   classification, keeping the maximum observed multiplicity, so rescans neither inflate counts nor
   collapse distinct same-timestamp entries. Responses reuse the scanner's global turn identities.
@@ -240,10 +282,16 @@ delete it, and nothing syncs off device.
   (server list and Usage panel) read every archived row plus any index row a partial scan hasn't
   archived yet, each once. A row only the archive holds is marked pruned: its args, prompt and
   branch went with the transcript. These counts are complete from the start of the latest unbroken
-  transcript coverage, which the UI names. Skill cost attribution still prices only sessions the
-  index holds: a pruned use counts toward a window's uses but, like any use without a session
-  cost, is left out of the cost split (#72). Without the attachment (the scan worker, a damaged
+  transcript coverage, which the UI names. Without the attachment (the scan worker, a damaged
   archive) every reader falls back to the index.
+- **Cost and responses are read back the same way** (`known-costs.ts`, `knownResponsesSql`), so the
+  Cost, Models and Skills panels show the same figures after Claude Code deletes a transcript. Each
+  cost counts once: an archived lineage as archived, an index lineage the archive holds nothing of as
+  the index has it, and for one it holds in part only what each counter grew by since, at the replies
+  the archive hasn't seen. Rejected: taking the larger of the two totals, because an index that lost a
+  fork's source can explain less of its start and so report more than was used. Rows of a session that
+  `history_sessions` no longer holds are ignored, and an effort level this build doesn't know reads as
+  not recorded.
 - **One archive per Claude Code config folder.** `~/.claude` keeps `usage-history.db`; any other
   `CLAUDE_CONFIG_DIR` folder gets `usage-history-<first 16 hex of sha256(canonical path)>.db`
   (`usageArchiveFilename()`). Coverage ranges describe one `history.jsonl`, so profiles never share
@@ -299,7 +347,8 @@ canonical Claude Code folder, row count per table).
   Where a lineage's total predates recorded cost, usage added by resuming one of its sessions counts
   only once it exceeds that total. A session read without a start time can count less after a restore
   if the backup continues it in a session without recorded cost, or knows it as a fork whose source
-  neither archive holds. Several backups can also give another total in another order. None of 74
+  neither archive holds. A restored v0.7.1 backup can bring back a fork total that is too high; the next
+  Scan corrects or marks it. Several backups can also give another total in another order. None of 74
   local sessions with recorded cost lacked a start time (verified 2026-12-26).
 
 ### Additive-only shape
