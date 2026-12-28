@@ -225,6 +225,35 @@ test('a report names what is over budget and when the computer was busy', () => 
   assert.deepEqual(overBudget({ ...result, size: 'large' }, limits), [])
 })
 
+test('a report says when an old archive stopped the scan', () => {
+  const stopped = {
+    ...result,
+    memory: { first: result.memory.first },
+    oldArchiveError: 'No memory'
+  }
+  assert.match(
+    toMarkdown({ machine, results: [stopped] }, {}),
+    /10\.0 MB \| scan failed: No memory/
+  )
+})
+
+test('a limits report names what the scan could not finish', () => {
+  const probe = {
+    limit: 50_000,
+    sessions: 0,
+    indexedSessions: 0,
+    wallMs: 900,
+    heapMb: 10,
+    issues: ['source_unavailable', 'source_unavailable'],
+    failed: [],
+    partial: ['scanSkills']
+  }
+  const { runtime, limits, load } = result
+  const probes = { discoveryFolders: probe }
+  const report = { machine, results: [{ size: 'limits', runtime, limits, load, probes }] }
+  assert.match(toMarkdown(report, {}), /\| source_unavailable, scanSkills partial \|/)
+})
+
 test('docs/performance.md states the budgets the command checks', () => {
   const doc = readFileSync(join(import.meta.dirname, '../../docs/performance.md'), 'utf8')
   for (const [size, limits] of Object.entries(budgets))

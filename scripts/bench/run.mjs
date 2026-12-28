@@ -22,7 +22,8 @@ import budgets from './budgets.json' with { type: 'json' }
 import { overBudget, toMarkdown, formatMs } from './report.mjs'
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..')
-const RUNS = { small: 3, medium: 3, large: 3, limits: 1 }
+// At least this many scans of each kind; an unsteady one is repeated (statistics.mjs).
+const RUNS = { small: 3, medium: 2, large: 2, limits: 1 }
 const DEFAULT_SIZES = ['small', 'medium']
 const DEFAULT_OUTPUT = join(REPO_ROOT, '.bench', 'results.json')
 const BYTES_PER_GB = 1024 ** 3

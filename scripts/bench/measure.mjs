@@ -68,7 +68,7 @@ const MEASURING_DEADLINE_MS = 10 * 60_000
 const MEMORY_POLL_MS = 20
 const LOAD_SAMPLE_MS = 1_000
 const BYTES_PER_MB = 1024 * 1024
-const QUERY_RUNS = 5
+const QUERY_RUNS = 3
 const ARCHIVE_MONTHS = 12
 const NOW = new Date(REFERENCE_TIME)
 
@@ -342,12 +342,12 @@ async function measureSize() {
   profile.identity.reconcile()
   const databases = { new: databaseSizes(profile) }
 
-  const rescan = async (scenario, options) => {
-    const result = await scan(fixture, profile, options)
+  const checked = (result, scenario) => {
     assertScan(result, [], scenario)
     assertCounts(profile, expected, scenario)
     return result
   }
+  const rescan = async (scenario) => checked(await scan(fixture, profile), scenario)
   progress('rescans')
   scans.unchanged = await repeatScan(runs, () => rescan('Unchanged rescan'))
   const growing = fixture.transcripts.at(-1)
@@ -386,8 +386,14 @@ async function measureSize() {
 
   progress(`rescans with ${ARCHIVE_MONTHS} months of archive`)
   const archivedSessions = ageArchive(profile.archive, ARCHIVE_MONTHS - 1, DERIVED_TABLES)
-  memory.oldArchive = memoryOf(await rescan('Memory with an old archive', { watchMemory: true }))
-  scans.unchangedOldArchive = await repeatScan(runs, () => rescan('Rescan with an old archive'))
+  // The archive can outgrow the worker's memory limit. That is a result to report, not an error.
+  const oldArchiveScan = await scan(fixture, profile, { watchMemory: true }).catch(
+    ({ message }) => ({ error: message })
+  )
+  if (oldArchiveScan.error === undefined) {
+    memory.oldArchive = memoryOf(checked(oldArchiveScan, 'Memory with an old archive'))
+    scans.unchangedOldArchive = await repeatScan(runs, () => rescan('Rescan with an old archive'))
+  }
   databases.oldArchive = databaseSizes(profile)
   queries.oldArchive = await measureQueries(fixture, profile, { withDiscovery: false })
   profile.close()
@@ -402,6 +408,7 @@ async function measureSize() {
     },
     load: { before: loadBefore, after: await backgroundLoad() },
     scans,
+    oldArchiveError: oldArchiveScan.error,
     queries,
     memory,
     databases

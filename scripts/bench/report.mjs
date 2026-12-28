@@ -60,7 +60,7 @@ const table = (headings, rows) =>
   [headings, headings.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`)
 
 function sizeReport(result, budgets) {
-  const { fixture, memory, databases, limits } = result
+  const { fixture, memory, databases, limits, oldArchiveError } = result
   const budget = budgets[result.size] ?? {}
   const count = (value) => value.toLocaleString('en-US')
   return [
@@ -92,12 +92,12 @@ function sizeReport(result, budgets) {
         [
           `Scan worker heap (limit ${limits.heapMb} MB)`,
           formatMb(memory.first.heapMb),
-          formatMb(memory.oldArchive.heapMb)
+          memory.oldArchive ? formatMb(memory.oldArchive.heapMb) : `scan failed: ${oldArchiveError}`
         ],
         [
           'Memory added by a scan',
           formatMb(memory.first.memoryMb),
-          formatMb(memory.oldArchive.memoryMb)
+          memory.oldArchive ? formatMb(memory.oldArchive.memoryMb) : 'unknown'
         ],
         ...[
           ['Index', 'indexMb'],
