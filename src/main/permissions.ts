@@ -105,7 +105,7 @@ export function claudeConfig(): ClaudeConfig {
 }
 
 const grantedPaths = new Map<string, string>()
-const MAX_DIRECTORY_ENTRIES = 20_000
+export const MAX_DIRECTORY_ENTRIES = 20_000
 
 // Separate from grantPath so a pick can be classified against existing grants before it becomes
 // readable: registering a pick that ends up skipped would outlive its covering grant's revocation.
@@ -434,7 +434,12 @@ export function readAllowedDirectory(
 export function readAllowedDirectoryEntries(
   dirPath: string,
   maximumEntries = MAX_DIRECTORY_ENTRIES
-): { entries: AllowedDirectoryEntry[]; status: AllowedDirectoryRead['status'] } {
+): {
+  entries: AllowedDirectoryEntry[]
+  status: AllowedDirectoryRead['status']
+  // The approved real path the entries were read from, set when status is 'ok'.
+  canonical?: string
+} {
   if (!isPathAllowed(dirPath)) return { entries: [], status: 'unavailable' }
   try {
     const canonical = realpathSync(dirPath)
@@ -460,7 +465,7 @@ export function readAllowedDirectoryEntries(
                 : 'other'
         })
       }
-      return { entries: sorted(), status: 'ok' }
+      return { entries: sorted(), status: 'ok', canonical }
     } finally {
       directory.closeSync()
     }

@@ -12,6 +12,7 @@ import type { ColumnDef, SortingState } from '@tanstack/react-table'
 import { Loader2, Plug, RefreshCw, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { GlideTitle } from '@/components/GlideTitle'
+import { SortButton } from '@/components/SortButton'
 import { McpConnectionBadge, McpStatusBadge } from '@/components/McpBadges'
 import { ManageFoldersButton } from '@/components/ManageFoldersButton'
 import { ProjectAvailabilityNotice } from '@/components/ProjectAvailabilityNotice'
@@ -27,6 +28,7 @@ import {
 import { mcpFilterTitle, mcpSourceLabel, type McpFilter } from '@/lib/mcp-filter'
 import { McpAddDialog } from '@/components/McpAddDialog'
 import { ENTER, mcpTitleGlideId, useSettle } from '@/lib/transitions'
+import { ariaSort } from '@/lib/aria-sort'
 import { useGlideHighlight } from '@/lib/use-glide-highlight'
 import { formatRelativeTime } from '@/lib/relative-time'
 import { formatUsageSince } from '@/lib/usage-since'
@@ -251,20 +253,19 @@ export function McpInventory({
       {table.getHeaderGroups()[0].headers.map((header) => (
         <TableHead
           key={header.id}
+          aria-sort={ariaSort(header.column.getIsSorted())}
           className={cn(
             'px-3 py-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase',
             COLUMN_WIDTH[header.column.id]
           )}
         >
           {header.column.getCanSort() && !loading ? (
-            <button
-              type="button"
-              className="flex items-center gap-1 hover:text-foreground"
+            <SortButton
+              sorted={header.column.getIsSorted()}
               onClick={header.column.getToggleSortingHandler()}
             >
               <table.FlexRender header={header} />
-              {{ asc: '↑', desc: '↓' }[header.column.getIsSorted() as string] ?? null}
-            </button>
+            </SortButton>
           ) : (
             <table.FlexRender header={header} />
           )}
@@ -318,7 +319,7 @@ export function McpInventory({
             transition={transition}
           />
         )}
-        <Table className="relative z-10 table-fixed">
+        <Table aria-label={headerTitle} className="relative z-10 table-fixed">
           <TableHeadGroup>{headers}</TableHeadGroup>
           <TableBody>
             <AnimatePresence initial={false}>
@@ -328,6 +329,7 @@ export function McpInventory({
                   data-slot="table-row"
                   data-row-key={row.id}
                   tabIndex={index === safeFocusedIndex ? 0 : -1}
+                  aria-label={`${row.original.name}, ${mcpSourceLabel(row.original)}`}
                   className="h-10 cursor-pointer border-b-0 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   initial={reduceMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -342,6 +344,12 @@ export function McpInventory({
                     } else if (event.key === 'ArrowUp') {
                       event.preventDefault()
                       focusRow(index - 1)
+                    } else if (event.key === 'Home') {
+                      event.preventDefault()
+                      focusRow(0)
+                    } else if (event.key === 'End') {
+                      event.preventDefault()
+                      focusRow(rows.length - 1)
                     } else if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       onSelect(row.original)

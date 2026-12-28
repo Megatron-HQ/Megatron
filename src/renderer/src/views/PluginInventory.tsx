@@ -12,6 +12,7 @@ import type { ColumnDef, SortingState } from '@tanstack/react-table'
 import { Blocks, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { GlideTitle } from '@/components/GlideTitle'
+import { SortButton } from '@/components/SortButton'
 import {
   MarketplaceBadge,
   PluginScopeLabel,
@@ -40,6 +41,7 @@ import {
   TableRow
 } from '@/components/ui/table'
 import { ENTER, pluginTitleGlideId, useSettle } from '@/lib/transitions'
+import { ariaSort } from '@/lib/aria-sort'
 import { useGlideHighlight } from '@/lib/use-glide-highlight'
 import { cn } from '@/lib/utils'
 import { ManageFoldersButton } from '@/components/ManageFoldersButton'
@@ -336,13 +338,15 @@ const COLUMN_WIDTH: Record<string, string> = {
   // widths sized to each column's actual content take over instead, same as before this column
   // shrank Name; Marketplace source drops out entirely there too, since it carries the least
   // information on this table and a 220px sidebar plus seven columns don't fit an 860px window.
-  name: 'w-[24%] max-[1000px]:w-auto',
-  marketplace: 'w-[14%] max-[1000px]:hidden',
-  installed_version: 'w-[14%] max-[1000px]:w-[100px]',
-  marketplace_version: 'w-[14%] max-[1000px]:w-[100px]',
-  scope: 'w-[18%] max-[1000px]:w-[90px]',
+  // Status keeps its pixel width at every size: 10% cuts the pill off at the default window. The
+  // percentages leave room for it, in both sets below.
+  name: 'w-[22%] max-[1000px]:w-auto',
+  marketplace: 'w-[13%] max-[1000px]:hidden',
+  installed_version: 'w-[13%] max-[1000px]:w-[100px]',
+  marketplace_version: 'w-[13%] max-[1000px]:w-[100px]',
+  scope: 'w-[16%] max-[1000px]:w-[90px]',
   skill_count: 'w-[6%] max-[1000px]:w-[45px]',
-  status: 'w-[10%] max-[1000px]:w-[105px]'
+  status: 'w-[105px]'
 }
 
 // "All Plugins" being empty means nothing is installed at all; any other filter being empty means
@@ -427,7 +431,7 @@ export function PluginInventory({
   const showRepository = filter.kind === 'all' || (filter.kind === 'projects' && !filter.exact)
   const columnWidth: Record<string, string> = {
     ...COLUMN_WIDTH,
-    repository: 'w-[28%] max-[1000px]:w-[160px]',
+    repository: 'w-[23%] max-[1000px]:w-[160px]',
     ...(showRepository
       ? {
           name: 'w-[18%] max-[1000px]:w-auto',
@@ -584,27 +588,26 @@ export function PluginInventory({
             transition={transition}
           />
         )}
-        <Table className="relative z-10 table-fixed">
+        <Table aria-label={headerTitle} className="relative z-10 table-fixed">
           <TableHeadGroup>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="h-10">
                 {headerGroup.headers.map((header) => (
                   <TableHead
                     key={header.id}
+                    aria-sort={ariaSort(header.column.getIsSorted())}
                     className={cn(
                       'px-3 py-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase',
                       columnWidth[header.column.id]
                     )}
                   >
                     {header.column.getCanSort() ? (
-                      <button
-                        type="button"
-                        className="flex items-center gap-1 hover:text-foreground"
+                      <SortButton
+                        sorted={header.column.getIsSorted()}
                         onClick={header.column.getToggleSortingHandler()}
                       >
                         <table.FlexRender header={header} />
-                        {{ asc: '↑', desc: '↓' }[header.column.getIsSorted() as string] ?? null}
-                      </button>
+                      </SortButton>
                     ) : (
                       <table.FlexRender header={header} />
                     )}
@@ -622,6 +625,7 @@ export function PluginInventory({
                   data-slot="table-row"
                   data-row-key={row.id}
                   tabIndex={index === safeFocusedIndex ? 0 : -1}
+                  aria-label={`${row.original.name}, ${row.original.repositoryLabel}`}
                   className="h-10 cursor-pointer border-b-0 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   initial={reduceMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -636,6 +640,12 @@ export function PluginInventory({
                     } else if (event.key === 'ArrowUp') {
                       event.preventDefault()
                       focusRow(index - 1)
+                    } else if (event.key === 'Home') {
+                      event.preventDefault()
+                      focusRow(0)
+                    } else if (event.key === 'End') {
+                      event.preventDefault()
+                      focusRow(rows.length - 1)
                     } else if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       onSelect(row.original)

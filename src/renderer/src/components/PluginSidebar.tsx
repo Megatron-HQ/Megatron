@@ -65,6 +65,7 @@ export function PluginSidebar({
       <div className="flex-1 overflow-y-auto px-2">
         <nav
           ref={containerRef}
+          aria-label="Plugin filters"
           className="relative flex flex-col gap-0.5"
           onMouseLeave={onMouseLeave}
         >
@@ -83,6 +84,7 @@ export function PluginSidebar({
           )}
           <button
             type="button"
+            aria-current={filter.kind === 'all' ? 'true' : undefined}
             onClick={() => onFilterChange({ kind: 'all' })}
             onMouseEnter={(event) => onItemHover(event.currentTarget)}
             className={cn(NAV_ROW, filter.kind === 'all' ? NAV_SELECTED : NAV_IDLE)}
@@ -92,6 +94,7 @@ export function PluginSidebar({
           </button>
           <button
             type="button"
+            aria-current={filter.kind === 'user' ? 'true' : undefined}
             onClick={() => onFilterChange({ kind: 'user' })}
             onMouseEnter={(event) => onItemHover(event.currentTarget)}
             className={cn(NAV_ROW, filter.kind === 'user' ? NAV_SELECTED : NAV_IDLE)}

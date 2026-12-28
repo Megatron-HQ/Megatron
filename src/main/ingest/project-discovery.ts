@@ -239,8 +239,9 @@ export function discoverProjects(
         })
       return
     }
-    const canonical = allowedRealpathSync(directoryPath)
-    if (canonical === null) {
+    // Not resolved again: that added a third to the walk of a large tree (docs/performance.md).
+    const { canonical } = directory
+    if (canonical === undefined) {
       unavailable(directoryPath)
       return
     }

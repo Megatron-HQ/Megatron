@@ -365,7 +365,10 @@ function OverviewStep({
 
   return (
     <div className="flex flex-col gap-6">
-      <StepHeading title={scanComplete ? 'Here’s what Megatron found' : 'Scanning your setup…'}>
+      <StepHeading
+        live
+        title={scanComplete ? 'Here’s what Megatron found' : 'Scanning your setup…'}
+      >
         Four places to look once you&apos;re in.
       </StepHeading>
       {/* Two by two: four cards don't fit across the 560px dialog. */}

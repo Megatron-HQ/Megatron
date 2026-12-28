@@ -192,7 +192,14 @@ export function SkillFileViewer({
             )}
           />
 
-          <div className="min-w-0 flex-1 overflow-auto p-4">
+          {/* A tab stop, so the arrow keys can scroll a file that holds no links. */}
+          <div
+            key={selectedFile?.relativePath}
+            role="region"
+            aria-label={selectedFile?.relativePath ?? 'File content'}
+            tabIndex={0}
+            className="min-w-0 flex-1 overflow-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
             {selectedFile === null ? (
               <p className="text-sm text-muted-foreground">No files found.</p>
             ) : selectedFile.status === 'ok' ? (

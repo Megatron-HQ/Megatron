@@ -199,6 +199,28 @@ describe('usageProjectOf', () => {
     expect(identity.usageProjectOf('C:\\HQ\\Megatron\\Child\\src')?.id).toBe('child')
   })
 
+  // The Usage overview asks for the same few folders once per day, hour and model.
+  it('looks through the locations once per folder, whether or not one owns it', () => {
+    let reads = 0
+    const counted = {
+      ...location('app', ''),
+      get path() {
+        reads++
+        return '/code/app'
+      }
+    }
+    const identity = readProjectIdentity({ locations: [counted], claudeCodeFolders: [] })
+    const owned = identity.usageProjectOf('/code/app/src')
+    const unknown = identity.usageProjectOf('/elsewhere')
+    reads = 0
+
+    expect(identity.usageProjectOf('/code/app/src')).toBe(owned)
+    expect(identity.usageProjectOf('/elsewhere')).toBe(unknown)
+    expect(owned?.id).toBe('app')
+    expect(unknown).toBeUndefined()
+    expect(reads).toBe(0)
+  })
+
   it('follows every link up to the primary, manual ones included', () => {
     const identity = readProjectIdentity({
       locations: [

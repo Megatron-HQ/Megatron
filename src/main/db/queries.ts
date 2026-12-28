@@ -108,6 +108,15 @@ function ownedSkillInvocationsSql(db: Database.Database): string {
     FROM ${knownSkillInvocationsSql(db)} k)`
 }
 
+// Uses that share the three values their owner depends on, counted once per group. Matching a use to
+// a skill compares paths against every skill, too slow to repeat for each one an archive holds
+// (docs/performance.md).
+function groupedSkillInvocationsSql(db: Database.Database): string {
+  return `(SELECT g.*, ${skillPathOwnerSql('g.skill_path')} AS owner_id
+    FROM (SELECT skill_name, cwd, skill_path, COUNT(*) AS uses, MAX(invoked_at) AS last_invoked_at
+          FROM ${knownSkillInvocationsSql(db)} GROUP BY skill_name, cwd, skill_path) g)`
+}
+
 // A use belongs to a skill row when its recorded folder is that row's, or, with no folder that
 // matches any row, by the name rules: never for a shadowed row, and for a project row only from
 // sessions under its own root.
@@ -169,7 +178,7 @@ function skillsWithUsageSelect(db: Database.Database): string {
       ) AS shadowed_by_skill_id
     FROM skills
   ),
-  si_all AS MATERIALIZED ${ownedSkillInvocationsSql(db)}
+  si_grouped AS MATERIALIZED ${groupedSkillInvocationsSql(db)}
   SELECT
     s.id, s.name, s.source_type, s.source_path, s.plugin_name, s.description,
     s.last_scanned_at, s.est_listing_tokens, s.est_body_tokens, s.project_root,
@@ -183,8 +192,10 @@ function skillsWithUsageSelect(db: Database.Database): string {
       WHEN COUNT(CASE WHEN lf.severity = 'warning' THEN 1 END) > 0 THEN 'warning'
       ELSE 'clean'
     END AS lint_status,
-    (SELECT COUNT(*) FROM si_all si WHERE ${OWNED_BY_LISTED_SKILL}) AS total_invocations,
-    (SELECT MAX(si.invoked_at) FROM si_all si WHERE ${OWNED_BY_LISTED_SKILL}) AS last_invoked_at
+    (SELECT COALESCE(SUM(si.uses), 0) FROM si_grouped si WHERE ${OWNED_BY_LISTED_SKILL})
+      AS total_invocations,
+    (SELECT MAX(si.last_invoked_at) FROM si_grouped si WHERE ${OWNED_BY_LISTED_SKILL})
+      AS last_invoked_at
   FROM s
   LEFT JOIN lint_findings lf ON s.id = lf.skill_id
   -- Claude Code's counter is keyed by name alone, so it speaks only for a row whose name no other

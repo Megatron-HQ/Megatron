@@ -75,6 +75,7 @@ export function LintFindingsPanel({ findings, skill }: LintFindingsPanelProps): 
     <div className="border-b border-border bg-muted/20">
       <button
         type="button"
+        aria-expanded={isExpanded}
         onClick={() => setIsExpanded(!isExpanded)}
         className="flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >

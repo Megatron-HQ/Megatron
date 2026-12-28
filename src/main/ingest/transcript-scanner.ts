@@ -175,7 +175,7 @@ export interface TranscriptLimits {
   maxRetainedBytes: number
 }
 
-const DEFAULT_TRANSCRIPT_LIMITS: TranscriptLimits = {
+export const DEFAULT_TRANSCRIPT_LIMITS: TranscriptLimits = {
   maxRecords: 200_000,
   maxRetainedBytes: 128 * 1024 * 1024
 }
@@ -679,6 +679,7 @@ export function parseSubagentInvocations(filePath: string): TranscriptInvocation
 }
 
 interface TranscriptSource {
+  sessionId: string
   filePath: string
   subagent: boolean
 }
@@ -691,6 +692,7 @@ interface ReplayedRows<Row> {
   isIndexed: (key: string) => boolean
   insert: (row: Row) => void
   rowsOf: (parse: SubagentParse) => Row[]
+  sessionsMissingRows: () => Set<string>
 }
 
 // An unchanged source was indexed before, so it must still read as a session: null otherwise.
@@ -701,6 +703,47 @@ function readReplaySource(source: TranscriptSource): SubagentParse | null {
   }
   const parsed = parseTranscript(source.filePath)
   return parsed.session === null ? null : parsed
+}
+
+// Sessions holding a call or turn that no row stands for. Reading every other transcript to look for
+// one took longer than a first Scan each time Claude Code deleted an expired session (#101).
+function sessionsMissingSkillInvocations(db: Database.Database): Set<string> {
+  return new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT session_id FROM session_call held
+         WHERE kind = 'skill'
+           AND NOT EXISTS (SELECT 1 FROM skill_invocations WHERE source_uuid = held.call_key)`
+      )
+      .pluck()
+      .all() as string[]
+  )
+}
+
+function sessionsMissingMcpCalls(db: Database.Database): Set<string> {
+  return new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT session_id FROM session_call held
+         WHERE kind = 'mcp'
+           AND NOT EXISTS (SELECT 1 FROM mcp_tool_calls WHERE tool_use_id = held.call_key)`
+      )
+      .pluck()
+      .all() as string[]
+  )
+}
+
+function sessionsMissingTurns(db: Database.Database): Set<string> {
+  return new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT session_id FROM session_turn held
+         WHERE NOT EXISTS
+           (SELECT 1 FROM turn_usage WHERE logical_turn_key = held.logical_turn_key)`
+      )
+      .pluck()
+      .all() as string[]
+  )
 }
 
 function reconcileReplayedRows<Row>(
@@ -715,8 +758,11 @@ function reconcileReplayedRows<Row>(
     missing = new Set([...missing].filter((key) => !rows.isIndexed(key)))
   }
   restore(parsed)
+  if (missing.size === 0) return
+  const holders = rows.sessionsMissingRows()
   for (const source of unchanged) {
     if (missing.size === 0) break
+    if (!holders.has(source.sessionId)) continue
     const replay = readReplaySource(source)
     if (replay === null) {
       throw new Error(`Unable to reconcile replayed ${rows.label} from ${source.filePath}`)
@@ -754,8 +800,11 @@ function reconcileReplayedTurns(
 
   // A replay parsed earlier in this scan may have collided with an owner deleted later.
   restoreMatchingTurns(parsedTurns)
+  if (missingTurns.length === 0) return
+  const holders = sessionsMissingTurns(db)
   for (const source of unchangedSources) {
     if (missingTurns.length === 0) break
+    if (!holders.has(source.sessionId)) continue
     const parsed = readReplaySource(source)
     if (parsed === null) {
       // Roll back the enclosing scan rather than commit an index with missing replay evidence.
@@ -814,14 +863,16 @@ export function scanTranscripts(
     keyOf: (row) => row.source_uuid,
     isIndexed: (key) => indexedInvocation.get(key) !== undefined,
     insert: (row) => insertInvocation.run(row),
-    rowsOf: (parse) => parse.invocations
+    rowsOf: (parse) => parse.invocations,
+    sessionsMissingRows: () => sessionsMissingSkillInvocations(db)
   }
   const replayedMcpCalls: ReplayedRows<McpToolCall> = {
     label: 'MCP calls',
     keyOf: (row) => row.tool_use_id,
     isIndexed: (key) => indexedMcpCall.get(key) !== undefined,
     insert: (row) => insertMcpCall.run(row),
-    rowsOf: (parse) => parse.mcpCalls
+    rowsOf: (parse) => parse.mcpCalls,
+    sessionsMissingRows: () => sessionsMissingMcpCalls(db)
   }
   const deleteSessionTurns = db.prepare('DELETE FROM turn_usage WHERE session_id = ?')
   const getSessionTurns = db.prepare('SELECT * FROM turn_usage WHERE session_id = ?')
@@ -856,6 +907,11 @@ export function scanTranscripts(
   const deleteSessionTurnKeys = db.prepare('DELETE FROM session_turn WHERE session_id = ?')
   const insertSessionTurnKey = db.prepare(
     'INSERT OR IGNORE INTO session_turn (session_id, logical_turn_key) VALUES (?, ?)'
+  )
+
+  const deleteSessionCallKeys = db.prepare('DELETE FROM session_call WHERE session_id = ?')
+  const insertSessionCallKey = db.prepare(
+    'INSERT OR IGNORE INTO session_call (session_id, kind, call_key) VALUES (?, ?, ?)'
   )
 
   const insertModelCost = db.prepare(`
@@ -970,8 +1026,12 @@ export function scanTranscripts(
         ) {
           seenSessionIds.add(basenameSessionId)
           unchangedSources.push(
-            { filePath, subagent: false },
-            ...subagentFilePaths.map((path) => ({ filePath: path, subagent: true }))
+            { sessionId: basenameSessionId, filePath, subagent: false },
+            ...subagentFilePaths.map((path) => ({
+              sessionId: basenameSessionId,
+              filePath: path,
+              subagent: true
+            }))
           )
           continue
         }
@@ -1020,6 +1080,7 @@ export function scanTranscripts(
         deleteSessionMcpCalls.run(parsed.session.session_id)
         deleteSessionTurns.run(parsed.session.session_id)
         deleteSessionTurnKeys.run(parsed.session.session_id)
+        deleteSessionCallKeys.run(parsed.session.session_id)
         deleteSessionCost.run(parsed.session.session_id)
         if (parsed.cost !== null) {
           insertSessionCost.run({
@@ -1035,6 +1096,7 @@ export function scanTranscripts(
         }
         for (const invocation of parsed.invocations) {
           insertInvocation.run(invocation)
+          insertSessionCallKey.run(invocation.session_id, 'skill', invocation.source_uuid)
           parsedInvocations.push(invocation)
         }
         for (const turn of parsed.turns) {
@@ -1044,15 +1106,18 @@ export function scanTranscripts(
         }
         for (const call of parsed.mcpCalls) {
           insertMcpCall.run(call)
+          insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
           parsedMcpCalls.push(call)
         }
         for (const subagent of subagents) {
           for (const call of subagent.mcpCalls) {
             insertMcpCall.run(call)
+            insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
             parsedMcpCalls.push(call)
           }
           for (const invocation of subagent.invocations) {
             insertInvocation.run(invocation)
+            insertSessionCallKey.run(invocation.session_id, 'skill', invocation.source_uuid)
             parsedInvocations.push(invocation)
           }
           for (const turn of subagent.turns) {

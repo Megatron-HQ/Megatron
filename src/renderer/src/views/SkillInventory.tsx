@@ -25,6 +25,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react'
 import { ClaudeIcon } from '@/components/ClaudeIcon'
 import { GlideTitle } from '@/components/GlideTitle'
+import { SortButton } from '@/components/SortButton'
 import { LintStatusBadge } from '@/components/LintStatusBadge'
 import { SourceBadge } from '@/components/SourceBadge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -38,6 +39,7 @@ import {
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ENTER, skillTitleGlideId, useSettle } from '@/lib/transitions'
+import { ariaSort } from '@/lib/aria-sort'
 import { useGlideHighlight } from '@/lib/use-glide-highlight'
 import { cn } from '@/lib/utils'
 import { skippedGrantMessage, useFolderGrant } from '@/lib/folder-grant'
@@ -57,6 +59,7 @@ import { ProjectName } from '@/components/ProjectName'
 import {
   getPluginBareName,
   getSkillDisplayName,
+  getSourceDisplayName,
   getSourceSortKey,
   getSourceTooltip
 } from '@/lib/source-name'
@@ -85,6 +88,20 @@ const COLUMN_WIDTH: Record<string, string> = {
   total_invocations: 'w-[80px] max-[1000px]:w-[65px]'
 }
 
+// What a screen reader says for a focused row. Two sources can each hold a skill of the same name.
+function rowName(skill: InventorySkillRow, resolveProjectLabel: ProjectLabelResolver): string {
+  const source =
+    skill.source_type === 'project'
+      ? resolveProjectLabel(projectRootForSkill(skill))
+      : getSourceDisplayName(
+          skill.source_type,
+          skill.source_path,
+          skill.plugin_name,
+          skill.is_synced === 1
+        )
+  return `${getSkillDisplayName(skill.name, skill.source_type, skill.plugin_name)}, ${source}`
+}
+
 const SYNCED_TOOLTIP = getSourceTooltip('global', undefined, undefined, true)
 
 const nameColumn = columnHelper.accessor(
@@ -103,7 +120,11 @@ const nameColumn = columnHelper.accessor(
           {row.is_synced === 1 && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <SYNCED_ICON className="size-3 shrink-0 text-muted-foreground" />
+                <SYNCED_ICON
+                  role="img"
+                  aria-label="Synced"
+                  className="size-3 shrink-0 text-muted-foreground"
+                />
               </TooltipTrigger>
               <TooltipContent>{SYNCED_TOOLTIP}</TooltipContent>
             </Tooltip>
@@ -111,7 +132,11 @@ const nameColumn = columnHelper.accessor(
           {row.hook_events !== null && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Webhook className="size-3 shrink-0 text-muted-foreground" />
+                <Webhook
+                  role="img"
+                  aria-label="Runs via hooks"
+                  className="size-3 shrink-0 text-muted-foreground"
+                />
               </TooltipTrigger>
               <TooltipContent>
                 Also runs via hooks: {parseHookEvents(row.hook_events).join(', ')}
@@ -121,7 +146,11 @@ const nameColumn = columnHelper.accessor(
           {row.model_invocable === 0 && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <BotOff className="size-3 shrink-0 text-muted-foreground" />
+                <BotOff
+                  role="img"
+                  aria-label="User-invocable only"
+                  className="size-3 shrink-0 text-muted-foreground"
+                />
               </TooltipTrigger>
               <TooltipContent>
                 User-invocable only — Claude won&apos;t auto-invoke this. Run it with{' '}
@@ -132,7 +161,11 @@ const nameColumn = columnHelper.accessor(
           {row.shadowed_by_skill_id !== null && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <AlertTriangle className="size-3 shrink-0 text-warning" />
+                <AlertTriangle
+                  role="img"
+                  aria-label="Shadowed by a global skill"
+                  className="size-3 shrink-0 text-warning"
+                />
               </TooltipTrigger>
               <TooltipContent>
                 A global skill with the same name always wins. This one can never run.
@@ -142,7 +175,7 @@ const nameColumn = columnHelper.accessor(
           {row.disabled_reason !== null && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Power className="size-3 shrink-0 text-dormant" />
+                <Power role="img" aria-label="Disabled" className="size-3 shrink-0 text-dormant" />
               </TooltipTrigger>
               <TooltipContent>
                 {row.disabled_reason === 'plugin'
@@ -154,7 +187,11 @@ const nameColumn = columnHelper.accessor(
           {row.stale && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Clock className="size-3 shrink-0 text-dormant" />
+                <Clock
+                  role="img"
+                  aria-label="Not run in the last 30 days"
+                  className="size-3 shrink-0 text-dormant"
+                />
               </TooltipTrigger>
               <TooltipContent>Not run in the last 30 days of recorded sessions.</TooltipContent>
             </Tooltip>
@@ -368,6 +405,10 @@ export function SkillInventory({
     hoveredId !== null ? rows.findIndex((row) => row.original.id === hoveredId) : -1
 
   const settle = useSettle(loading)
+  const headerTitle =
+    filter.kind === 'project' && filter.projectRoot
+      ? `Project / ${resolveProjectLabel(filter.projectRoot)} Skills`
+      : getFilterHeaderTitle(filter)
 
   const focusRow = useCallback(
     (index: number): void => {
@@ -482,13 +523,14 @@ export function SkillInventory({
             transition={transition}
           />
         )}
-        <Table className="relative z-10 table-fixed">
+        <Table aria-label={headerTitle} className="relative z-10 table-fixed">
           <TableHeadGroup>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="h-10">
                 {headerGroup.headers.map((header) => (
                   <TableHead
                     key={header.id}
+                    aria-sort={ariaSort(header.column.getIsSorted())}
                     className={cn(
                       'px-3 py-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase',
                       COLUMN_WIDTH[header.column.id],
@@ -501,14 +543,12 @@ export function SkillInventory({
                     }
                   >
                     {header.column.getCanSort() ? (
-                      <button
-                        type="button"
-                        className="flex items-center gap-1 hover:text-foreground"
+                      <SortButton
+                        sorted={header.column.getIsSorted()}
                         onClick={header.column.getToggleSortingHandler()}
                       >
                         <table.FlexRender header={header} />
-                        {{ asc: '↑', desc: '↓' }[header.column.getIsSorted() as string] ?? null}
-                      </button>
+                      </SortButton>
                     ) : (
                       <table.FlexRender header={header} />
                     )}
@@ -526,6 +566,7 @@ export function SkillInventory({
                   data-slot="table-row"
                   data-row-key={row.id}
                   tabIndex={index === safeFocusedIndex ? 0 : -1}
+                  aria-label={rowName(row.original, resolveProjectLabel)}
                   className="h-10 cursor-pointer border-b-0 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   initial={reduceMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -540,6 +581,12 @@ export function SkillInventory({
                     } else if (event.key === 'ArrowUp') {
                       event.preventDefault()
                       focusRow(index - 1)
+                    } else if (event.key === 'Home') {
+                      event.preventDefault()
+                      focusRow(0)
+                    } else if (event.key === 'End') {
+                      event.preventDefault()
+                      focusRow(rows.length - 1)
                     } else if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       onSelect(row.original.id)
@@ -583,11 +630,7 @@ export function SkillInventory({
         onHideFolder={onHideFolder}
       />
       <TableHeader
-        title={
-          filter.kind === 'project' && filter.projectRoot
-            ? `Project / ${resolveProjectLabel(filter.projectRoot)} Skills`
-            : getFilterHeaderTitle(filter)
-        }
+        title={headerTitle}
         count={loading ? null : rows.length}
         filter={filter}
         onOpenSearch={onOpenSearch}
