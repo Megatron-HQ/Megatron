@@ -7,6 +7,10 @@ import {
   namesConfigFolder
 } from './permissions'
 
+// npm 12 skips install scripts by default. The package then keeps a placeholder of about 1 KB where
+// the native program, many MB, belongs. Running it fails, so a working install must win.
+const MINIMUM_NPM_PROGRAM_BYTES = 1024 * 1024
+
 export interface ClaudeCommand {
   executable: string
   prefixArguments: string[]
@@ -74,6 +78,15 @@ export function resolveClaudeCommand(projectDirectory?: string): ClaudeCommand |
         if (node !== undefined && native.endsWith(join('@anthropic-ai', 'claude-code', 'cli.js')))
           return { executable: node, prefixArguments: [native], environment }
       } else return { executable: native, prefixArguments: [], environment }
+    }
+    if (process.platform === 'win32') {
+      // npm puts only shell wrappers on PATH here. Elsewhere it links `claude` to this program.
+      const npmProgram = inspectCliCandidate(
+        join(directory, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+        excluded,
+        MINIMUM_NPM_PROGRAM_BYTES
+      )
+      if (npmProgram !== null) return { executable: npmProgram, prefixArguments: [], environment }
     }
     if (node === undefined) continue
     const npmEntries = [
