@@ -19,15 +19,15 @@ The results are printed as a table and saved as JSON in `.bench/`, which git ign
 
 ## Locked decisions
 
-| Area         | Decision                                                                                                                                        | Why                                                                                                                                                                                       |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Data         | Invented by a seeded generator, in a temporary folder removed afterwards. The measuring process gets a listed environment with an invented home | A benchmark must never read a real `~/.claude`, and results must be safe to publish. They hold no path, host name or user name                                                            |
-| What runs    | The app's own modules, inside Electron run as Node, through the real scan worker                                                                | V8, SQLite and the worker's memory limit then behave as in the app. Plain Node ships other versions                                                                                       |
-| Correctness  | Every scan's row counts are checked against what the generator wrote, and a mismatch stops the run                                              | A fast scan that loses rows is not a result                                                                                                                                               |
-| Old archives | A year of history is made by copying archived rows back in time, not by writing a year of transcripts                                           | Claude Code prunes transcripts after about 30 days and the archive never does, so this is what a long-time user has. A new archive column fails the copy until `age-archive.mjs` names it |
-| Budgets      | Twice the Windows baseline's median, rounded. The large size uses the scan deadline instead                                                     | The small size's median first scan moved by 50% between two runs on one computer. Twice still catches a change in how the work grows, which is what this is for                           |
-| CI           | Runs the small size on both systems, reports in the job summary, and never fails the build                                                      | A shared runner's speed varies too much for a time to block a merge                                                                                                                       |
-| Renderer     | Not measured                                                                                                                                    | There is no reliable number without a visible window. The main process's query time is what freezes the window, and that is measured                                                      |
+| Area         | Decision                                                                                                                                                           | Why                                                                                                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Data         | Invented by a seeded generator, in a temporary folder removed afterwards. The measuring process gets a listed environment with an invented home                    | A benchmark must never read a real `~/.claude`, and results must be safe to publish. They hold no path, host name or user name                                                            |
+| What runs    | The app's own modules, inside Electron run as Node, through the real scan worker                                                                                   | V8, SQLite and the worker's memory limit then behave as in the app. Plain Node ships other versions                                                                                       |
+| Correctness  | Every scan's row counts are checked against what the generator wrote or, once transcripts were deleted, against a first scan of the rest. A mismatch stops the run | A fast scan that loses rows is not a result                                                                                                                                               |
+| Old archives | A year of history is made by copying archived rows back in time, not by writing a year of transcripts                                                              | Claude Code prunes transcripts after about 30 days and the archive never does, so this is what a long-time user has. A new archive column fails the copy until `age-archive.mjs` names it |
+| Budgets      | Twice the Windows baseline's median, rounded. The large size uses the scan deadline instead                                                                        | The small size's median first scan moved by 50% between two runs on one computer. Twice still catches a change in how the work grows, which is what this is for                           |
+| CI           | Runs the small size on both systems, reports in the job summary, and never fails the build                                                                         | A shared runner's speed varies too much for a time to block a merge                                                                                                                       |
+| Renderer     | Not measured                                                                                                                                                       | There is no reliable number without a visible window. The main process's query time is what freezes the window, and that is measured                                                      |
 
 ## When to run it, and when to rerun
 
@@ -46,27 +46,44 @@ discovery that adds a query, a table or work per session. Run nothing else heavy
 
 2026-12-27, Windows 11, Ryzen 7 4700U (8 cores), 15 GB, Electron 43.8.7. Medians. Other programs used
 9 to 62% of the processor around the runs, but three runs of the medium size agreed within 7% on
-every scan. "Old" means a year of archive: 12 times the sessions shown. The 10,000-session column is
-one run from before folders were matched to projects once per overview, so its Usage overview is high:
-that change took a third off the 1,000-session overview with a new archive.
+every scan. "Old" means a year of archive: 12 times the sessions shown. At 10,000 sessions,
+an earlier run took 81 s for the first scan, and the share rebuild ranged from 76 to 124 s.
 
 | Measured                      | Key                                | 100 sessions | 1,000 sessions | 10,000 sessions        |
 | ----------------------------- | ---------------------------------- | ------------ | -------------- | ---------------------- |
-| First scan                    | `scan.first`                       | 1.8 s        | 7.3 s          | 81 s                   |
-| Rescan, nothing changed       | `scan.unchanged`                   | 1.0 s        | 4.6 s          | 39 s                   |
+| First scan                    | `scan.first`                       | 1.8 s        | 7.3 s          | 105 s                  |
+| Rescan, nothing changed       | `scan.unchanged`                   | 1.0 s        | 4.6 s          | 37 s                   |
 | Rescan, one file changed      | `scan.oneChanged`                  | 0.9 s        | 4.6 s          | 35 s                   |
-| Rescan, one file deleted      | `scan.oneDeleted`                  | 1.0 s        | 4.7 s          | 36 s                   |
+| Rescan, one file deleted      | `scan.oneDeleted`                  | 1.0 s        | 4.7 s          | 42 s                   |
 | Rescan, old                   | `scan.unchangedOldArchive`         | 1.6 s        | 10.3 s         | **out of memory**      |
-| Project discovery             | `query.new.projectDiscovery`       | 180 ms       | 1.4 s          | 7.0 s                  |
-| Shares rebuilt, old           | `query.oldArchive.shareRebuild`    | 250 ms       | 4.3 s          | 50 s                   |
+| Project discovery             | `query.new.projectDiscovery`       | 180 ms       | 1.4 s          | 6.6 s                  |
+| Shares rebuilt, old           | `query.oldArchive.shareRebuild`    | 250 ms       | 4.3 s          | 98 s                   |
 | Skills list, old              | `query.oldArchive.skillsList`      | 12 ms        | 129 ms         | 2.6 s                  |
-| Usage overview, old           | `query.oldArchive.usageOverview`   | 69 ms        | 841 ms         | 17.3 s                 |
-| Usage calendar, old           | `query.oldArchive.usageCalendar`   | 57 ms        | 687 ms         | 3.4 s                  |
-| Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.6 s                  |
-| MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.5 s                  |
-| Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 456 ms                 |
+| Usage overview, old           | `query.oldArchive.usageOverview`   | 69 ms        | 841 ms         | 13.4 s                 |
+| Usage calendar, old           | `query.oldArchive.usageCalendar`   | 57 ms        | 687 ms         | 8.3 s                  |
+| Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.3 s                  |
+| MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.6 s                  |
+| Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 551 ms                 |
 | Scan worker heap, new and old |                                    | 17 and 26 MB | 39 and 85 MB   | 168 MB and over 384 MB |
-| Archive file, new and old     |                                    | 2 and 22 MB  | 16 and 199 MB  | 165 MB and 1.5 GB      |
+| Archive file, new and old     |                                    | 2 and 22 MB  | 16 and 199 MB  | 165 MB and 2.0 GB      |
+
+### Mac
+
+2026-12-27, **GitHub Actions runner**, a virtual Apple M1 with 3 cores and 7 GB. The runner was over
+90% busy and under 500 MB of memory was free, so read this as "a Mac stays well inside the budgets",
+not as what a Mac can do. The 10,000-session size has not been run on a Mac.
+
+| Measured            | 100 sessions | 1,000 sessions |
+| ------------------- | ------------ | -------------- |
+| First scan          | 410 ms       | 2.3 s          |
+| Rescan, one changed | 272 ms       | 1.3 s          |
+| Rescan, one deleted | 309 ms       | 1.5 s          |
+| Rescan, old         | 478 ms       | 4.2 s          |
+| Project discovery   | 32 ms        | 221 ms         |
+| Skills list, old    | 8 ms         | 83 ms          |
+| Usage overview, old | 45 ms        | 531 ms         |
+| Usage calendar, old | 36 ms        | 401 ms         |
+| Scan worker heap    | 15 to 28 MB  | 39 to 85 MB    |
 
 ## Budgets
 

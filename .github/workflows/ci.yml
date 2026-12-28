@@ -49,9 +49,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       # Reports only: a shared runner is too uneven for a time to fail a build (docs/performance.md).
-      - run: node scripts/bench/run.mjs --size small,medium
+      - run: node scripts/bench/run.mjs --size small
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 5
       - run: npx electron-builder --dir --publish never
       - if: runner.os == 'Windows'
         run: npm run verify:package -- dist/win-unpacked
