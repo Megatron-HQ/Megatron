@@ -48,7 +48,9 @@ import {
   createProjectLabelResolver,
   projectDisplayLabels
 } from '@/lib/project-tree'
+import { Announcements } from '@/components/Announcements'
 import { ProjectLabelContext } from '@/lib/use-project-label'
+import { useScreenFocus } from '@/lib/screen-focus'
 import { SkillDetail } from './views/SkillDetail'
 import { SkillInventory } from './views/SkillInventory'
 import { SkillFileViewer } from './views/SkillFileViewer'
@@ -105,6 +107,9 @@ function App(): React.JSX.Element {
   const [version] = useState(() => window.api.getVersion())
   const [home] = useState(() => window.api.getHomePath())
   const [filter, setFilter] = useState<SourceFilter>({ kind: 'all' })
+  // Counts the filters someone picked in any section. A filter that snaps back because its project
+  // went away is not a move to another list.
+  const [filterPicks, setFilterPicks] = useState(0)
   const [view, setView] = useState<View>({ kind: 'list' })
   const [section, setSection] = useState<AppSection>(() => window.api.getInitialSection())
   const [pluginView, setPluginView] = useState<PluginView>({ kind: 'list' })
@@ -394,7 +399,8 @@ function App(): React.JSX.Element {
   const {
     banner: scanBanner,
     summary: scanBannerSummary,
-    scanning
+    scanning,
+    firstScanFinished
   } = useScanBanner({
     skillsLoaded: !skillsPending,
     pluginsLoaded: !pluginsPending,
@@ -418,6 +424,7 @@ function App(): React.JSX.Element {
     setReturnSkillId(null)
     setView({ kind: 'list' })
     setFilter(next)
+    setFilterPicks((picks) => picks + 1)
   }
 
   const mcpCheck = useMutation({
@@ -465,6 +472,7 @@ function App(): React.JSX.Element {
     setReturnMcpId(null)
     setMcpView({ kind: 'list' })
     setMcpFilter(next)
+    setFilterPicks((picks) => picks + 1)
   }
 
   function openMcpDetail(id: string, backTarget: BackTarget): void {
@@ -500,6 +508,7 @@ function App(): React.JSX.Element {
     setReturnPluginKey(null)
     setPluginView({ kind: 'list' })
     setPluginFilter(next)
+    setFilterPicks((picks) => picks + 1)
   }
 
   function openDetail(skillId: number, backTarget: BackTarget): void {
@@ -803,7 +812,7 @@ function App(): React.JSX.Element {
           <p>Could not load skills.</p>
           <button
             type="button"
-            className="underline underline-offset-2 hover:text-foreground"
+            className="rounded-[2px] underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => void retrySkills()}
           >
             Retry
@@ -854,7 +863,7 @@ function App(): React.JSX.Element {
           <p>Could not load plugins.</p>
           <button
             type="button"
-            className="underline underline-offset-2 hover:text-foreground"
+            className="rounded-[2px] underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => void retryPlugins()}
           >
             Retry
@@ -906,7 +915,7 @@ function App(): React.JSX.Element {
           <p>Could not load MCP servers.</p>
           <button
             type="button"
-            className="underline underline-offset-2 hover:text-foreground"
+            className="rounded-[2px] underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => void retryMcp()}
           >
             Retry
@@ -984,6 +993,7 @@ function App(): React.JSX.Element {
             ? { key: 'mcp:list', depth: 0 }
             : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
           : { key: 'usage', depth: 0 }
+  useScreenFocus(`${screen.key} ${filterPicks}`)
 
   const shell = (
     <TooltipProvider>
@@ -1117,6 +1127,13 @@ function App(): React.JSX.Element {
         onDismiss={(id) =>
           setPluginActionToasts((toasts) => toasts.filter((toast) => toast.id !== id))
         }
+      />
+      <Announcements
+        messages={[
+          firstScanFinished ? 'Scan finished.' : null,
+          mcpCheck.isSuccess && mcpCheck.data.ok ? 'Connection check finished.' : null,
+          whatsNewVisible ? 'What’s new in Megatron is open. Press F6 to go to it.' : null
+        ]}
       />
       <QuitDialog state={quitState} />
       {whatsNewVisible && (

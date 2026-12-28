@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,7 +17,6 @@ import { invocationPrompt } from '@/lib/invocation-prompt'
 import { useProjectLabel } from '@/lib/use-project-label'
 import type { ProjectLabelResolver } from '@/lib/project-tree'
 import { TRIGGER_META } from '@/lib/trigger-meta'
-import { cn } from '@/lib/utils'
 import type { SkillInvocationEntry, TriggerType } from '../../../shared/ipc'
 import { INVOCATION_PAGE_SIZE } from '../../../shared/ipc'
 
@@ -132,32 +132,14 @@ export function SkillActivityDialog({
             placeholder="Search activity…"
             aria-label="Search activity"
           />
-          <div
-            role="radiogroup"
-            aria-label="Filter by trigger type"
+          <SegmentedControl
+            label="Filter by trigger type"
+            value={triggerFilter}
+            options={TRIGGER_FILTERS}
+            onChange={setTriggerFilter}
             className="grid grid-cols-4 gap-1 rounded-md border border-border p-1"
-          >
-            {TRIGGER_FILTERS.map(({ value, label }) => {
-              const active = value === triggerFilter
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setTriggerFilter(value)}
-                  className={cn(
-                    'rounded-sm px-2 py-1.5 text-sm transition-colors',
-                    active
-                      ? 'bg-muted text-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  {label}
-                </button>
-              )
-            })}
-          </div>
+            optionClassName="px-2 py-1.5 text-sm"
+          />
         </div>
 
         {isPending || (isError && entries.length === 0) ? (

@@ -37,26 +37,37 @@ export function SkillAssociationTable({
       </p>
       {attribution.hasUnknownModelCost && (
         <p className="flex max-w-[620px] items-start gap-1.5 text-[11px] text-muted-foreground">
-          <TriangleAlert className="mt-px size-3 shrink-0 text-warning" />
+          <TriangleAlert aria-hidden="true" className="mt-px size-3 shrink-0 text-warning" />
           Some turns used a model Claude Code could not price, so these estimates are a low bound.
         </p>
       )}
       {attribution.hasPartialCost && (
         <p className="flex max-w-[620px] items-start gap-1.5 text-[11px] text-muted-foreground">
-          <TriangleAlert className="mt-px size-3 shrink-0 text-warning" />
+          <TriangleAlert aria-hidden="true" className="mt-px size-3 shrink-0 text-warning" />
           {isMinimumCost(attribution)
             ? 'Some sessions have cost that was never recorded, so these estimates are a minimum.'
             : MISSING_COST_NOTE}
         </p>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] table-fixed text-left">
+        <table
+          aria-label="Estimated cost by work bucket"
+          className="w-full min-w-[500px] table-fixed text-left"
+        >
           <thead>
             <tr className="h-7 border-b border-border text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
-              <th className="pr-4 font-medium">Work bucket</th>
-              <th className="w-32 text-right font-medium">Tracked sessions</th>
-              <th className="w-24 text-right font-medium">Share</th>
-              <th className="w-32 text-right font-medium">Estimated cost</th>
+              <th scope="col" className="pr-4 font-medium">
+                Work bucket
+              </th>
+              <th scope="col" className="w-30 text-right font-medium">
+                Tracked sessions
+              </th>
+              <th scope="col" className="w-16 text-right font-medium">
+                Share
+              </th>
+              <th scope="col" className="w-36 text-right font-medium">
+                Estimated cost
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -130,13 +141,13 @@ export function SkillAssociationTable({
                       )}
                     </span>
                   </td>
-                  <td className="relative w-32 text-right font-mono text-[12px] tabular-nums text-muted-foreground">
+                  <td className="relative text-right font-mono text-[12px] tabular-nums text-muted-foreground">
                     {formatCount(row.trackedSessionCount)}
                   </td>
-                  <td className="relative w-24 text-right font-mono text-[12px] tabular-nums text-muted-foreground">
+                  <td className="relative text-right font-mono text-[12px] tabular-nums text-muted-foreground">
                     {(row.share * 100).toFixed(1)}%
                   </td>
-                  <td className="relative w-32 text-right font-mono text-[12px] tabular-nums text-foreground">
+                  <td className="relative text-right font-mono text-[12px] tabular-nums text-foreground">
                     {formatUsd(row.estimatedCostCents / 100, { cents: true })}
                   </td>
                 </tr>
@@ -163,7 +174,8 @@ export function SkillAssociationTable({
           <motion.button
             type="button"
             onClick={() => setExpanded((value) => !value)}
-            className="self-start text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground hover:text-foreground"
+            aria-expanded={expanded}
+            className="self-start rounded-[2px] text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
             initial={reduceMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: reduceMotion ? 0 : 0.15 }}

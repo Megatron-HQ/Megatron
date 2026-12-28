@@ -5,9 +5,12 @@ import { useEffect, useRef, type ReactNode } from 'react'
 // re-focusing on every render would pull focus off whatever the user was on.
 export function StepHeading({
   title,
+  live = false,
   children
 }: {
   title: ReactNode
+  // Announces a title that changes in place. Not for one that counts up: every step would be read.
+  live?: boolean
   children?: ReactNode
 }): React.JSX.Element {
   const ref = useRef<HTMLHeadingElement>(null)
@@ -18,6 +21,7 @@ export function StepHeading({
       <h2
         ref={ref}
         tabIndex={-1}
+        aria-live={live ? 'polite' : undefined}
         className="text-2xl leading-tight font-semibold tracking-tight outline-none"
       >
         {title}

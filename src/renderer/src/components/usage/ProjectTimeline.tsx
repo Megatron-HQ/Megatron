@@ -8,6 +8,7 @@ import type { UsageCalendar } from '../../../../shared/ipc'
 import { formatCount, quantileOpacity } from './chart-utils'
 import { percentLabel } from './share-bars'
 import { useUsageProjects } from '@/lib/use-usage-projects'
+import { FocusTooltip } from './FocusTooltip'
 import { ProjectSearch } from './ProjectSearch'
 import { matchesUsageProjectSearch } from '../../../../shared/usage-projects'
 import { CLAUDE_APP_CHATS_LABEL, splitClaudeAppChats } from '@/lib/claude-app-chats'
@@ -170,6 +171,8 @@ export function ProjectTimeline({
                           </button>
                         ) : (
                           <span
+                            role="img"
+                            aria-label={project.label}
                             tabIndex={0}
                             className="flex min-w-0 rounded-[2px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
                           >
@@ -192,7 +195,7 @@ export function ProjectTimeline({
                     const unavailable = month.coverage === 'unavailable' && count === 0
                     const valueLabel = unavailable
                       ? 'Unavailable'
-                      : `${formatCount(count)} recorded prompts`
+                      : `${formatCount(count)} recorded ${count === 1 ? 'prompt' : 'prompts'}`
                     const share =
                       !unavailable && month.count > 0
                         ? `${percentLabel(count, month.count)} of this month’s prompts`
@@ -203,69 +206,71 @@ export function ProjectTimeline({
                       <td key={month.month} className="px-[2px] py-2">
                         {month.coverage === 'future' ? (
                           <span
+                            role="img"
                             className="block h-5"
                             aria-label={`${MONTHS[monthIndex]} ${data.year} · Future month`}
                           />
                         ) : (
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <span
-                                role="img"
-                                aria-label={label}
-                                tabIndex={key === tabCell ? 0 : -1}
-                                ref={(element) => {
-                                  if (element) cells.current.set(key, element)
-                                  else cells.current.delete(key)
-                                }}
-                                onFocus={() => setFocusedCell(key)}
-                                onKeyDown={(event) => {
-                                  const offset = {
-                                    ArrowLeft: [0, -1],
-                                    ArrowRight: [0, 1],
-                                    ArrowUp: [-1, 0],
-                                    ArrowDown: [1, 0]
-                                  }[event.key]
-                                  if (!offset) return
-                                  event.preventDefault()
-                                  cells.current
-                                    .get(`${rowIndex + offset[0]}:${monthIndex + offset[1]}`)
-                                    ?.focus()
-                                }}
-                                className={cn(
-                                  'relative block h-5 overflow-hidden rounded-[2px] border border-border/60 bg-muted outline-none hover:ring-1 hover:ring-usage-bar focus-visible:ring-2 focus-visible:ring-ring',
-                                  unavailable && 'border-dashed bg-transparent'
-                                )}
-                              >
-                                {count > 0 && (
-                                  <span
-                                    aria-hidden
-                                    className="history-timeline-fill absolute inset-0 bg-usage-bar"
-                                    style={{
-                                      opacity: opacity(count),
-                                      animationDelay: `${Math.min((rowIndex + monthIndex) * ENTER_STAGGER_MS, MAX_ENTER_DELAY_MS)}ms`
-                                    }}
-                                  />
-                                )}
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <p>
-                                {project.label} · {MONTHS[monthIndex]} {data.year}
-                              </p>
-                              <p className="mt-1">{valueLabel}</p>
-                              {share && <p className="mt-1 opacity-75">{share}</p>}
-                              {partial && (
-                                <p className="mt-1 opacity-75">
-                                  Partial history · recorded activity only
+                          <FocusTooltip
+                            content={
+                              <>
+                                <p>
+                                  {project.label} · {MONTHS[monthIndex]} {data.year}
                                 </p>
+                                <p className="mt-1">{valueLabel}</p>
+                                {share && <p className="mt-1 opacity-75">{share}</p>}
+                                {partial && (
+                                  <p className="mt-1 opacity-75">
+                                    Partial history · recorded activity only
+                                  </p>
+                                )}
+                                {month.coverage === 'unavailable' && count > 0 && (
+                                  <p className="mt-1 opacity-75">
+                                    Month coverage unavailable · recorded activity only
+                                  </p>
+                                )}
+                              </>
+                            }
+                          >
+                            <span
+                              role="img"
+                              aria-label={label}
+                              tabIndex={key === tabCell ? 0 : -1}
+                              ref={(element) => {
+                                if (element) cells.current.set(key, element)
+                                else cells.current.delete(key)
+                              }}
+                              onFocus={() => setFocusedCell(key)}
+                              onKeyDown={(event) => {
+                                const offset = {
+                                  ArrowLeft: [0, -1],
+                                  ArrowRight: [0, 1],
+                                  ArrowUp: [-1, 0],
+                                  ArrowDown: [1, 0]
+                                }[event.key]
+                                if (!offset) return
+                                event.preventDefault()
+                                cells.current
+                                  .get(`${rowIndex + offset[0]}:${monthIndex + offset[1]}`)
+                                  ?.focus()
+                              }}
+                              className={cn(
+                                'relative block h-5 overflow-hidden rounded-[2px] border border-border/60 bg-muted outline-none hover:ring-1 hover:ring-usage-bar focus-visible:ring-2 focus-visible:ring-ring',
+                                unavailable && 'border-dashed bg-transparent'
                               )}
-                              {month.coverage === 'unavailable' && count > 0 && (
-                                <p className="mt-1 opacity-75">
-                                  Month coverage unavailable · recorded activity only
-                                </p>
+                            >
+                              {count > 0 && (
+                                <span
+                                  aria-hidden
+                                  className="history-timeline-fill absolute inset-0 bg-usage-bar"
+                                  style={{
+                                    opacity: opacity(count),
+                                    animationDelay: `${Math.min((rowIndex + monthIndex) * ENTER_STAGGER_MS, MAX_ENTER_DELAY_MS)}ms`
+                                  }}
+                                />
                               )}
-                            </TooltipContent>
-                          </Tooltip>
+                            </span>
+                          </FocusTooltip>
                         )}
                       </td>
                     )

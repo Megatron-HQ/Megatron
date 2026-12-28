@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -19,7 +20,6 @@ import { matchesUsageProjectSearch } from '../../../../shared/usage-projects'
 import type { ProjectLabelResolver } from '@/lib/project-tree'
 import { ProjectName } from '@/components/ProjectName'
 import { TRIGGER_META } from '@/lib/trigger-meta'
-import { cn } from '@/lib/utils'
 import type { SkillInvocationRecord, TriggerType } from '../../../../shared/ipc'
 import { INVOCATION_PAGE_SIZE } from '../../../../shared/ipc'
 
@@ -121,43 +121,32 @@ export function SkillInvocationDialog({
             placeholder="Search invocations…"
             aria-label="Search invocations"
           />
-          <div
-            role="radiogroup"
-            aria-label="Filter by trigger type"
+          <SegmentedControl
+            label="Filter by trigger type"
+            value={triggerFilter}
+            options={TRIGGER_FILTERS}
+            onChange={setTriggerFilter}
             className="grid grid-cols-4 gap-1 rounded-md border border-border p-1"
-          >
-            {TRIGGER_FILTERS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={triggerFilter === value}
-                onClick={() => setTriggerFilter(value)}
-                className={cn(
-                  'rounded-sm px-2 py-1.5 text-sm transition-colors',
-                  triggerFilter === value
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+            optionClassName="px-2 py-1.5 text-sm"
+          />
         </div>
 
         {isPending ? (
-          <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <div
+            role="status"
+            aria-label="Loading invocations"
+            className="flex flex-col gap-2 border-t border-border pt-3"
+          >
             {[0, 1, 2].map((index) => (
               <Skeleton key={index} className="h-14 w-full" />
             ))}
           </div>
         ) : isError && entries.length === 0 ? (
-          <p className="border-t border-border pt-3 text-sm text-muted-foreground">
+          <p role="alert" className="border-t border-border pt-3 text-sm text-muted-foreground">
             Could not load skill invocations.
           </p>
         ) : filtered.length === 0 ? (
-          <p className="border-t border-border pt-3 text-sm text-muted-foreground">
+          <p role="status" className="border-t border-border pt-3 text-sm text-muted-foreground">
             {entries.length === 0
               ? 'No recorded invocations in this period.'
               : 'No invocations match your filters.'}

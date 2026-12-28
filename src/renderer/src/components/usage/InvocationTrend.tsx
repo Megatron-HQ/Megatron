@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
+import { useRovingFocus } from '@/lib/use-roving-focus'
 import { cn } from '@/lib/utils'
 import type { SkillStatsWindowKey } from '../../../../shared/ipc'
+import { ChartSummary } from './ChartSummary'
 import { formatCount } from './chart-utils'
 
 function parseLocalDate(value: string): Date {
@@ -52,10 +54,25 @@ export function InvocationTrend({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
   const max = Math.max(1, ...data.map((bucket) => bucket.count))
   const dense = data.length > 24
+  const { containerProps, itemProps } = useRovingFocus({
+    count: data.length,
+    initialIndex: data.length - 1
+  })
+  const countLabel = (count: number): string =>
+    `${formatCount(count)} ${nounSingular}${count === 1 ? '' : 's'}`
 
   return (
     <div className="relative">
+      <ChartSummary
+        points={data.map((bucket) => ({
+          label: detailLabel(bucket, window),
+          value: bucket.count,
+          text: countLabel(bucket.count)
+        }))}
+        unit={window === '24h' ? 'hour' : 'day'}
+      />
       <div
+        {...containerProps}
         className={cn(
           'flex h-[72px] items-end border-b border-border',
           dense ? 'gap-[3px]' : 'gap-1'
@@ -69,13 +86,13 @@ export function InvocationTrend({
             <button
               type="button"
               key={bucket.key}
-              aria-label={`${detailLabel(bucket, window)}: ${bucket.count} ${nounSingular}${bucket.count === 1 ? '' : 's'}`}
-              aria-disabled={onSelectBucket && bucket.count === 0 ? true : undefined}
+              {...itemProps(index)}
+              aria-label={`${detailLabel(bucket, window)}: ${countLabel(bucket.count)}`}
+              aria-disabled={!onSelectBucket || bucket.count === 0}
+              aria-haspopup={onSelectBucket && bucket.count > 0 ? 'dialog' : undefined}
               className={cn(
-                'relative flex h-full flex-1 items-end outline-none',
-                onSelectBucket &&
-                  bucket.count > 0 &&
-                  'cursor-pointer focus-visible:ring-1 focus-visible:ring-ring'
+                'relative flex h-full flex-1 items-end outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                onSelectBucket && bucket.count > 0 && 'cursor-pointer'
               )}
               onClick={(event) => {
                 if (bucket.count > 0)
@@ -109,9 +126,7 @@ export function InvocationTrend({
       <div className="mt-1 min-h-4 text-[11px] font-mono text-muted-foreground">
         {hoveredIndex !== null && data[hoveredIndex] ? (
           <span>
-            {detailLabel(data[hoveredIndex], window)} · {formatCount(data[hoveredIndex].count)}{' '}
-            {nounSingular}
-            {data[hoveredIndex].count === 1 ? '' : 's'}
+            {detailLabel(data[hoveredIndex], window)} · {countLabel(data[hoveredIndex].count)}
           </span>
         ) : (
           <div className="flex">

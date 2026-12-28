@@ -1,5 +1,7 @@
 import { motion, useReducedMotion } from 'motion/react'
+import { SCREEN_TITLE_PROPS } from '@/lib/screen-focus'
 import { GLIDE_SPRING } from '@/lib/transitions'
+import { cn } from '@/lib/utils'
 
 // A shared glide runs on the destination's transition, so a list row stays a glide source while
 // Back lands on it instantly. Gliding into the list would start clipped under its title strip (the
@@ -40,7 +42,9 @@ export function GlideTitle({
     transition: level === 'list' ? ARRIVE_INSTANTLY : GLIDE_SPRING
   }
   return as === 'h2' ? (
-    <motion.h2 {...props}>{children}</motion.h2>
+    <motion.h2 {...props} {...SCREEN_TITLE_PROPS} className={cn('outline-none', className)}>
+      {children}
+    </motion.h2>
   ) : (
     <motion.span {...props}>{children}</motion.span>
   )

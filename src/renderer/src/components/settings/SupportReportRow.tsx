@@ -107,7 +107,7 @@ function SupportReportBody(): React.JSX.Element {
             role="region"
             aria-label="Report preview"
             tabIndex={0}
-            className="h-full overflow-y-auto p-3 font-mono text-xs break-words whitespace-pre-wrap outline-none select-text focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+            className="h-full overflow-y-auto p-3 font-mono text-xs break-words whitespace-pre-wrap outline-none select-text focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset"
           >
             {report}
           </pre>

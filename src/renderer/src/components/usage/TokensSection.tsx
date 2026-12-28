@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { ProjectLabelResolver } from '@/lib/project-tree'
 import { seriesColor, type ModelIdentity } from '@/lib/model-identity'
+import { useRovingFocus } from '@/lib/use-roving-focus'
 import type {
   SkillStatsWindowKey,
   TokenBucket,
@@ -15,7 +16,9 @@ import { TokenReadout } from './TokenReadout'
 import { TokenValue } from './TokenValue'
 import { TokenDetailsDialog } from './TokenDetailsDialog'
 import { formatExactTokenCount, formatTokenCount } from '../../../../shared/token-format'
-import { formatCount, formatModelName } from './chart-utils'
+import { formatModelName } from './chart-utils'
+import { ChartSummary } from './ChartSummary'
+import { missingTokenTotals } from './coverage-copy'
 
 export function TokensSection({
   stats,
@@ -65,8 +68,7 @@ export function TokensSection({
         )}
         {(stats.missingSessionCount > 0 || stats.undatedTokens.total > 0) && (
           <p className="text-[12px] text-muted-foreground">
-            {stats.missingSessionCount > 0 &&
-              `${formatCount(stats.missingSessionCount)} archived sessions have no usable token totals. `}
+            {stats.missingSessionCount > 0 && `${missingTokenTotals(stats.missingSessionCount)} `}
             {stats.undatedTokens.total > 0 && (
               <>
                 <TokenValue value={stats.undatedTokens.total} /> recorded tokens have no response
@@ -165,19 +167,32 @@ function TokenTrend({
   const reduceMotion = useReducedMotion() === true
   const [focused, setFocused] = useState<number | null>(null)
   const maximum = Math.max(1, ...window.trend.map((bucket) => bucket.tokens?.total ?? 0))
-  const label = (index: number): string => {
-    const bucket = window.trend[index]
-    const start = new Date(bucket.startAt)
-    const date = start.toLocaleString(undefined, {
+  const { containerProps, itemProps } = useRovingFocus({
+    count: window.trend.length,
+    initialIndex: window.trend.length - 1
+  })
+  const dateLabel = (bucket: TokenBucket): string =>
+    new Date(bucket.startAt).toLocaleString(undefined, {
       month: 'short',
       day: 'numeric',
       ...(hourly ? { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' } : {})
     })
-    return `${date} · ${bucket.tokens ? `${formatTokenCount(bucket.tokens.total)} estimated tokens` : 'No recorded token data'}${bucket.partial ? ' · partial day' : ''}`
+  const label = (index: number): string => {
+    const bucket = window.trend[index]
+    return `${dateLabel(bucket)} · ${bucket.tokens ? `${formatTokenCount(bucket.tokens.total)} estimated tokens` : 'No recorded token data'}${bucket.partial ? ' · partial day' : ''}`
   }
   return (
     <div>
+      <ChartSummary
+        points={window.trend.map((bucket) => ({
+          label: dateLabel(bucket),
+          value: bucket.tokens?.total ?? 0,
+          text: `${formatTokenCount(bucket.tokens?.total ?? 0)} estimated tokens`
+        }))}
+        unit={hourly ? 'hour' : 'day'}
+      />
       <div
+        {...containerProps}
         className="flex h-[88px] items-end gap-[3px] border-b border-border"
         onMouseLeave={() => setFocused(null)}
       >
@@ -185,6 +200,7 @@ function TokenTrend({
           <button
             key={bucket.key}
             type="button"
+            {...itemProps(index)}
             aria-label={`${label(index)}${bucket.tokens ? ` · ${formatExactTokenCount(bucket.tokens.total)} exact tokens` : ''}`}
             aria-disabled={bucket.tokens === null}
             aria-haspopup={bucket.tokens !== null ? 'dialog' : undefined}
@@ -216,7 +232,7 @@ function TokenTrend({
           </button>
         ))}
       </div>
-      <div className="mt-2 min-h-10 text-[11px] text-muted-foreground" aria-live="polite">
+      <div className="mt-2 min-h-10 text-[11px] text-muted-foreground">
         {focused !== null ? (
           <>
             <p>{label(focused)}</p>
