@@ -20,7 +20,12 @@ const afterScrollEvents = (window) =>
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
 
-const openTooltip = (window) => window.locator('[role="tooltip"]')
+// What describes the focused mark: its own tooltip, whatever the computer's real pointer rests on.
+const focusedDescription = (window) =>
+  window.evaluate(
+    () =>
+      document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent
+  )
 
 const DEMO = { name: 'demo', version: '1.0.0', scope: 'user' }
 const SECTIONS = ['Skills', 'Plugins', 'MCP servers', 'Usage']
@@ -81,9 +86,20 @@ e2eTest(
       await afterScrollEvents(window)
       const focused = await window.evaluate(() => document.activeElement.ariaLabel)
       assert.ok(focused.includes(project), `${focused} has focus instead of ${project}`)
-      assert.match(await openTooltip(window).last().innerText(), new RegExp(project))
+      assert.match(String(await focusedDescription(window)), new RegExp(project))
       await window.keyboard.press('ArrowDown')
     }
+
+    // A dispatched move covers no distance, like the one a scroll under a resting pointer causes.
+    const scrolledUnderPointer = cells.nth(1)
+    await scrolledUnderPointer.dispatchEvent('pointermove')
+    await afterScrollEvents(window)
+    assert.equal(await scrolledUnderPointer.getAttribute('data-state'), 'closed')
+    await scrolledUnderPointer.hover()
+    await waitUntil(
+      async () => (await scrolledUnderPointer.getAttribute('data-state')) !== 'closed',
+      'a pointer that moved to open the tooltip'
+    )
   }
 )
 

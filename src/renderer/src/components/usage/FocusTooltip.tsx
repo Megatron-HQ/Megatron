@@ -5,6 +5,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 // scrolls. The scroll event comes a moment after the focus that opened the tooltip, so the arrow
 // keys would sometimes land on a mark with no tooltip. A frame's scroll events run before its
 // animation callbacks, so the next callback is when the focus's own scroll is over.
+//
+// That scroll can also bring another mark under a resting pointer, which Windows then reports as a
+// move of no distance. Only a pointer that really moved may open a tooltip over the focused one.
 export function FocusTooltip({
   content,
   children
@@ -36,6 +39,9 @@ export function FocusTooltip({
           })
         }}
         onBlur={stopSettling}
+        onPointerMove={(event) => {
+          if (event.movementX === 0 && event.movementY === 0) event.preventDefault()
+        }}
       >
         {children}
       </TooltipTrigger>
