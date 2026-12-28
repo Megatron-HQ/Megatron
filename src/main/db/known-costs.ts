@@ -345,7 +345,8 @@ function addUnsavedGrowth(
     for (const id of members) {
       const archived = costs.lineages.get(costs.lineageOf.get(id) ?? '')
       if (!archived) costs.lineageOf.set(id, target)
-      else if (isIndexed(archived.id)) costs.lineages.set(archived.id, { ...archived, project })
+      else if (members.includes(archived.id))
+        costs.lineages.set(archived.id, { ...archived, project })
     }
     for (const reading of [...counters.filter(isSaved), ...unsaved]) {
       const previous = earlierReading(stored, reading)

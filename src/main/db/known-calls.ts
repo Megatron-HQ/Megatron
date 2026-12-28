@@ -123,7 +123,9 @@ const ARCHIVED_RESPONSES = `
   FROM ${ARCHIVE_SCHEMA}.history_turns a
   LEFT JOIN ${ARCHIVE_SCHEMA}.history_turn_facts f ON f.logical_turn_key = a.logical_turn_key
   LEFT JOIN turn_usage tu ON tu.logical_turn_key = a.logical_turn_key
-  LEFT JOIN turn_usage same ON tu.logical_turn_key IS NULL AND same.source_uuid = a.source_uuid`
+  LEFT JOIN turn_usage same ON tu.logical_turn_key IS NULL AND same.source_uuid = a.source_uuid
+    AND NOT EXISTS (SELECT 1 FROM ${ARCHIVE_SCHEMA}.history_turns k
+                    WHERE k.logical_turn_key = same.logical_turn_key)`
 
 // A parenthesized subquery with model, effort (NULL when not recorded), output_tokens and
 // invoked_at: every model response Megatron knows of, once. The archive may hold one under another

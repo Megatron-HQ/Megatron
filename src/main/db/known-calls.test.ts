@@ -249,6 +249,18 @@ describe('model responses', () => {
     ])
   })
 
+  it('take the figures of one index response only once', () => {
+    indexResponse('k1', 'u1', 'high')
+    index.prepare('UPDATE turn_usage SET output_tokens = 500').run()
+    archivedResponse('k1', 'u9')
+    archivedResponse('k2', 'u1', 'low')
+    attachUsageArchive(index, archivePath)
+    expect(efforts()).toEqual([
+      { effort: 'low', output: 20 },
+      { effort: 'high', output: 500 }
+    ])
+  })
+
   it('take the larger output from the index under another key too', () => {
     indexResponse('k1', 'u1', 'high')
     index.prepare('UPDATE turn_usage SET output_tokens = 500').run()

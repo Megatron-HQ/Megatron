@@ -15,7 +15,7 @@ import {
   type Amounts,
   type SessionCounter
 } from './archived-lineages'
-import { knownReplies } from './shared-replies'
+import { knownReplies, type Reply } from './shared-replies'
 
 // Copies what the index holds about cost and turns into the archive, which keeps it after Claude
 // Code deletes the transcripts (docs/data-model.md, usage-history.db).
@@ -178,8 +178,9 @@ function continuedCounter(
 // The archive still does: a fork copies every reply of its source, so of the deleted sessions with
 // the same start, the source is the largest whose archived replies it all holds. Its counter must
 // have grown by at least the replies the source can't have had: those the archive has never seen, and
-// those from after the source's last one, which another fork may have had archived. An earlier reply
-// filed under another session proves nothing, since the source can be a fork that copied it.
+// those from after the source's last one that it filed under a session not forked from the source. The
+// archive files a reply under whichever session it read first, so a fork can hold the source's own
+// later one, and an earlier one under another session can be one the source copied.
 function deletedSources(
   index: Database.Database,
   archive: Database.Database,
@@ -201,17 +202,24 @@ function deletedSources(
   const archivedReplies = archive
     .prepare('SELECT logical_turn_key FROM history_turns WHERE session_id = ?')
     .pluck()
-  const isArchived = archive.prepare('SELECT 1 FROM history_turns WHERE logical_turn_key = ?')
+  const selectFiledUnder = archive
+    .prepare('SELECT session_id FROM history_turns WHERE logical_turn_key = ?')
+    .pluck()
   const lastReplyAt = archive
     .prepare('SELECT MAX(invoked_at) FROM history_turns WHERE session_id = ?')
     .pluck()
   const { repliesOf, holds } = knownReplies(index, archive)
   const hasRoomForNewReplies = (reading: SessionCounter, source: SessionCounter): boolean => {
     const sourceEnd = lastReplyAt.get(source.session_id) as string
+    const parentOf = (id: string): string | null | undefined =>
+      stored.get(counterKey(id, source.counter_start))?.parent_session_id
+    const canBeFromSource = (reply: Reply): boolean => {
+      const filedUnder = selectFiledUnder.get(reply.logical_turn_key) as string | undefined
+      if (filedUnder === undefined) return false
+      return reply.invoked_at <= sourceEnd || descendsFrom(filedUnder, source.session_id, parentOf)
+    }
     const fresh = repliesOf(reading.session_id).filter(
-      (reply) =>
-        reply.invoked_at >= reading.counter_start &&
-        (reply.invoked_at > sourceEnd || isArchived.get(reply.logical_turn_key) === undefined)
+      (reply) => reply.invoked_at >= reading.counter_start && !canBeFromSource(reply)
     )
     const recordedBy = (counter: SessionCounter, model: string): Amounts =>
       counter.models.find((candidate) => candidate.model === model)?.recorded ?? NOTHING

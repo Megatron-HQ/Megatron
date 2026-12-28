@@ -306,6 +306,16 @@ describe('readings the archive does not hold yet', () => {
     expect(before.map((row) => row.project)).toContain('/synthetic/new')
   })
 
+  // The two part when the source restarts, but only the archive step can split what is saved for both.
+  it('leave saved cost under its project when a source restarts beside its fork', () => {
+    scan({ source: SOURCE, 'fork-a': inFolder('/synthetic/new', FORK_A) })
+    readTranscripts({ source: restartedSource })
+    expect(cost().last24h.byProject).toEqual([
+      { project: '/synthetic/new', costUsd: 3.5 },
+      { project: '/synthetic/repo', costUsd: 0.5 }
+    ])
+  })
+
   // Without start times only the session a chain ends in counts, so nothing starts from the middle one.
   it('count a chain of continued sessions without start times like the archive does', () => {
     const unstamped = (

@@ -258,6 +258,23 @@ describe('what a session inherited', () => {
     }
   })
 
+  // a-fork is read first, so the archive files t2, which source made, under a-fork.
+  it('is found although its last reply was archived under a fork of it', () => {
+    const grown: Array<[string, number]> = [
+      ['t1', 200],
+      ['t2', 100]
+    ]
+    const fork = (id: string, own: number): object[] =>
+      conversation(id, [...grown, [`${id}1`, own]], { usd: 3 + own / 100, out: 300 + own })
+    scan({ source: SOURCE })
+    scan({
+      'a-fork': fork('a-fork', 100),
+      source: conversation('source', grown, { usd: 3, out: 300 })
+    })
+    scan({ 'a-fork': null, source: null, g: fork('g', 100), h: fork('h', 80) })
+    expect(saved()).toEqual({ usd: 5.8, estimate: 0 })
+  })
+
   // Three forks of a source nobody read. The largest is certain; what the others add is not.
   it('never drops below the largest fork when another one is read later', () => {
     const fork = (id: string, own: number): object[] =>
