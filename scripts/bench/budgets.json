@@ -1,1 +1,39 @@
-{}
+{
+  "small": {
+    "scan.first": 3000,
+    "scan.unchanged": 2000,
+    "scan.oneChanged": 2000,
+    "scan.oneDeleted": 2000,
+    "scan.unchangedOldArchive": 3000,
+    "query.new.projectDiscovery": 500,
+    "query.oldArchive.skillsList": 30,
+    "query.oldArchive.usageOverview": 150,
+    "query.oldArchive.usageCalendar": 120,
+    "query.oldArchive.usageMcp": 25,
+    "query.oldArchive.mcpList": 25,
+    "query.oldArchive.projectMatching": 10,
+    "query.oldArchive.shareRebuild": 500
+  },
+  "medium": {
+    "scan.first": 15000,
+    "scan.unchanged": 9500,
+    "scan.oneChanged": 9500,
+    "scan.oneDeleted": 9500,
+    "scan.unchangedOldArchive": 21000,
+    "query.new.projectDiscovery": 3000,
+    "query.oldArchive.skillsList": 260,
+    "query.oldArchive.usageOverview": 1700,
+    "query.oldArchive.usageCalendar": 1400,
+    "query.oldArchive.usageMcp": 280,
+    "query.oldArchive.mcpList": 350,
+    "query.oldArchive.projectMatching": 70,
+    "query.oldArchive.shareRebuild": 9000
+  },
+  "large": {
+    "scan.first": 60000,
+    "scan.unchanged": 60000,
+    "scan.oneChanged": 60000,
+    "scan.oneDeleted": 60000,
+    "scan.unchangedOldArchive": 60000
+  }
+}

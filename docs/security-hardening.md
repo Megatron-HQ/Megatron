@@ -273,7 +273,8 @@ limited. Directory enumeration returns at most 20,000 entries; nested discovery 
 and 50,000 directories. Transcript snapshots retain at most 200,000 records / 128 MiB, and prompt
 history at most 500,000 rows / 64 MiB. Limit failures preserve affected cached snapshots and report
 partial or failed scans. Transactions preserve consistency on termination; scans are not one
-transaction across every source. Native allocations are outside V8's heap limit.
+transaction across every source. Native allocations are outside V8's heap limit. How close real
+histories come to these limits is measured in `docs/performance.md`.
 
 Frontmatter is capped at 256 KiB, 10,000 AST nodes, 32 levels and 100 aliases. Metadata expansion
 is counted before serialization and capped at 256 KiB. Threat: YAML alias amplification ("billion

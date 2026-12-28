@@ -1,0 +1,97 @@
+# Performance
+
+Owns the benchmark, its recorded baseline, the budgets, and what Megatron's resource limits mean in
+practice. `docs/security-hardening.md` owns why the limits exist. `CLAUDE.md` stays authoritative for
+repo-wide decisions; the decisions below are locked here.
+
+Implementation: `scripts/bench/`; budgets in `scripts/bench/budgets.json`.
+
+## Running it
+
+| Command (PowerShell needs the quotes)                 | Measures                                                         | Takes                |
+| ----------------------------------------------------- | ---------------------------------------------------------------- | -------------------- |
+| `npm run bench`                                       | 100 and 1,000 sessions                                           | 3 min                |
+| `npm run bench '--' --size large`                     | 10,000 sessions                                                  | 20 min, 5 GB of disk |
+| `npm run bench '--' --size limits`                    | Each documented limit, reached on purpose                        | 2 min                |
+| `npm run bench '--' --size medium --profile <folder>` | Also writes a processor profile of every scan and of the queries | 3 min                |
+
+The results are printed as a table and saved as JSON in `.bench/`, which git ignores.
+
+## Locked decisions
+
+| Area         | Decision                                                                                                                                        | Why                                                                                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Data         | Invented by a seeded generator, in a temporary folder removed afterwards. The measuring process gets a listed environment with an invented home | A benchmark must never read a real `~/.claude`, and results must be safe to publish. They hold no path, host name or user name                                                            |
+| What runs    | The app's own modules, inside Electron run as Node, through the real scan worker                                                                | V8, SQLite and the worker's memory limit then behave as in the app. Plain Node ships other versions                                                                                       |
+| Correctness  | Every scan's row counts are checked against what the generator wrote, and a mismatch stops the run                                              | A fast scan that loses rows is not a result                                                                                                                                               |
+| Old archives | A year of history is made by copying archived rows back in time, not by writing a year of transcripts                                           | Claude Code prunes transcripts after about 30 days and the archive never does, so this is what a long-time user has. A new archive column fails the copy until `age-archive.mjs` names it |
+| Budgets      | Twice the Windows baseline's median, rounded. The large size uses the scan deadline instead                                                     | The small size's median first scan moved by 50% between two runs on one computer. Twice still catches a change in how the work grows, which is what this is for                           |
+| CI           | Runs the small size on both systems, reports in the job summary, and never fails the build                                                      | A shared runner's speed varies too much for a time to block a merge                                                                                                                       |
+| Renderer     | Not measured                                                                                                                                    | There is no reliable number without a visible window. The main process's query time is what freezes the window, and that is measured                                                      |
+
+## When to run it, and when to rerun
+
+Run the default sizes before merging a change to `src/main/ingest/`, `src/main/db/` or project
+discovery that adds a query, a table or work per session. Run nothing else heavy beside it.
+
+- A measurement with a spread above 25% is repeated by itself, up to twice as many runs. If it is
+  still marked unsteady, close other programs and run again.
+- The report states how busy the computer was before and after. Above 20% it is not a clean baseline:
+  compare rows within the run, or run both versions one after the other. A scan of 50,000 folders took
+  37 s on a quiet computer and 78 s on a busy one.
+- Over budget twice in a row on a quiet computer is a regression. Find the cause with `--profile`,
+  then fix it or open an issue. Raise a budget only with the reason in the commit.
+
+## Baseline
+
+2026-12-27, Windows 11, Ryzen 7 4700U (8 cores), 15 GB, Electron 43.8.7. Medians. Other programs used
+9 to 62% of the processor around the runs, but three runs of the medium size agreed within 7% on
+every scan. "Old" means a year of archive: 12 times the sessions shown.
+
+| Measured                      | Key                                | 100 sessions | 1,000 sessions | 10,000 sessions        |
+| ----------------------------- | ---------------------------------- | ------------ | -------------- | ---------------------- |
+| First scan                    | `scan.first`                       | 1.8 s        | 7.3 s          | 81 s                   |
+| Rescan, nothing changed       | `scan.unchanged`                   | 1.0 s        | 4.6 s          | 39 s                   |
+| Rescan, one file changed      | `scan.oneChanged`                  | 0.9 s        | 4.6 s          | 35 s                   |
+| Rescan, one file deleted      | `scan.oneDeleted`                  | 1.0 s        | 4.7 s          | 36 s                   |
+| Rescan, old                   | `scan.unchangedOldArchive`         | 1.6 s        | 10.3 s         | **out of memory**      |
+| Project discovery             | `query.new.projectDiscovery`       | 180 ms       | 1.4 s          | 7.0 s                  |
+| Shares rebuilt, old           | `query.oldArchive.shareRebuild`    | 250 ms       | 4.3 s          | 50 s                   |
+| Skills list, old              | `query.oldArchive.skillsList`      | 12 ms        | 129 ms         | 2.6 s                  |
+| Usage overview, old           | `query.oldArchive.usageOverview`   | 69 ms        | 841 ms         | 17.3 s                 |
+| Usage calendar, old           | `query.oldArchive.usageCalendar`   | 57 ms        | 687 ms         | 3.4 s                  |
+| Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.6 s                  |
+| MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.5 s                  |
+| Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 456 ms                 |
+| Scan worker heap, new and old |                                    | 17 and 26 MB | 39 and 85 MB   | 168 MB and over 384 MB |
+| Archive file, new and old     |                                    | 2 and 22 MB  | 16 and 199 MB  | 165 MB and 1.5 GB      |
+
+## Budgets
+
+In milliseconds. `scripts/bench/bench.test.mjs` fails when this table and `budgets.json` differ.
+
+| Key                                | 100 sessions | 1,000 sessions | 10,000 sessions |
+| ---------------------------------- | ------------ | -------------- | --------------- |
+| `scan.first`                       | 3,000        | 15,000         | 60,000          |
+| `scan.unchanged`                   | 2,000        | 9,500          | 60,000          |
+| `scan.oneChanged`                  | 2,000        | 9,500          | 60,000          |
+| `scan.oneDeleted`                  | 2,000        | 9,500          | 60,000          |
+| `scan.unchangedOldArchive`         | 3,000        | 21,000         | 60,000          |
+| `query.new.projectDiscovery`       | 500          | 3,000          |                 |
+| `query.oldArchive.shareRebuild`    | 500          | 9,000          |                 |
+| `query.oldArchive.skillsList`      | 30           | 260            |                 |
+| `query.oldArchive.usageOverview`   | 150          | 1,700          |                 |
+| `query.oldArchive.usageCalendar`   | 120          | 1,400          |                 |
+| `query.oldArchive.usageMcp`        | 25           | 280            |                 |
+| `query.oldArchive.mcpList`         | 25           | 350            |                 |
+| `query.oldArchive.projectMatching` | 10           | 70             |                 |
+
+## What the limits mean
+
+| Limit                                               | Measured                                                                                                                                                                            |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 60 s for a scan                                     | Enough for 1,000 sessions with any archive age measured. A first scan of 10,000 sessions misses it                                                                                  |
+| 384 MiB of worker heap                              | Enough except for a rescan with 120,000 archived sessions, which always fails: the share rebuild holds every archived response at once                                              |
+| 200,000 records or 128 MiB kept from one transcript | A transcript at 95% of either is read in under 2 s, with at most 139 MB of heap                                                                                                     |
+| 20,000 entries in one folder                        | A project folder with 20,001 transcripts is left out whole and reported as unavailable. Its earlier rows stay. Accepted: Claude Code's 30-day prune keeps real folders far below it |
+| 50,000 folders searched for projects                | Takes 28 s, half the deadline. The skills part reports itself as partial, and folders past the limit are not searched                                                               |

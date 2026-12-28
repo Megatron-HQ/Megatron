@@ -255,7 +255,8 @@ test('a limits report names what the scan could not finish', () => {
 })
 
 test('docs/performance.md states the budgets the command checks', () => {
-  const doc = readFileSync(join(import.meta.dirname, '../../docs/performance.md'), 'utf8')
+  const file = readFileSync(join(import.meta.dirname, '../../docs/performance.md'), 'utf8')
+  const doc = file.split('\n## Budgets\n')[1].split('\n## ')[0]
   for (const [size, limits] of Object.entries(budgets))
     for (const [key, ms] of Object.entries(limits)) {
       const row = doc.split('\n').find((line) => line.includes(`\`${key}\``))
