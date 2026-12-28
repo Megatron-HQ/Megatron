@@ -19,7 +19,8 @@ const QUERY_LABELS = {
   mcpList: 'MCP servers list',
   pluginsList: 'Plugins list',
   projectMatching: 'Project matching',
-  projectDiscovery: 'Project discovery'
+  projectDiscovery: 'Project discovery (part of a scan)',
+  shareRebuild: 'Token and cost shares rebuilt (part of a scan)'
 }
 
 const percent = (share) => `${Math.round(share * 100)}%`

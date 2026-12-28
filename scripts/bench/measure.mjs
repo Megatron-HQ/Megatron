@@ -39,7 +39,7 @@ const [
   { createProjectIdentity },
   { PROJECT_DISCOVERY_LIMITS, discoverProjects },
   { createGitRepos },
-  { DERIVED_TABLES },
+  { DERIVED_TABLES, rebuildShares },
   { DEFAULT_TRANSCRIPT_LIMITS }
 ] = await Promise.all(
   [
@@ -248,7 +248,8 @@ async function repeatScan(count, prepareAndScan) {
   return summarizeScans(scans)
 }
 
-// What each request the window makes costs the main process, which can do nothing else meanwhile.
+// What each request the window makes costs the main process, which can do nothing else meanwhile, and
+// two parts of the scan worker's job that are worth a row of their own.
 async function measureQueries(folders, profile, { withDiscovery }) {
   const { index, archive, identity: owner } = profile
   const identity = owner.identity()
@@ -269,7 +270,17 @@ async function measureQueries(folders, profile, { withDiscovery }) {
     pluginsList: () => listPlugins(index),
     projectMatching: () => owner.reconcile()
   }
-  // The scan worker does this one. It walks folders, so the size of the archive can't change it.
+  // Part of every scan that reads transcripts. Undone each time, so every run starts from the same rows.
+  const read = new Set(index.prepare('SELECT DISTINCT session_id FROM session_turn').pluck().all())
+  queries.shareRebuild = () => {
+    archive.exec('BEGIN IMMEDIATE')
+    try {
+      rebuildShares(archive, (sessionId) => read.has(sessionId))
+    } finally {
+      archive.exec('ROLLBACK')
+    }
+  }
+  // The scan worker does this one too. It walks folders, so the size of the archive can't change it.
   if (withDiscovery)
     queries.projectDiscovery = () => {
       const { incomplete, projects } = discoverProjects(

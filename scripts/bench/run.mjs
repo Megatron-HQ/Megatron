@@ -1,5 +1,6 @@
 // npm run bench                        the small and medium sizes
 // npm run bench '--' --size large      PowerShell drops a bare --, so quote it
+// npm run bench '--' --profile <folder> also writes a processor profile of every scan and query
 // Everything measured is invented and lives in a temporary folder that is removed at the end. The
 // real ~/.claude is never read: the measuring process gets an invented home.
 import { spawn, spawnSync } from 'node:child_process'
@@ -59,14 +60,19 @@ function readOptions() {
   const { values } = parseArgs({
     options: {
       size: { type: 'string', multiple: true, default: DEFAULT_SIZES },
-      output: { type: 'string', default: DEFAULT_OUTPUT }
+      output: { type: 'string', default: DEFAULT_OUTPUT },
+      profile: { type: 'string' }
     }
   })
   const sizes = values.size.flatMap((value) => value.split(','))
   const unknown = sizes.filter((size) => !Object.hasOwn(RUNS, size))
   if (unknown.length > 0)
     throw new Error(`Unknown size: ${unknown.join()}. Use ${Object.keys(RUNS).join(', ')}.`)
-  return { sizes, output: resolve(values.output) }
+  return {
+    sizes,
+    output: resolve(values.output),
+    profile: values.profile && resolve(values.profile)
+  }
 }
 
 // Inside node_modules, so the built modules find better-sqlite3 and nothing lints or packages them.
@@ -102,7 +108,7 @@ function measuringEnvironment(home) {
   }
 }
 
-function measure(size, { modules, workspace }, onStart) {
+function measure(size, { modules, workspace, profile }, onStart) {
   const root = join(workspace, size)
   const home = join(workspace, 'home')
   mkdirSync(root, { recursive: true })
@@ -112,6 +118,7 @@ function measure(size, { modules, workspace }, onStart) {
   const child = spawn(
     electron,
     [
+      ...(profile ? ['--cpu-prof', `--cpu-prof-dir=${profile}`] : []),
       join(import.meta.dirname, 'measure.mjs'),
       JSON.stringify({ modules, root, size, runs: RUNS[size], resultFile })
     ],
@@ -150,7 +157,7 @@ function describeMachine() {
 }
 
 async function main() {
-  const { sizes, output } = readOptions()
+  const { sizes, output, profile } = readOptions()
   // The long, link-free spelling: a CI temp folder can be a short name or a link.
   const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), 'megatron-bench-')))
   const modules = join(REPO_ROOT, 'node_modules', '.cache', `megatron-bench-${process.pid}`)
@@ -170,7 +177,7 @@ async function main() {
     const results = []
     for (const size of sizes)
       results.push(
-        await measure(size, { modules, workspace }, (started) => {
+        await measure(size, { modules, workspace, profile }, (started) => {
           child = started
         })
       )
