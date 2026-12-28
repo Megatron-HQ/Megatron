@@ -43,7 +43,7 @@ export interface SessionCounter {
   models: CounterModel[]
 }
 
-type TokenTotals = Record<TokenColumn, number>
+export type TokenTotals = Record<TokenColumn, number>
 export type TotalsBySession = Map<string, Map<string, TokenTotals>>
 
 export interface Lineage {
@@ -88,12 +88,13 @@ export function readTotals(archive: Database.Database): TotalsBySession {
 
 export const counterKey = (sessionId: string, start: string): string => `${sessionId}\u0000${start}`
 
-// Empty for a backup written before Megatron kept counters.
+// Empty for a backup written before Megatron kept counters. pragma_table_list also sees an attached
+// archive, which sqlite_master does not.
 export function readCounters(archive: Database.Database): Map<string, SessionCounter> {
   const counters = new Map<string, SessionCounter>()
   const tables = archive
     .prepare(
-      "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('history_costs', 'history_model_costs')"
+      "SELECT COUNT(*) FROM pragma_table_list WHERE name IN ('history_costs', 'history_model_costs')"
     )
     .pluck()
     .get()
@@ -258,7 +259,7 @@ export function descendsFrom(
 // Sessions whose counters started from a common one, as cost-lineage.ts groups them: the same
 // start time and first record, or one continuing the other. Those with a model Claude Code couldn't
 // price stand alone there, and here.
-function sharedStartGroups(
+export function sharedStartGroups(
   counters: SessionCounter[],
   sessions: Map<string, ArchivedSession>
 ): SessionCounter[][] {
@@ -287,6 +288,7 @@ function sharedStartGroups(
 // Counters of one group that all seem to start from nothing really started from a session nobody
 // recorded in time. How much they share is unknown, so the largest counts whole and the others only
 // add what it can't hold: a low estimate, where adding them all would count the start repeatedly.
+// All of them carry the mark, because a restart can part the largest from the rest.
 export function settleSharedStarts(archive: Database.Database): void {
   const write = counterWriter(archive)
   const groups = sharedStartGroups([...readCounters(archive).values()], readSessions(archive))
@@ -294,10 +296,12 @@ export function settleSharedStarts(archive: Database.Database): void {
     const roots = group
       .filter((member) => member.parent_session_id === null)
       .sort((a, b) => b.total_cost_usd - a.total_cost_usd || (a.session_id < b.session_id ? -1 : 1))
-    roots.forEach((root, position) => {
-      if (position === 0 && root.is_estimate === 0) return
-      write({ ...inheritFrom(root, roots.slice(0, position)), is_estimate: position === 0 ? 0 : 1 })
-    })
+    const is_estimate = roots.length > 1 ? 1 : 0
+    if (is_estimate === 0 && roots.every((root) => root.is_estimate === 0)) continue
+    // The largest too: it may have been a smaller one, with a start to forget, before it grew.
+    roots.forEach((root, position) =>
+      write({ ...inheritFrom(root, roots.slice(0, position)), is_estimate })
+    )
   }
 }
 
@@ -325,7 +329,7 @@ export function readLineages(archive: Database.Database): Lineage[] {
 }
 
 // What the lineage's sessions used themselves, by model.
-export function ownUsage({ counters }: Lineage): {
+export function ownUsage({ counters }: Pick<Lineage, 'counters'>): {
   totalCostUsd: number
   models: Map<string, Amounts>
 } {

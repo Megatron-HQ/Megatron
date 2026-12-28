@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { e2eTest } from './harness.mjs'
 import { button, openSection } from './screen.mjs'
 import { writePromptHistory, writeTrackedSession, writeUntrackedSession } from './usage-fixture.mjs'
@@ -44,6 +46,36 @@ e2eTest(
       ['Models', 'Opus 5'],
       ['Skills', 'global-skill'],
       ['MCP servers', 'tracker']
+    ])
+  }
+)
+
+e2eTest(
+  'keeps showing cost and effort after Claude Code deletes the transcript',
+  { prepare: (fixture) => writeTrackedSession(fixture) },
+  async (session) => {
+    const panels = [
+      ['Cost', '$1.25', 'Covers 1 contributing session', /^Cost history starts /],
+      ['Models', 'Opus 5', 'High'],
+      ['Skills', 'global-skill', '$1.25']
+    ]
+    await assertPanels(session.window, panels)
+    await session.quit()
+    rmSync(join(session.fixture.config, 'projects'), { recursive: true })
+    await session.start()
+    await session.scansSettled()
+    await assertPanels(session.window, panels)
+    assert.equal(await session.window.getByText('At least').count(), 0)
+  }
+)
+
+e2eTest(
+  'calls cost a minimum when Claude Code recorded only part of it',
+  { prepare: (fixture) => writeTrackedSession(fixture, { counterStartedLate: true }) },
+  async ({ window }) => {
+    await assertPanels(window, [
+      ['Cost', /^At least \$1$/, 'so these figures are a minimum.'],
+      ['Skills', 'at least $1.25', 'so these estimates are a minimum.']
     ])
   }
 )

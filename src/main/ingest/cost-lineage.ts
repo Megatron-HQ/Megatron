@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3'
+import { inheritFrom, NOTHING, type SessionCounter } from './archived-lineages'
 import type { ModelCost, TurnUsageRow } from './cost-parser'
+import { byStart, startPastShared, type ReplySource } from './shared-replies'
 
 // Claude desktop resumes, rewinds and forks, and the CLI's --fork-session and /branch, each write a
 // new transcript whose cost-state counter starts from its source's final total, with no
@@ -8,7 +10,12 @@ import type { ModelCost, TurnUsageRow } from './cost-parser'
 
 export type LineageTurn = Pick<
   TurnUsageRow,
-  'model' | 'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_creation_tokens'
+  | 'model'
+  | 'invoked_at'
+  | 'input_tokens'
+  | 'output_tokens'
+  | 'cache_read_tokens'
+  | 'cache_creation_tokens'
 >
 
 export interface LineageSession {
@@ -147,6 +154,76 @@ function addModels(target: Map<string, ModelCost>, rows: ModelCost[], sign: 1 | 
   }
 }
 
+const toCounter = (m: Member, parentId: string | null): SessionCounter => ({
+  session_id: m.session_id,
+  counter_start: m.cost.cost_state_start_time ?? '',
+  total_cost_usd: m.cost.total_cost_usd,
+  inherited_cost_usd: 0,
+  parent_session_id: parentId,
+  has_unknown_model_cost: 0,
+  is_estimate: 0,
+  is_partial: 0,
+  models: m.cost.models.map((row) => ({ model: row.model, recorded: row, inherited: NOTHING }))
+})
+
+function replySource(group: Member[], turns: Map<string, LineageTurn>): ReplySource {
+  const members = new Map(
+    group.map((m) => [
+      m.session_id,
+      {
+        keys: new Set(m.turn_keys),
+        replies: m.turn_keys
+          .flatMap((key) => {
+            const turn = turns.get(key)
+            return turn ? [{ ...turn, logical_turn_key: key }] : []
+          })
+          .sort((a, b) => (a.invoked_at < b.invoked_at ? -1 : a.invoked_at > b.invoked_at ? 1 : 0))
+      }
+    ])
+  )
+  return {
+    repliesOf: (id) => members.get(id)?.replies ?? [],
+    holds: (id, key) => members.get(id)?.keys.has(key) ?? false
+  }
+}
+
+// What members count although another counts it too, beyond the start their parent explains.
+function countedTwice(
+  members: Member[],
+  parents: Map<string, Member | null>,
+  turns: Map<string, LineageTurn>
+): { costUsd: number; models: ModelCost[] } {
+  const source = replySource(members, turns)
+  const settled: SessionCounter[] = []
+  const twice = { costUsd: 0, models: [] as ModelCost[] }
+  const counters = members.map((m) => {
+    const parent = parents.get(m.session_id) ?? null
+    const counter = toCounter(m, parent?.session_id ?? null)
+    return parent ? inheritFrom(counter, [toCounter(parent, null)]) : counter
+  })
+  for (const counter of counters.sort(byStart)) {
+    const moved =
+      counter.parent_session_id === null ? counter : startPastShared(counter, settled, source)
+    settled.push(moved)
+    if (moved === counter) continue
+    twice.costUsd += moved.inherited_cost_usd - counter.inherited_cost_usd
+    moved.models.forEach(({ model, inherited }, position) => {
+      const before = counter.models[position].inherited
+      const extra = Object.fromEntries(
+        CHECKED_FIELDS.map((field) => [field, inherited[field] - before[field]])
+      ) as Pick<ModelCost, (typeof CHECKED_FIELDS)[number]>
+      twice.models.push({
+        ...extra,
+        model,
+        cost_usd: inherited.cost_usd - before.cost_usd,
+        thinking_tokens: 0,
+        web_search_requests: 0
+      })
+    })
+  }
+  return twice
+}
+
 function groupForkMembers(members: Member[]): Member[][] {
   const root = new Map(members.map((m) => [m.session_id, m.session_id]))
   const find = (id: string): string => {
@@ -210,11 +287,15 @@ export function resolveCostLineages(
         total -= parent.cost.total_cost_usd
       }
     }
+    const known = group.filter((m) => !isEstimated(m))
+    const twice = countedTwice(known, parents, turns)
+    addModels(models, twice.models, -1)
+    total -= twice.costUsd
     groupCost.set(head.session_id, {
       head_session_id: head.session_id,
       total_cost_usd: total,
       has_unknown_model_cost: false,
-      is_estimate: roots.some(isEstimated),
+      is_estimate: twice.models.length > 0 || roots.some(isEstimated),
       models: [...models.values()]
     })
   }
@@ -286,7 +367,7 @@ export function rebuildCostLineages(db: Database.Database): void {
   const turns = new Map<string, LineageTurn>()
   for (const row of db
     .prepare(
-      `SELECT st.session_id, st.logical_turn_key, tu.model, tu.input_tokens, tu.output_tokens,
+      `SELECT st.session_id, st.logical_turn_key, tu.model, tu.invoked_at, tu.input_tokens, tu.output_tokens,
               tu.cache_read_tokens, tu.cache_creation_tokens
        FROM session_turn st
        JOIN session_cost sc ON sc.session_id = st.session_id

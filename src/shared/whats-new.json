@@ -1,7 +1,15 @@
 {
   "next": {
-    "title": "Report problems more easily",
+    "title": "Cost history and easier reports",
     "highlights": [
+      {
+        "title": "Cost and effort history stays",
+        "body": "Usage keeps showing the cost and effort Megatron saved after Claude Code deletes old transcripts.",
+        "action": {
+          "kind": "section",
+          "section": "usage"
+        }
+      },
       {
         "title": "Report a plugin on GitHub",
         "body": "A plugin's page can now open a new GitHub issue in its marketplace's repository.",
