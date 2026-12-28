@@ -1,4 +1,5 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from './usage-archive'
+import type { SupportReportSave } from './support-report'
 import type { UsageProjectCatalog } from './usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from './whats-new'
 import type {
@@ -138,4 +139,9 @@ export interface Api {
   onQuitState: (callback: (state: QuitState | null) => void) => () => void
   keepWaitingToQuit: () => Promise<void>
   quitAnyway: () => Promise<void>
+  // Main keeps the report it returned and copies or saves that one, so neither call carries text or
+  // a path.
+  createSupportReport: () => Promise<string>
+  copySupportReport: () => Promise<void>
+  saveSupportReport: () => Promise<SupportReportSave>
 }

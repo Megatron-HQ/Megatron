@@ -1490,6 +1490,15 @@ export const scenarios = [
     }
   })),
   {
+    name: 'settings-support-report',
+    screen: 'settings-dialog',
+    async run(window) {
+      await openSettingsPane(window, 'About')
+      await window.getByRole('button', { name: 'Create…', exact: true }).click()
+      await window.getByRole('region', { name: 'Report preview' }).waitFor()
+    }
+  },
+  {
     // Claude Code's tab carries a warning mark while its pane shows a scan needing attention.
     name: 'settings-nav-warning-mark',
     screen: 'settings-dialog',

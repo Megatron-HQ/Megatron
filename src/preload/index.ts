@@ -1,6 +1,7 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from '../shared/usage-archive'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/api'
+import type { SupportReportSave } from '../shared/support-report'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from '../shared/whats-new'
 import {
@@ -215,7 +216,11 @@ const api = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.quitState, listener)
   },
   keepWaitingToQuit: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.keepWaitingToQuit),
-  quitAnyway: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.quitAnyway)
+  quitAnyway: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.quitAnyway),
+  createSupportReport: (): Promise<string> => ipcRenderer.invoke(IPC_CHANNELS.createSupportReport),
+  copySupportReport: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.copySupportReport),
+  saveSupportReport: (): Promise<SupportReportSave> =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveSupportReport)
 } satisfies Api
 
 contextBridge.exposeInMainWorld('api', api)

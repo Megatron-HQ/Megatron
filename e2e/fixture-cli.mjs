@@ -118,6 +118,7 @@ async function applyMcpCommand(verb, scope) {
 function applyCommand() {
   const [group, verb, id] = args
   const scope = optionValue('--scope')
+  if (group === '--version') return console.log('2.1.326 (Claude Code)')
   if (group === 'mcp') return applyMcpCommand(verb, scope)
   if (group !== 'plugin') throw new Error(`The fixture CLI does not implement: ${args.join(' ')}`)
   switch (verb) {

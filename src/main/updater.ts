@@ -38,8 +38,40 @@ export interface UpdaterOptions {
   logError?: (error: unknown) => void
 }
 
+// Why the last check or install failed, for the support report. The error's own text can hold paths
+// and URLs, so it stays in the log.
+export type UpdateFailureCode =
+  | 'network'
+  | 'release_unavailable'
+  | 'download_invalid'
+  | 'disk_full'
+  | 'file_access'
+  | 'install_failed'
+  | 'cannot_replace_app'
+  | 'unexpected'
+
+const FAILURE_PATTERNS: [RegExp, UpdateFailureCode][] = [
+  [/^(ENOTFOUND|EAI_AGAIN|ECONN\w+|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH)$/, 'network'],
+  [
+    /^(HTTP_ERROR_|ERR_UPDATER_.*(NOT_FOUND|NO_PUBLISHED_VERSIONS|INVALID_RELEASE_FEED))/,
+    'release_unavailable'
+  ],
+  [/^(ERR_CHECKSUM_|ERR_UPDATER_(INVALID|NO)_)/, 'download_invalid'],
+  [/^(ENOSPC|EDQUOT)$/, 'disk_full'],
+  [/^(EACCES|EPERM|EBUSY|EROFS|ENOENT)$/, 'file_access']
+]
+
+function updateFailureCode(error: unknown): UpdateFailureCode {
+  if (!(error instanceof Error)) return 'unexpected'
+  // Electron's own network errors carry their code only in the message.
+  if (error.message.includes('net::ERR_')) return 'network'
+  const { code } = error as NodeJS.ErrnoException
+  return FAILURE_PATTERNS.find(([pattern]) => pattern.test(String(code)))?.[1] ?? 'unexpected'
+}
+
 export interface Updates {
   getState(): UpdateState
+  failureCode(): UpdateFailureCode | null
   check(): Promise<void>
   install(): void
   beforeQuit(): void
@@ -65,6 +97,7 @@ export function createUpdater({
   // A failed swap or a rejected download stays the answer for this session, so the app doesn't
   // re-download the same update every check only to fail again.
   let sessionFailure = mac ? selfUpdate.takeFailure() : null
+  let failure: UpdateFailureCode | null = null
   let staged: string | null = null
   let swapScheduled = false
 
@@ -77,22 +110,25 @@ export function createUpdater({
   const set = (
     next: UpdateStatus,
     nextVersion: string | null = version,
-    nextDetail: string | null = null
+    nextDetail: string | null = null,
+    nextFailure: UpdateFailureCode | null = null
   ): void => {
     status = next
     version = nextVersion
     detail = nextDetail
+    failure = nextFailure
     broadcast(getState())
   }
   const fail = (error: unknown): void => {
     logError(error)
-    set('error')
+    set('error', version, null, updateFailureCode(error))
   }
   const manualReason = (): string | null => sessionFailure ?? selfUpdate.blocker()
 
   if (sessionFailure) {
     status = 'manual'
     detail = sessionFailure
+    failure = 'install_failed'
   }
 
   if (supported) {
@@ -103,7 +139,13 @@ export function createUpdater({
     updater.on('update-not-available', () => set('current'))
     updater.on('update-available', (info: { version: string }) => {
       const reason = mac ? manualReason() : null
-      if (reason) set('manual', info.version, reason)
+      if (reason)
+        set(
+          'manual',
+          info.version,
+          reason,
+          sessionFailure === null ? 'cannot_replace_app' : 'install_failed'
+        )
       else set('downloading', info.version)
     })
     updater.on('update-downloaded', (info: { version: string; downloadedFile: string }) => {
@@ -119,7 +161,7 @@ export function createUpdater({
         (error: unknown) => {
           logError(error)
           sessionFailure = error instanceof Error ? error.message : String(error)
-          set('manual', info.version, sessionFailure)
+          set('manual', info.version, sessionFailure, 'install_failed')
         }
       )
     })
@@ -148,6 +190,7 @@ export function createUpdater({
 
   return {
     getState,
+    failureCode: () => failure,
     check,
     install() {
       if (platform === 'win32' && status === 'ready') updater.quitAndInstall(true, true)

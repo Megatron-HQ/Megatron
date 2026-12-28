@@ -261,11 +261,25 @@ class Session {
     }, filePaths)
   }
 
-  // Answers every native save dialog from now on.
-  chooseInSaveDialog(filePath) {
+  // Answers every native save dialog from now on; no path means the user cancelled it.
+  chooseInSaveDialog(filePath = null) {
     return this.app.evaluate(({ dialog }, path) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
+      dialog.showSaveDialog = async () => ({ canceled: path === null, filePath: path ?? '' })
     }, filePath)
+  }
+
+  // Keeps copied text here instead of replacing the developer's own clipboard.
+  captureClipboard() {
+    return this.app.evaluate(({ clipboard }) => {
+      globalThis.megatronE2eCopied = null
+      clipboard.writeText = (text) => {
+        globalThis.megatronE2eCopied = text
+      }
+    })
+  }
+
+  copiedText() {
+    return this.app.evaluate(() => globalThis.megatronE2eCopied)
   }
 
   async grantProject() {
