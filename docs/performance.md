@@ -46,7 +46,9 @@ discovery that adds a query, a table or work per session. Run nothing else heavy
 
 2026-12-27, Windows 11, Ryzen 7 4700U (8 cores), 15 GB, Electron 43.8.7. Medians. Other programs used
 9 to 62% of the processor around the runs, but three runs of the medium size agreed within 7% on
-every scan. "Old" means a year of archive: 12 times the sessions shown.
+every scan. "Old" means a year of archive: 12 times the sessions shown. The 10,000-session column is
+one run from before folders were matched to projects once per overview, so its Usage overview is high:
+that change took a third off the 1,000-session overview with a new archive.
 
 | Measured                      | Key                                | 100 sessions | 1,000 sessions | 10,000 sessions        |
 | ----------------------------- | ---------------------------------- | ------------ | -------------- | ---------------------- |
