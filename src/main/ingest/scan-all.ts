@@ -35,17 +35,24 @@ export function markDatabaseLoaded(databaseLoaded: Int32Array): void {
 // or the app's exit.
 const CANCEL_LOAD_WAIT_MS = 5_000
 const EXIT_LOAD_WAIT_MS = 1_000
+// Measured against large histories in docs/performance.md.
+export const SCAN_DEADLINE_MS = 60_000
+export const SCAN_HEAP_LIMIT_MB = 384
 
 export function startScanWorker(
   entry: string | URL,
   input: object,
-  timeoutMs = 60_000,
+  timeoutMs = SCAN_DEADLINE_MS,
   onProgress: (progress: ScanWorkerProgress) => void = () => undefined
 ): ScanWorkerTask {
   const databaseLoaded = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
   const worker = new Worker(entry, {
     workerData: { ...input, databaseLoaded },
-    resourceLimits: { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 }
+    resourceLimits: {
+      maxOldGenerationSizeMb: SCAN_HEAP_LIMIT_MB,
+      maxYoungGenerationSizeMb: 32,
+      stackSizeMb: 4
+    }
   })
   let rejectTask!: (error: Error) => void
   let finished = false

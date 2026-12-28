@@ -122,6 +122,8 @@ export function readProjectIdentity(
   const links = [...scanLinks, ...provenLinks(snapshot)]
     .map((link) => ({ ...link, key: normalizeProjectPath(link.path) }))
     .sort((a, b) => b.key.length - a.key.length)
+  // Kept as long as this identity: a changed snapshot always gets a new one.
+  const usageProjects = new Map<string, UsageProjectLocation | undefined>()
   return {
     checkoutOf(path) {
       const link =
@@ -144,8 +146,11 @@ export function readProjectIdentity(
     },
     usageProjectOf(path) {
       if (!path) return undefined
-      const owner = usageProjectOwner(path, snapshot.locations)
-      return owner && primaryUsageProject(owner, snapshot.locations)
+      if (!usageProjects.has(path)) {
+        const owner = usageProjectOwner(path, snapshot.locations)
+        usageProjects.set(path, owner && primaryUsageProject(owner, snapshot.locations))
+      }
+      return usageProjects.get(path)
     }
   }
 }

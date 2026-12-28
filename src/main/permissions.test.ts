@@ -443,6 +443,7 @@ describe('directory entry types', () => {
       const read = permissions.readAllowedDirectoryEntries
       expect(read(directory)).toEqual({
         status: 'ok',
+        canonical: realpathSync(directory),
         entries: [
           { name: 'linked-repo', type: 'symlink' },
           { name: 'ordinary-file', type: 'file' },
@@ -471,7 +472,11 @@ describe('directory entry types', () => {
         entries: []
       })
       grantPath(outside)
-      expect(permissions.readAllowedDirectoryEntries(linked)).toEqual({ status: 'ok', entries: [] })
+      expect(permissions.readAllowedDirectoryEntries(linked)).toEqual({
+        status: 'ok',
+        entries: [],
+        canonical: realpathSync(outside)
+      })
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }

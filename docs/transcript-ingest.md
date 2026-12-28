@@ -118,7 +118,9 @@ Accepted, not engineered around:
 - When a rescan or retention cleanup removes a canonical turn or invocation, a replay of it (parsed
   this scan, or read from an unchanged transcript) takes its place. Only matching replays are
   restored, so a turn removed from its sole source stays deleted, and a failure reading replay
-  evidence rolls back the whole scan.
+  evidence rolls back the whole scan. `session_turn` and `session_call` record every key a session's
+  files hold, so only the files of a session holding a replay are read again: Claude Code deletes an expired
+  session often, and searching the others for replays took longer than a first scan (#101).
 
 ## New Claude Code version
 

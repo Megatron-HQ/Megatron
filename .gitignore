@@ -4,6 +4,7 @@ out
 .visual-verify
 .visual-verify-baselines
 .e2e-artifacts
+.bench
 .fixtures
 .impeccable
 .DS_Store
