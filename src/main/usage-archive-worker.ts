@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3'
 import { parentPort, workerData } from 'worker_threads'
+import { readArchiveContents } from './db/archive-contents'
 import { markDatabaseLoaded } from './ingest/scan-all'
 import { archiveHealth, toArchiveError } from './usage-archive-files'
 import type { ArchiveReply, ArchiveRequest } from './usage-archive-tasks'
@@ -15,6 +16,8 @@ function run(): unknown {
   switch (request.task) {
     case 'health':
       return archiveHealth(request.archivePath)
+    case 'contents':
+      return readArchiveContents(request.archivePath)
     case 'back-up':
       return writeBackup(request)
     case 'inspect':

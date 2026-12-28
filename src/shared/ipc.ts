@@ -79,7 +79,10 @@ export const IPC_CHANNELS = {
   claudeFolderState: 'claudeFolder:state',
   quitState: 'app:quitState',
   keepWaitingToQuit: 'app:keepWaitingToQuit',
-  quitAnyway: 'app:quitAnyway'
+  quitAnyway: 'app:quitAnyway',
+  createSupportReport: 'supportReport:create',
+  copySupportReport: 'supportReport:copy',
+  saveSupportReport: 'supportReport:save'
 } as const
 
 export interface QuitState {
@@ -301,6 +304,8 @@ export interface ScanSourceSummary {
   status: 'complete' | 'partial' | 'failed'
   issues?: ScanIssue[]
   failureReason?: 'timeout' | 'worker_crash' | 'scan_error'
+  // Absent when the worker stopped before the source finished.
+  durationMs?: number
 }
 
 export type ScanWorkerProgress =
@@ -365,6 +370,8 @@ export type ScanResult = ScanSummary & {
   projects?: ProjectFolder[]
   findings?: RepoFindings
   goneFolders?: string[]
+  // Granted folders Claude Code has run in, checked in the worker.
+  checkedFolders?: Pick<ProjectFolder, 'path' | 'status'>[]
 }
 
 export type FileStatus = 'ok' | 'too_large' | 'unreadable' | 'preview_limit'

@@ -141,7 +141,7 @@ async function copyArchive(
 }
 
 // The save dialog can reach Megatron's own folder, where one click would replace the live archive.
-function assertOutsideDataFolder(destination: string, privateDirectory: string): void {
+export function assertOutsideDataFolder(destination: string, privateDirectory: string): void {
   let folder: string
   try {
     folder = realpathSync.native(dirname(resolve(destination)))
