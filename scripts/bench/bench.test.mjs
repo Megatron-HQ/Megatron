@@ -6,8 +6,8 @@ import test from 'node:test'
 import Database from 'better-sqlite3'
 import { ageArchive, copiedColumnSql } from './age-archive.mjs'
 import budgets from './budgets.json' with { type: 'json' }
-import { appendTurn, createRandom, deleteTranscript, generateFixture } from './generate.mjs'
-import { overBudget, toMarkdown } from './report.mjs'
+import { SIZES, appendTurn, createRandom, deleteTranscript, generateFixture } from './generate.mjs'
+import { failureKind, overBudget, toMarkdown } from './report.mjs'
 import { STEADY_SPREAD, median, repeat, summarize } from './statistics.mjs'
 
 const TINY = {
@@ -225,6 +225,12 @@ test('a report names what is over budget and when the computer was busy', () => 
   assert.deepEqual(overBudget({ ...result, size: 'large' }, limits), [])
 })
 
+test('a failed scan is reported by its kind, never by a message that could hold a path', () => {
+  const outOfMemory = 'Worker terminated due to reaching memory limit: JS heap out of memory'
+  assert.equal(failureKind(outOfMemory), 'out of memory')
+  assert.equal(failureKind("ENOENT: open '/invented/home/index.db'"), 'unexpected error')
+})
+
 test('a report says when an old archive stopped the scan', () => {
   const stopped = {
     ...result,
@@ -257,9 +263,16 @@ test('a limits report names what the scan could not finish', () => {
 test('docs/performance.md states the budgets the command checks', () => {
   const file = readFileSync(join(import.meta.dirname, '../../docs/performance.md'), 'utf8')
   const doc = file.split('\n## Budgets\n')[1].split('\n## ')[0]
-  for (const [size, limits] of Object.entries(budgets))
+  const rows = doc
+    .split('\n')
+    .filter((line) => line.startsWith('|'))
+    .map((line) => line.split('|').map((cell) => cell.trim()))
+  for (const [size, limits] of Object.entries(budgets)) {
+    const column = rows[0].indexOf(`${SIZES[size].sessions.toLocaleString('en-US')} sessions`)
+    assert.ok(column > 0, `${size} has a column`)
     for (const [key, ms] of Object.entries(limits)) {
-      const row = doc.split('\n').find((line) => line.includes(`\`${key}\``))
-      assert.ok(row?.includes(` ${ms.toLocaleString('en-US')} `), `${size} ${key}: ${ms} ms`)
+      const row = rows.find((cells) => cells.includes(`\`${key}\``))
+      assert.equal(row?.[column], ms.toLocaleString('en-US'), `${size} ${key}`)
     }
+  }
 })

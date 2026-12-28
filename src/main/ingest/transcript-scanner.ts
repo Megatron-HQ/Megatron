@@ -707,12 +707,25 @@ function readReplaySource(source: TranscriptSource): SubagentParse | null {
 
 // Sessions holding a call or turn that no row stands for. Reading every other transcript to look for
 // one took longer than a first Scan each time Claude Code deleted an expired session (#101).
-function sessionsMissingCalls(db: Database.Database): Set<string> {
+function sessionsMissingSkillInvocations(db: Database.Database): Set<string> {
   return new Set(
     db
       .prepare(
         `SELECT DISTINCT session_id FROM session_call held
-         WHERE NOT EXISTS (SELECT 1 FROM skill_invocations WHERE source_uuid = held.call_key)
+         WHERE kind = 'skill'
+           AND NOT EXISTS (SELECT 1 FROM skill_invocations WHERE source_uuid = held.call_key)`
+      )
+      .pluck()
+      .all() as string[]
+  )
+}
+
+function sessionsMissingMcpCalls(db: Database.Database): Set<string> {
+  return new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT session_id FROM session_call held
+         WHERE kind = 'mcp'
            AND NOT EXISTS (SELECT 1 FROM mcp_tool_calls WHERE tool_use_id = held.call_key)`
       )
       .pluck()
@@ -851,7 +864,7 @@ export function scanTranscripts(
     isIndexed: (key) => indexedInvocation.get(key) !== undefined,
     insert: (row) => insertInvocation.run(row),
     rowsOf: (parse) => parse.invocations,
-    sessionsMissingRows: () => sessionsMissingCalls(db)
+    sessionsMissingRows: () => sessionsMissingSkillInvocations(db)
   }
   const replayedMcpCalls: ReplayedRows<McpToolCall> = {
     label: 'MCP calls',
@@ -859,7 +872,7 @@ export function scanTranscripts(
     isIndexed: (key) => indexedMcpCall.get(key) !== undefined,
     insert: (row) => insertMcpCall.run(row),
     rowsOf: (parse) => parse.mcpCalls,
-    sessionsMissingRows: () => sessionsMissingCalls(db)
+    sessionsMissingRows: () => sessionsMissingMcpCalls(db)
   }
   const deleteSessionTurns = db.prepare('DELETE FROM turn_usage WHERE session_id = ?')
   const getSessionTurns = db.prepare('SELECT * FROM turn_usage WHERE session_id = ?')
@@ -898,7 +911,7 @@ export function scanTranscripts(
 
   const deleteSessionCallKeys = db.prepare('DELETE FROM session_call WHERE session_id = ?')
   const insertSessionCallKey = db.prepare(
-    'INSERT OR IGNORE INTO session_call (session_id, call_key) VALUES (?, ?)'
+    'INSERT OR IGNORE INTO session_call (session_id, kind, call_key) VALUES (?, ?, ?)'
   )
 
   const insertModelCost = db.prepare(`
@@ -1083,7 +1096,7 @@ export function scanTranscripts(
         }
         for (const invocation of parsed.invocations) {
           insertInvocation.run(invocation)
-          insertSessionCallKey.run(invocation.session_id, invocation.source_uuid)
+          insertSessionCallKey.run(invocation.session_id, 'skill', invocation.source_uuid)
           parsedInvocations.push(invocation)
         }
         for (const turn of parsed.turns) {
@@ -1093,18 +1106,18 @@ export function scanTranscripts(
         }
         for (const call of parsed.mcpCalls) {
           insertMcpCall.run(call)
-          insertSessionCallKey.run(call.session_id, call.tool_use_id)
+          insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
           parsedMcpCalls.push(call)
         }
         for (const subagent of subagents) {
           for (const call of subagent.mcpCalls) {
             insertMcpCall.run(call)
-            insertSessionCallKey.run(call.session_id, call.tool_use_id)
+            insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
             parsedMcpCalls.push(call)
           }
           for (const invocation of subagent.invocations) {
             insertInvocation.run(invocation)
-            insertSessionCallKey.run(invocation.session_id, invocation.source_uuid)
+            insertSessionCallKey.run(invocation.session_id, 'skill', invocation.source_uuid)
             parsedInvocations.push(invocation)
           }
           for (const turn of subagent.turns) {

@@ -19,6 +19,7 @@ import {
   writeFolders,
   writeLongTranscript
 } from './generate.mjs'
+import { failureKind } from './report.mjs'
 import { repeat, summarize } from './statistics.mjs'
 
 const { modules, root, size, runs, resultFile } = JSON.parse(process.argv[2])
@@ -73,6 +74,10 @@ const ARCHIVE_MONTHS = 12
 const NOW = new Date(REFERENCE_TIME)
 
 const progress = (message) => console.error(`[bench] ${size}: ${message}`)
+function reportFailure({ message }) {
+  progress(message)
+  return { error: failureKind(message) }
+}
 const toMb = (bytes) => bytes / BYTES_PER_MB
 const fileSize = (path) => (existsSync(path) ? statSync(path).size : 0)
 
@@ -222,10 +227,15 @@ function assertCounts(profile, expected, scenario) {
       throw new Error(`${scenario}: the index holds ${actual} ${name}, not ${expected[name]}`)
 }
 
-function assertScan(result, issues, scenario) {
-  if (result.failed.length > 0) throw new Error(`${scenario}: ${result.failed.join()} failed`)
-  if (JSON.stringify(result.issues) !== JSON.stringify(issues))
-    throw new Error(`${scenario}: issues ${result.issues.join() || 'none'}, not ${issues.join()}`)
+const COMPLETE = { issues: [], partial: [] }
+
+function assertScan(result, scenario, { issues, partial } = COMPLETE) {
+  const expected = { failed: [], partial, issues }
+  for (const [name, values] of Object.entries(expected))
+    if (JSON.stringify(result[name]) !== JSON.stringify(values))
+      throw new Error(
+        `${scenario}: ${name} is ${result[name].join() || 'empty'}, not ${values.join() || 'empty'}`
+      )
 }
 
 function summarizeScans(scans) {
@@ -247,6 +257,11 @@ async function repeatScan(count, prepareAndScan) {
     return result.wallMs
   }, count)
   return summarizeScans(scans)
+}
+
+function rebuildSharesOf({ index, archive }) {
+  const read = new Set(index.prepare('SELECT DISTINCT session_id FROM session_turn').pluck().all())
+  rebuildShares(archive, (sessionId) => read.has(sessionId))
 }
 
 // What each request the window makes costs the main process, which can do nothing else meanwhile, and
@@ -272,11 +287,10 @@ async function measureQueries(folders, profile, { withDiscovery }) {
     projectMatching: () => owner.reconcile()
   }
   // Part of every scan that reads transcripts. Undone each time, so every run starts from the same rows.
-  const read = new Set(index.prepare('SELECT DISTINCT session_id FROM session_turn').pluck().all())
   queries.shareRebuild = () => {
     archive.exec('BEGIN IMMEDIATE')
     try {
-      rebuildShares(archive, (sessionId) => read.has(sessionId))
+      rebuildSharesOf(profile)
     } finally {
       archive.exec('ROLLBACK')
     }
@@ -333,7 +347,7 @@ async function measureSize() {
     profile?.close()
     profile = createProfile(fixture, `profile-${run}`)
     const result = await scan(fixture, profile, options)
-    assertScan(result, [], 'First scan')
+    assertScan(result, 'First scan')
     assertCounts(profile, expected, 'First scan')
     return result
   }
@@ -342,8 +356,17 @@ async function measureSize() {
   profile.identity.reconcile()
   const databases = { new: databaseSizes(profile) }
 
+  const countFirstScan = async () => {
+    const fresh = createProfile(fixture, 'fresh')
+    try {
+      assertScan(await scan(fixture, fresh), 'First scan of the remaining files')
+      return readCounts(fresh)
+    } finally {
+      fresh.close()
+    }
+  }
   const checked = (result, scenario) => {
-    assertScan(result, [], scenario)
+    assertScan(result, scenario)
     assertCounts(profile, expected, scenario)
     return result
   }
@@ -367,32 +390,35 @@ async function measureSize() {
   scans.oneDeleted = await repeatScan(runs, async () => {
     deleteTranscript(fixture.transcripts[deleted++])
     const result = await scan(fixture, profile)
-    assertScan(result, [], 'One deleted file')
+    assertScan(result, 'One deleted file')
     const { sessions } = readCounts(profile)
     if (sessions !== expected.sessions - deleted)
       throw new Error('A deleted session is still indexed')
     return result
   })
+  // The generator can't say which rows the deleted sessions shared with a fork. A first scan of what
+  // is left can, and the rescans must have arrived at the same rows.
+  expected = await countFirstScan()
+  assertCounts(profile, expected, 'Deleted files')
   const damaged = addDamagedFiles(fixture, DEFAULT_TRANSCRIPT_LIMITS.maxRecords)
   scans.damagedFiles = await repeatScan(runs, async () => {
     const result = await scan(fixture, profile)
-    assertScan(result, damaged.issues, 'Damaged files')
+    assertScan(result, 'Damaged files', damaged)
+    assertCounts(profile, expected, 'Damaged files')
     return result
   })
   damaged.remove()
-  // The generator can't say which rows the deleted sessions shared with a fork, so from here on
-  // every scan must repeat what the index holds now.
-  expected = readCounts(profile)
 
   progress(`rescans with ${ARCHIVE_MONTHS} months of archive`)
   const archivedSessions = ageArchive(profile.archive, ARCHIVE_MONTHS - 1, DERIVED_TABLES)
   // The archive can outgrow the worker's memory limit. That is a result to report, not an error.
-  const oldArchiveScan = await scan(fixture, profile, { watchMemory: true }).catch(
-    ({ message }) => ({ error: message })
-  )
+  const oldArchiveScan = await scan(fixture, profile, { watchMemory: true }).catch(reportFailure)
   if (oldArchiveScan.error === undefined) {
     memory.oldArchive = memoryOf(checked(oldArchiveScan, 'Memory with an old archive'))
     scans.unchangedOldArchive = await repeatScan(runs, () => rescan('Rescan with an old archive'))
+  } else {
+    // Or the queries below would read the shares of the new archive.
+    profile.archive.transaction(() => rebuildSharesOf(profile))()
   }
   databases.oldArchive = databaseSizes(profile)
   queries.oldArchive = await measureQueries(fixture, profile, { withDiscovery: false })
@@ -426,9 +452,7 @@ async function measureLimits() {
     const expect = prepare(folders)
     useClaudeFolder(folders)
     const profile = createProfile(folders, 'profile')
-    const outcome = await scan(folders, profile, { watchMemory: true }).catch((error) => ({
-      error: error.message
-    }))
+    const outcome = await scan(folders, profile, { watchMemory: true }).catch(reportFailure)
     const indexedSessions = profile.index
       .prepare('SELECT COUNT(*) FROM sessions_meta')
       .pluck()

@@ -28,6 +28,13 @@ export const formatMs = (ms) =>
   ms >= 1_000 ? `${(ms / 1_000).toFixed(1)} s` : `${ms >= 10 ? Math.round(ms) : ms.toFixed(1)} ms`
 const formatMb = (mb) => `${mb.toFixed(1)} MB`
 
+// A result may be published, and an error's own words can hold a path. measure.mjs prints those.
+export function failureKind(message) {
+  if (message.includes('memory limit')) return 'out of memory'
+  if (message.includes('time limit')) return 'over the time limit'
+  return 'unexpected error'
+}
+
 // Every timed value of a size as { key, label, summary }, in the order the table shows them.
 export function timings({ scans = {}, queries = {} }) {
   return [

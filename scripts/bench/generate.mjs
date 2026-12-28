@@ -571,7 +571,8 @@ export function writeLongTranscript(path, records, textLength) {
 }
 
 // Files Megatron must refuse without losing anything else: a cost it can't trust, and one record
-// more than a transcript may hold. Every scan reads both again. `issues` are what they raise.
+// more than a transcript may hold. Every scan reads both again. `issues` and
+// `partial` are what a scan reports for them.
 export function addDamagedFiles({ config }, maxRecords) {
   const directory = folder(config, 'projects', 'damaged')
   writeFileSync(
@@ -584,6 +585,7 @@ export function addDamagedFiles({ config }, maxRecords) {
   writeLongTranscript(join(directory, 'oversized.jsonl'), maxRecords + 1, 0)
   return {
     issues: ['scan_limit', 'source_invalid'],
+    partial: ['scanTranscripts'],
     remove: () => rmSync(directory, { recursive: true })
   }
 }

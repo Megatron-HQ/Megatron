@@ -2662,6 +2662,29 @@ describe('MCP tool calls', () => {
       }
     )
 
+    it.each([
+      ['skill use', 'MCP call', 'skill_invocations'],
+      ['MCP call', 'skill use', 'mcp_tool_calls']
+    ] as const)('restores a replayed %s when a kept %s has the same id', (lost, kept, table) => {
+      const project = join(projectsDir, 'project-a')
+      const lines = {
+        'skill use': (sessionId: string) => skillInvocationLine({ sessionId, uuid: 'same-id' }),
+        'MCP call': (sessionId: string) =>
+          mcpCallLine('same-id', 'mcp__github__list', { sessionId, uuid: `record-${sessionId}` })
+      }
+      const transcript = (sessionId: string, kind: keyof typeof lines): string =>
+        writeTranscriptFile(project, sessionId, [metaLine({ sessionId }), lines[kind](sessionId)])
+      const owner = transcript('a-owner', lost)
+      transcript('b-other', kept)
+      transcript('c-replay', lost)
+      scanTranscripts(db, projectsDir)
+      rmSync(owner)
+
+      scanTranscripts(db, projectsDir)
+
+      expect(db.prepare(`SELECT session_id FROM ${table}`).pluck().all()).toEqual(['c-replay'])
+    })
+
     it('recovers a replayed call when its first owner no longer holds it', () => {
       const originalFile = writeTranscriptFile(projectDir, 'z-original', [
         metaLine({ sessionId: 'z-original' }),

@@ -290,11 +290,13 @@ CREATE TABLE IF NOT EXISTS session_turn (
 ) WITHOUT ROWID;
 
 -- The same for skill invocations (source_uuid) and MCP calls (tool_use_id). A key held here with no
--- row of its own is a replay whose owner is gone, so only its transcript is read again.
+-- row of its own is a replay whose owner is gone, so only its session is read again. Nothing stops a
+-- skill and an MCP call from having the same key, so each is looked up by its own kind.
 CREATE TABLE IF NOT EXISTS session_call (
   session_id TEXT NOT NULL REFERENCES sessions_meta(session_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('skill', 'mcp')),
   call_key TEXT NOT NULL,
-  PRIMARY KEY (session_id, call_key)
+  PRIMARY KEY (session_id, kind, call_key)
 ) WITHOUT ROWID;
 
 -- Fork lineages (src/main/ingest/cost-lineage.ts, docs/usage-analytics.md hazard 3), rebuilt after
