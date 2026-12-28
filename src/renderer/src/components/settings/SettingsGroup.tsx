@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import {
   Field,
   FieldContent,
@@ -47,13 +48,16 @@ export function SettingRow({
   htmlFor?: string
   children?: React.ReactNode
 }): React.JSX.Element {
+  const titleId = useId()
   return (
-    <Field orientation="horizontal" className="px-4 py-3">
+    <Field orientation="horizontal" aria-labelledby={titleId} className="px-4 py-3">
       <FieldContent className="min-w-0 gap-0.5">
         {htmlFor ? (
-          <FieldLabel htmlFor={htmlFor}>{title}</FieldLabel>
+          <FieldLabel id={titleId} htmlFor={htmlFor}>
+            {title}
+          </FieldLabel>
         ) : (
-          <FieldTitle>{title}</FieldTitle>
+          <FieldTitle id={titleId}>{title}</FieldTitle>
         )}
         {description && <FieldDescription className="text-xs">{description}</FieldDescription>}
       </FieldContent>

@@ -42,7 +42,7 @@ e2eTest(
     await assertPanels(window, [
       ['Activity', 'fixture project'],
       ['Tokens', 'fixture project', 'Opus 5'],
-      ['Cost', '$1.25', 'Covers 1 contributing session', '1 have no usable cost data'],
+      ['Cost', '$1.25', 'Covers 1 contributing session', '1 has no usable cost data'],
       ['Models', 'Opus 5'],
       ['Skills', 'global-skill'],
       ['MCP servers', 'tracker']
@@ -91,7 +91,7 @@ e2eTest(
   async ({ window }) => {
     await assertPanels(window, [
       ['Activity', 'fixture project'],
-      ['Tokens', 'have no usable token totals'],
+      ['Tokens', 'has no usable token totals'],
       ['Cost', 'No cost data yet.'],
       ['Models', 'Opus 5'],
       ['Skills', 'No skill invocations in the last 30 days']

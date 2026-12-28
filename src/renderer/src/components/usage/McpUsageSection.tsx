@@ -177,15 +177,30 @@ function McpServerTable({
       <div className="overflow-x-auto">
         {/* No minimum width: at the minimum window a sideways scroll would hide Result tokens,
             so the number columns stay slim (~350px) and the Server column takes the rest. */}
-        <table className="w-full table-fixed text-left">
+        <table
+          aria-label="Errors and result weight by server"
+          className="w-full table-fixed text-left"
+        >
           <thead>
             <tr className="h-7 border-b border-border text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
-              <th className="pr-4 font-medium">Server</th>
-              <th className="w-14 text-right font-medium">Calls</th>
-              <th className="w-14 text-right font-medium">Errors</th>
-              <th className="w-20 text-right font-medium">Error rate</th>
-              <th className="w-16 text-right font-medium">Refused</th>
-              <th className="w-28 text-right font-medium">Result tokens</th>
+              <th scope="col" className="pr-4 font-medium">
+                Server
+              </th>
+              <th scope="col" className="w-14 text-right font-medium">
+                Calls
+              </th>
+              <th scope="col" className="w-14 text-right font-medium">
+                Errors
+              </th>
+              <th scope="col" className="w-20 text-right font-medium">
+                Error rate
+              </th>
+              <th scope="col" className="w-16 text-right font-medium">
+                Refused
+              </th>
+              <th scope="col" className="w-28 text-right font-medium">
+                Result tokens
+              </th>
             </tr>
           </thead>
           <tbody>

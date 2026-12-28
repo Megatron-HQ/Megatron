@@ -40,13 +40,24 @@ export function ResidentTaxRefresh({
   )
 }
 
-export function ResidentTaxSection({
-  confirmed,
-  onConfirm
-}: {
+interface ResidentTaxSectionProps {
   confirmed: boolean
   onConfirm: () => void
-}): React.JSX.Element {
+}
+
+export function ResidentTaxSection(props: ResidentTaxSectionProps): React.JSX.Element {
+  const { data, isFetching } = useQuery({ ...contextBaselineQuery, enabled: props.confirmed })
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {isFetching ? 'Measuring resident context…' : data?.ok ? 'Resident context measured.' : ''}
+      </p>
+      <ResidentTaxContent {...props} />
+    </>
+  )
+}
+
+function ResidentTaxContent({ confirmed, onConfirm }: ResidentTaxSectionProps): React.JSX.Element {
   const { data, isPending, isError, isFetching, refetch } = useQuery({
     ...contextBaselineQuery,
     enabled: confirmed

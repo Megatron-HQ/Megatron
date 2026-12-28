@@ -138,7 +138,7 @@ export function ResidentCompositionBar({
       </>
     )
     return target === null ? (
-      <div key={category.name} tabIndex={0} className={className} {...highlight(category.name)}>
+      <div key={category.name} className={className} {...highlight(category.name)}>
         {content}
       </div>
     ) : (

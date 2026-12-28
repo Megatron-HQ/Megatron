@@ -32,7 +32,7 @@ export function AppBrand({
             aria-keyshortcuts={SIDEBAR_SHORTCUT_ARIA}
             onClick={onToggleSidebar}
             {...anchorProps('sidebar-toggle')}
-            className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             <Icon aria-hidden="true" className="size-4" />
             <WhatsNewDot

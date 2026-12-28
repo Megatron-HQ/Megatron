@@ -1,10 +1,14 @@
 import { useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
+import { useRovingFocus } from '@/lib/use-roving-focus'
 import { cn } from '@/lib/utils'
+import { ChartSummary } from './ChartSummary'
+import { promptCount } from './coverage-copy'
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_LABELS, quantileOpacity } from './chart-utils'
 
 const WEEKDAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const HOUR_TICKS = [0, 6, 12, 18]
+const HOURS_PER_DAY = 24
 
 function hour12(h: number): string {
   const base = ((h + 11) % 12) + 1
@@ -18,8 +22,6 @@ interface PunchcardProps {
   formatValue?: (value: number) => string
 }
 
-const formatPrompts = (value: number): string => `${value.toLocaleString()} prompts`
-
 // 7×24 grid, Mon-first. Monochrome quantile-opacity intensity (not linear) so the peaks don't
 // wash the rest out. Marginal bars are the matrix row/col sums — honest bar length, no
 // distortion. byHour / byWeekday come pre-summed on the contract; they equal those sums.
@@ -27,7 +29,7 @@ export function Punchcard({
   byHourWeekday,
   byHour,
   byWeekday,
-  formatValue = formatPrompts
+  formatValue = promptCount
 }: PunchcardProps): React.JSX.Element {
   const reduceMotion = useReducedMotion() === true
   const [hover, setHover] = useState<{ wd: number; hr: number } | null>(null)
@@ -36,9 +38,22 @@ export function Punchcard({
   const opacityFor = quantileOpacity(byHourWeekday.flat())
   const maxHour = Math.max(1, ...byHour)
   const maxWeekday = Math.max(1, ...byWeekday)
+  const { containerProps, itemProps } = useRovingFocus({
+    count: WEEKDAY_DISPLAY_ORDER.length * HOURS_PER_DAY,
+    columns: HOURS_PER_DAY,
+    initialIndex: 0
+  })
+  const points = WEEKDAY_DISPLAY_ORDER.flatMap((wd) =>
+    byHourWeekday[wd].map((count, hr) => ({
+      label: `${WEEKDAY_FULL[wd]} ${hour12(hr)}`,
+      value: count,
+      text: formatValue(count)
+    }))
+  )
 
   return (
-    <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+    <div {...containerProps} className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+      <ChartSummary points={points} unit="hour" marks="squares" />
       {/* top edge: per-hour totals */}
       <div className="flex items-end gap-1">
         <div className="w-9 shrink-0" />
@@ -76,9 +91,10 @@ export function Punchcard({
               const crosshair = hover && (hover.wd === wd || hover.hr === hr)
               const active = hover?.wd === wd && hover?.hr === hr
               return (
-                <motion.button
-                  type="button"
+                <motion.div
+                  role="img"
                   key={hr}
+                  {...itemProps(displayRow * HOURS_PER_DAY + hr)}
                   aria-label={`${WEEKDAY_FULL[wd]} ${hour12(hr)}: ${formatValue(count)}`}
                   onMouseEnter={() => setHover({ wd, hr })}
                   onMouseLeave={() => setHover(null)}

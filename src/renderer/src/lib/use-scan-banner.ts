@@ -15,10 +15,17 @@ export function useScanBanner(input: {
   pluginCount: number
   reportedSummary: ScanSummary | undefined
   reportedActivity: ScanActivity | null | undefined
-}): { banner: ScanBannerState; summary: ScanSummary | undefined; scanning: boolean } {
+}): {
+  banner: ScanBannerState
+  summary: ScanSummary | undefined
+  scanning: boolean
+  firstScanFinished: boolean
+} {
   const [scanRun, setScanRun] = useState<ScanActivity | null>(null)
   const [lock, setLock] = useState<{ id: number; message: string } | null>(null)
   const [finishedSummary, setFinishedSummary] = useState<ScanSummary | null>(null)
+  // Latched: a rescan often follows the first scan at once, and must not take its message away.
+  const [firstScanFinished, setFirstScanFinished] = useState(false)
   const [now, setNow] = useState(0)
   const closedIds = useRef(new Set<number>())
   const scanRunRef = useRef<ScanActivity | null>(null)
@@ -43,6 +50,7 @@ export function useScanBanner(input: {
     () =>
       window.api.onScanComplete((finished) => {
         closedIds.current.add(finished.id)
+        if (finished.summary.outcome === 'complete') setFirstScanFinished(true)
         if (finished.id < latestRunId.current) return
         latestRunId.current = finished.id
         scanRunRef.current = null
@@ -91,5 +99,5 @@ export function useScanBanner(input: {
     setLock(null)
   }
 
-  return { banner: decision.state, summary, scanning: scanRun !== null }
+  return { banner: decision.state, summary, scanning: scanRun !== null, firstScanFinished }
 }

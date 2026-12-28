@@ -2181,7 +2181,7 @@ export const scenarios = [
         globalThis.megatronVisualFixtures.set('skills:list', 'context-budget-intact')
       )
       await window.reload()
-      await window.getByRole('button', { name: '8.4K tokens', exact: true }).click()
+      await window.getByRole('button', { name: /8\.4K tokens$/ }).click()
       await window.getByText('All descriptions are intact').waitFor()
     }
   },
@@ -2194,7 +2194,7 @@ export const scenarios = [
         globalThis.megatronVisualFixtures.set('skills:list', 'context-budget-stripped')
       )
       await window.reload()
-      await window.getByRole('button', { name: '8.4K tokens', exact: true }).click()
+      await window.getByRole('button', { name: /8\.4K tokens$/ }).click()
       await window.getByText('2 skills listed by name only').waitFor()
     }
   },
@@ -2207,7 +2207,7 @@ export const scenarios = [
         globalThis.megatronVisualFixtures.set('skills:list', 'context-budget-stripped')
       )
       await window.reload()
-      await window.getByRole('button', { name: '8.4K tokens', exact: true }).hover()
+      await window.getByRole('button', { name: /8\.4K tokens$/ }).hover()
       await window.getByRole('tooltip', { name: 'Some descriptions stripped' }).waitFor()
     }
   },

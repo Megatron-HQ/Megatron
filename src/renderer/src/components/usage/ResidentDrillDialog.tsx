@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import {
   Dialog,
   DialogContent,
@@ -95,12 +96,13 @@ function SectionTable({
         {shared && ' This table lists loaded and deferred MCP tools together.'}
       </p>
       <div className="overflow-x-auto">
-        <table className="w-full table-fixed text-left text-[12px]">
+        <table aria-label={section.title} className="w-full table-fixed text-left text-[12px]">
           <thead>
             <tr className="h-7 border-b border-border text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
               {section.columns.map((column, index) => (
                 <th
                   key={column}
+                  scope="col"
                   className={cn(
                     'pr-3 font-medium',
                     index === tokensIndex && 'w-20 pr-0 text-right',
@@ -140,10 +142,10 @@ function SectionTable({
   )
 }
 
-const SYSTEM_VIEWS: { key: RecordedView; label: string }[] = [
-  { key: 'blocks', label: 'System blocks' },
-  { key: 'tools', label: 'Tools' },
-  { key: 'breakpoints', label: 'Cache breakpoints' }
+const SYSTEM_VIEWS: { value: RecordedView; label: string }[] = [
+  { value: 'blocks', label: 'System blocks' },
+  { value: 'tools', label: 'Tools' },
+  { value: 'breakpoints', label: 'Cache breakpoints' }
 ]
 
 function RecordedDetails({
@@ -214,29 +216,14 @@ function RecordedDetails({
         </p>
       </div>
       {systemView && (
-        <div
-          role="radiogroup"
-          aria-label="System prompt detail"
+        <SegmentedControl
+          label="System prompt detail"
+          value={view}
+          options={SYSTEM_VIEWS}
+          onChange={setView}
           className="flex w-fit gap-1 rounded-md border border-border p-0.5"
-        >
-          {SYSTEM_VIEWS.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={key === view}
-              onClick={() => setView(key)}
-              className={cn(
-                'rounded-sm px-2 py-0.5 text-[12px] transition-colors',
-                key === view
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+          optionClassName="px-2 py-0.5 text-[12px]"
+        />
       )}
       <RecordedView view={view} request={data} />
     </div>

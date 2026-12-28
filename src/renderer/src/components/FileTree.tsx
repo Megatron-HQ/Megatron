@@ -173,7 +173,7 @@ export function FileTree({
 
   if (rows.length === 0) {
     return (
-      <div className="px-3 py-6 text-center text-sm text-muted-foreground">
+      <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
         {searchQuery.trim() ? `No files match "${searchQuery.trim()}"` : 'No files found.'}
       </div>
     )
@@ -187,7 +187,7 @@ export function FileTree({
       className="relative flex-1 overflow-auto py-1"
       onMouseLeave={onMouseLeave}
     >
-      <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
+      <div role="none" style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
         {highlightIndex >= 0 && (
           <motion.div
             className="absolute inset-x-1 z-0 rounded-md bg-accent"
@@ -209,6 +209,7 @@ export function FileTree({
             return (
               <motion.div
                 key={node.id}
+                role="none"
                 className="absolute inset-x-0 z-10"
                 style={{ top: virtualRow.start, height: ROW_HEIGHT }}
                 initial={reduceMotion ? false : { opacity: 0, y: 4 }}
@@ -234,7 +235,7 @@ export function FileTree({
                   onMouseEnter={() => setHoveredId(node.id)}
                   onKeyDown={(event) => handleRowKeyDown(event, row, virtualRow.index)}
                   className={cn(
-                    'flex h-full w-full items-center gap-1.5 truncate pr-3 text-left font-mono text-[13px] focus-visible:outline-none',
+                    'flex h-full w-full items-center gap-1.5 truncate pr-3 text-left font-mono text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                     isSelected ? 'font-medium text-foreground' : 'text-muted-foreground',
                     'hover:text-foreground focus-visible:text-foreground'
                   )}

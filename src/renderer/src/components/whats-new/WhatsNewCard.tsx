@@ -64,19 +64,22 @@ export const WhatsNewCard = forwardRef<HTMLElement, WhatsNewCardProps>(function 
         </Button>
       </header>
 
-      <div key={index} className="flex flex-col gap-3 animate-in fade-in-0 duration-150">
-        {Preview && (
-          <div
-            inert
-            aria-hidden
-            className="h-[132px] overflow-hidden rounded-md border border-border bg-background p-2.5"
-          >
-            <Preview />
+      {/* Outside the keyed step, so the region stays put and each new step is announced. */}
+      <div aria-live="polite">
+        <div key={index} className="flex flex-col gap-3 animate-in fade-in-0 duration-150">
+          {Preview && (
+            <div
+              inert
+              aria-hidden
+              className="h-[132px] overflow-hidden rounded-md border border-border bg-background p-2.5"
+            >
+              <Preview />
+            </div>
+          )}
+          <div className="flex flex-col gap-1">
+            <h2 className="text-sm leading-5 font-semibold">{step.highlight.title}</h2>
+            <p className="text-[13px] leading-5 text-muted-foreground">{step.highlight.body}</p>
           </div>
-        )}
-        <div aria-live="polite" className="flex flex-col gap-1">
-          <h2 className="text-sm leading-5 font-semibold">{step.highlight.title}</h2>
-          <p className="text-[13px] leading-5 text-muted-foreground">{step.highlight.body}</p>
         </div>
       </div>
 

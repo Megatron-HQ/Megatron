@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink, Loader2, Power, RefreshCw, Trash2 } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -351,9 +351,9 @@ export function PluginDetail({
             />
 
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
                 Installs
-              </p>
+              </h3>
               {plugin.installs.map((install) => (
                 <InstallRow
                   key={`${installKey(install)}:${install.install_path}`}
@@ -473,6 +473,7 @@ function ReportProblem({
 }: {
   marketplaceRepo: string | null
 }): React.JSX.Element | null {
+  const noteId = useId()
   const issueUrl = marketplaceIssueUrl(marketplaceRepo)
   if (issueUrl === null) return null
   return (
@@ -486,12 +487,13 @@ function ReportProblem({
           variant="outline"
           size="sm"
           className="shrink-0"
+          aria-describedby={noteId}
           onClick={() => void window.api.openExternal(issueUrl)}
         >
           <ExternalLink aria-hidden="true" className="size-3.5" />
           Report on GitHub
         </Button>
-        <p className="min-w-0 text-[11px] text-muted-foreground">
+        <p id={noteId} className="min-w-0 text-[11px] text-muted-foreground">
           Opens a new issue in <span className="font-mono break-all">{marketplaceRepo}</span>, this
           plugin&apos;s marketplace. The plugin&apos;s author may use a different repository.
         </p>
@@ -527,6 +529,7 @@ function InstallRow({
   onManageFolders: () => void
   onHideFolder: (path: string) => Promise<void>
 }): React.JSX.Element {
+  const resolveProjectLabel = useProjectLabel()
   const isPending = (verb: ActionVerb): boolean => pendingKey === `${installKey(install)}:${verb}`
   const anyPending = pendingKey !== null
   // Per-install, not per-plugin: the same plugin can be off at user scope and on for a project.
@@ -551,9 +554,15 @@ function InstallRow({
   const installedDisplay = formatVersionDisplay(install.installed_version)
   const availableDisplay = availableVersion ? formatVersionDisplay(availableVersion) : null
   const targetLabel = availableDisplay ? versionLabel(availableDisplay) : 'latest'
+  // Each install repeats the same buttons, so the group says which install they act on.
+  const groupLabel = `${install.scope} install${install.project_path === null ? '' : `, ${resolveProjectLabel(install.project_path)}`}`
 
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <div
+      role="group"
+      aria-label={groupLabel}
+      className="flex flex-col gap-2 rounded-md border border-border p-3"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

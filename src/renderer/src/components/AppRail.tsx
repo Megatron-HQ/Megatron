@@ -17,7 +17,7 @@ const SECTIONS: { section: AppSection; label: string; Icon: typeof Blocks }[] = 
 ]
 
 const RAIL_BUTTON =
-  'relative flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
+  'relative flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
 
 interface AppRailProps {
   section: AppSection

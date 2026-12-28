@@ -25,6 +25,23 @@ export function writePromptHistory({ config, project }) {
   )
 }
 
+// One prompt in each of several projects, most-used first, so a chart has rows to move through.
+export function writePromptsInProjects({ config, root }, names) {
+  writeFileSync(
+    join(config, 'history.jsonl'),
+    jsonLines(
+      names.flatMap((name, index) =>
+        Array.from({ length: names.length - index }, () => ({
+          display: 'An invented prompt',
+          project: join(root, name),
+          sessionId: name,
+          timestamp: minutesAgo(1)
+        }))
+      )
+    )
+  )
+}
+
 function sessionRecords(project, sessionId) {
   let minute = STARTED_MINUTES_AGO
   const record = (type, message, extra = {}) => ({

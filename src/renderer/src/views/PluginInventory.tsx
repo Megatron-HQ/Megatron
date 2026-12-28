@@ -12,6 +12,7 @@ import type { ColumnDef, SortingState } from '@tanstack/react-table'
 import { Blocks, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { GlideTitle } from '@/components/GlideTitle'
+import { SortButton } from '@/components/SortButton'
 import {
   MarketplaceBadge,
   PluginScopeLabel,
@@ -40,6 +41,7 @@ import {
   TableRow
 } from '@/components/ui/table'
 import { ENTER, pluginTitleGlideId, useSettle } from '@/lib/transitions'
+import { ariaSort } from '@/lib/aria-sort'
 import { useGlideHighlight } from '@/lib/use-glide-highlight'
 import { cn } from '@/lib/utils'
 import { ManageFoldersButton } from '@/components/ManageFoldersButton'
@@ -584,27 +586,26 @@ export function PluginInventory({
             transition={transition}
           />
         )}
-        <Table className="relative z-10 table-fixed">
+        <Table aria-label={headerTitle} className="relative z-10 table-fixed">
           <TableHeadGroup>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="h-10">
                 {headerGroup.headers.map((header) => (
                   <TableHead
                     key={header.id}
+                    aria-sort={ariaSort(header.column.getIsSorted())}
                     className={cn(
                       'px-3 py-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase',
                       columnWidth[header.column.id]
                     )}
                   >
                     {header.column.getCanSort() ? (
-                      <button
-                        type="button"
-                        className="flex items-center gap-1 hover:text-foreground"
+                      <SortButton
+                        sorted={header.column.getIsSorted()}
                         onClick={header.column.getToggleSortingHandler()}
                       >
                         <table.FlexRender header={header} />
-                        {{ asc: '↑', desc: '↓' }[header.column.getIsSorted() as string] ?? null}
-                      </button>
+                      </SortButton>
                     ) : (
                       <table.FlexRender header={header} />
                     )}
@@ -622,6 +623,7 @@ export function PluginInventory({
                   data-slot="table-row"
                   data-row-key={row.id}
                   tabIndex={index === safeFocusedIndex ? 0 : -1}
+                  aria-label={`${row.original.name}, ${row.original.repositoryLabel}`}
                   className="h-10 cursor-pointer border-b-0 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   initial={reduceMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -636,6 +638,12 @@ export function PluginInventory({
                     } else if (event.key === 'ArrowUp') {
                       event.preventDefault()
                       focusRow(index - 1)
+                    } else if (event.key === 'Home') {
+                      event.preventDefault()
+                      focusRow(0)
+                    } else if (event.key === 'End') {
+                      event.preventDefault()
+                      focusRow(rows.length - 1)
                     } else if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       onSelect(row.original)

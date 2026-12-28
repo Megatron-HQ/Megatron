@@ -272,12 +272,12 @@ export function SkillDetail({
             </div>
 
             <section className="space-y-2" aria-labelledby="skill-description-heading">
-              <p
+              <h3
                 id="skill-description-heading"
                 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
               >
                 Description
-              </p>
+              </h3>
               <p
                 className={cn(
                   'text-[13px] leading-relaxed',
@@ -300,12 +300,12 @@ export function SkillDetail({
             <UsageSection usage={usage} skill={skill} />
 
             <section className="space-y-2" aria-labelledby="skill-details-heading">
-              <p
+              <h3
                 id="skill-details-heading"
                 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
               >
                 Details
-              </p>
+              </h3>
               <dl className="grid gap-x-8 gap-y-2 min-[900px]:grid-cols-2">
                 <DetailRow label="Path" value={skill.source_path} mono breakAll />
                 {data.linkTarget !== null && (
@@ -493,12 +493,12 @@ function UsageSection({
 
   return (
     <section className="space-y-3" aria-labelledby="skill-usage-heading">
-      <p
+      <h3
         id="skill-usage-heading"
         className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
       >
         Usage
-      </p>
+      </h3>
 
       {!hasUsage ? (
         <p className="text-[13px] text-muted-foreground">No recorded uses yet.</p>
@@ -561,9 +561,9 @@ function UsageSection({
 
           {usage.recentTriggers.length > 0 && (
             <div className="space-y-2">
-              <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
                 Recent activity
-              </p>
+              </h4>
               <div className="divide-y divide-border">
                 {groupInvocationEntries(usage.recentTriggers).map((item, index) =>
                   item.kind === 'group' ? (
@@ -606,9 +606,9 @@ function ByProject({ rows }: { rows: ProjectCount[] }): React.JSX.Element {
 
   return (
     <div className="space-y-2">
-      <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+      <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
         By project
-      </p>
+      </h4>
       <div className="space-y-0.5">
         {visible.map((row, index) => {
           const label = resolveProjectLabel(row.cwd)
@@ -645,6 +645,7 @@ function ByProject({ rows }: { rows: ProjectCount[] }): React.JSX.Element {
       {sorted.length > PROJECT_ROW_CAP && (
         <button
           type="button"
+          aria-expanded={showAll}
           onClick={() => setShowAll((v) => !v)}
           className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground"
         >

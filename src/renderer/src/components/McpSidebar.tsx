@@ -93,6 +93,7 @@ export function McpSidebar({
       <button
         key={kind}
         type="button"
+        aria-current={selected ? 'true' : undefined}
         onClick={() => onFilterChange({ kind } as McpFilter)}
         onMouseEnter={(event) => onItemHover(event.currentTarget)}
         className={cn(NAV_ROW, selected ? NAV_SELECTED : NAV_IDLE)}

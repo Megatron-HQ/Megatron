@@ -15,11 +15,13 @@ interface PluginActionToastsProps {
 export function PluginActionToasts({
   toasts,
   onDismiss
-}: PluginActionToastsProps): React.JSX.Element | null {
-  if (toasts.length === 0) return null
-
+}: PluginActionToastsProps): React.JSX.Element {
+  // Rendered empty too: a screen reader only announces text added to a region it already knows.
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col-reverse gap-2">
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col-reverse gap-2"
+    >
       {toasts.map((toast) => (
         <div
           key={toast.id}

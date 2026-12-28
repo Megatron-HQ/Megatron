@@ -31,7 +31,7 @@ The window is a flat frame around one raised content sheet (see Layout). The two
 - **Surface Muted** (`--muted`, `--secondary`, `--accent`): hover fills, the status-pill fill, secondary buttons.
 - **Frame Muted** (`--frame-muted`): the same fills on the frame. `--muted` and `--accent` nearly vanish on the light frame (1.05:1), so the `frame-surface` utility on the rail-and-sidebar wrapper rescopes both to this step (1.09:1), the darkest that keeps `--muted-foreground` count-pill text at 4.5:1. Dark reuses `--muted`.
 - **Rule Line** (`--border`, `--input`): the 1px borders that do the elevation system's work. A solid warm step, never alpha white, so a rule reads the same over every surface it crosses.
-- **Focus Ring** (`--ring`): the one keyboard-focus indicator everywhere.
+- **Focus Ring** (`--ring`): the one keyboard-focus indicator everywhere, at least 3:1 on every surface it lands on.
 
 ### Status tones (functional, not decorative)
 
@@ -66,6 +66,7 @@ Verified 2026-11-11 with the `dataviz` skill's `validate_palette.js`, against ea
 - **Tones on the paper** (icons clear 3:1): light danger 5.77, warning 3.13, success 3.36, info 4.75, dormant 4.02; dark 5.66, 10.0, 9.68, 7.27, 6.90.
 - **Tones on the frame:** light danger 5.25, warning 3.14 (the `--frame-warning` step), success 3.06, info 4.33, dormant 3.66; dark 6.17, 10.9, 10.6, 7.93, 7.52. The frame step keeps its neighbors apart: warning ↔ danger ΔE 10.9 colorblind (deutan) / 16.0 normal, warning ↔ success 8.8 (protan) / 21.6.
 - **Frame and sheet:** sheet:frame 1.10:1 light / 1.09:1 dark. Light `--frame-muted` on the frame 1.09:1; `--muted-foreground` on `--frame-muted` 4.53:1 and on the frame 4.96:1.
+- **Focus ring**, solid: light 3.88 on the sheet, 3.54 on the frame, 3.23 on `--frame-muted`, 3.20 on lime; dark 3.73, 4.07, 3.18, 3.84. WCAG asks for 3:1.
 - **Model series, all pairs** (legend order isn't chart order): worst colorblind ΔE 9.2 light / 8.2 dark; worst normal-vision ΔE 16.3 / 16.9. Haiku green is 2.77:1 on the light paper, below 3:1; the required direct labels are its relief.
 - **Across roles:** the closest pair is Agents ↔ warning: ΔE 2.2 deutan / 3.4 normal against the sheet's step (light), and ΔE 0.3 deutan / 0.9 protan / 2.3 normal against `--frame-warning`, which deuteranopes can't tell apart at all. Only the Channel Rule keeps them from meeting. The light Agents glyph step sits further off: ΔE 6.2 deutan / 6.5 normal against warning, 3.7 / 4.1 against `--frame-warning`; the MCP glyph step against info is 9.5 protan / 9.6 normal.
 
@@ -116,7 +117,7 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 ### Buttons
 
 - Primary is `--primary`. A primary CTA that must stand out swaps in acid lime on the button itself, a targeted override rather than a new variant, per the One Stamp Rule. Destructive (plugin uninstall) is the danger tone; outline, ghost, and secondary are stock shadcn.
-- Every hover dims to 90% of its own fill, never a separate token. Focus is the shared `--ring` at 3px, 50% alpha, on every interactive element, inputs included.
+- Every hover dims to 90% of its own fill, never a separate token. Focus is the shared `--ring` on every interactive element, inputs included. shadcn's controls draw it as a solid 1px border inside a 3px, 50% halo; anything without that border draws the ring solid, because the halo alone is under 2:1.
 
 ### Text links
 
@@ -233,7 +234,7 @@ Timings live in `lib/transitions.ts`; dialog tuning lives in `main.css`.
 - **Title glide** (`GlideTitle`): the name glides from a Skills or Plugins row into its detail, and between detail and files. Position only, so the size snaps and the text never distorts. Destination headers render from the list row, so the glide can start before the query returns. Back to a list doesn't glide: the table's scroll container would clip the title, and it would cross other rows' names. Back still focuses the opened row and scrolls it into view.
 - **Data settle:** an opacity settle on pending → data only, never on a refetch or poll; cached data shows at once. Rows present when a list mounts arrive with it; rows added later fade and rise.
 - **Dialogs and ⌘K** scale and fade in (tw-animate-css) and close instantly. **Tooltips** keep shadcn's stock fade, in and out.
-- **Reduced motion:** opacity only. Screens fade without travel, titles don't glide, dialogs and tooltips keep their fades, and the settle is unchanged.
+- **Reduced motion:** opacity only. Screens fade without travel, titles don't glide, dialogs and tooltips keep their fades, the settle is unchanged, and spinners and skeletons hold still.
 
 ### File Tree (signature component)
 
@@ -244,6 +245,18 @@ The file viewer's tree uses more motion than most surfaces: icon rotation on exp
 - Hand-rolled in `components/usage/`, in chart ink per the Monochrome-Chart-Ink Rule. A part-to-whole bar has no track: the whole bar is data.
 - Bars rise from the baseline, staggered, on enter. A window switch is the signature moment: bars interpolate to their new heights and stat numerals roll to the new value, on a switch only, never on mount. Panel switches arrive without waiting for an exit. Hover dims siblings and never recolors.
 - History keeps a left-to-right calendar entrance and the timeline's fill sweep, shortened to 140ms with at most 80ms of stagger. Calendar weeks rise together so the dense grid needs about 53 animations instead of 365. These are CSS opacity/transform entrances so returning to the loaded year replays the motion without rebuilding the calendar or reconnecting hundreds of tooltip or animation controllers. Project search and expansion survive panel switches. Hidden History makes no calendar requests; calendar data still refreshes on return. Reduced motion shows the final values immediately.
+
+### Accessibility
+
+Check a new screen, dialog or chart against this list. `e2e/accessibility.test.mjs` holds what a test can assert, so extend it there; it reads what Chromium exposes, and only a pass with VoiceOver and Narrator shows how it sounds.
+
+- **Keyboard:** everything the pointer can do works from the keyboard, in reading order. A set of like items (rows, tree, chart marks, segmented control) is one tab stop that arrow keys walk: `useRovingFocus`, `SegmentedControl`. Plain text is never a tab stop, unless its tooltip holds something shown nowhere else.
+- **Focus:** always visible, in `--ring`. A new screen focuses its title (`SCREEN_TITLE_PROPS`) and Back focuses the row it left. `useScreenFocus` sends a dialog opened without a `DialogTrigger` back to its opener, or to the screen it led to.
+- **Names:** every control has one, and it contains the visible text. Buttons repeated per row sit in a labelled group or point at their row with `aria-describedby`. Tables have a name, `scope`, and `aria-sort` where they sort.
+- **State:** selected is `aria-current` or a checked radio, open is `aria-expanded`. Color never carries a state alone.
+- **Announcements:** a failure is `role="alert"` beside what failed. A result away from focus goes to a polite region that was already on screen before its text: the toasts, or `Announcements`. Announce what the user started or waits for, never a background refresh.
+- **Charts:** a `ChartBlock` heading, a `ChartSummary` in words, and a name on every mark. Marks whose focus can scroll them use `FocusTooltip`.
+- **Sight and motion:** text clears 4.5:1, icons and focus 3:1, in both themes. Nothing is cut off at 860x500, or at 200% zoom in a large window. Reduced motion keeps opacity only and stops spinners, so say in text what is running.
 
 ### Named Rules
 

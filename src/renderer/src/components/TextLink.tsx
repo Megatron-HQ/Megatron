@@ -17,7 +17,7 @@ export function TextLink({
       type="button"
       {...props}
       className={cn(
-        'relative inline-flex max-w-full items-center focus-visible:outline-none',
+        'relative inline-flex max-w-full items-center rounded-[2px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
         "before:pointer-events-none before:absolute before:top-[1.5em] before:left-0 before:h-px before:w-full before:bg-current before:content-['']",
         'before:origin-right before:scale-x-0 before:transition-transform before:duration-300 before:ease-[cubic-bezier(0.4,0,0.2,1)]',
         'hover:before:origin-left hover:before:scale-x-100',
