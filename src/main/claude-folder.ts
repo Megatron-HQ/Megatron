@@ -11,6 +11,7 @@ import {
   settingsChoice
 } from './config-root'
 import { defaultConfigRoot, namesConfigFolder, type ConfigRoot } from './permissions'
+import type { ProblemLog } from './problem-log'
 import type { ThemeStore } from './theme'
 
 const RESTARTING_MESSAGE =
@@ -34,6 +35,7 @@ export interface ClaudeFolderDependencies {
   relaunch: () => void
   broadcast: (status: ClaudeFolderStatus) => void
   onResume: () => void
+  reportProblem: ProblemLog['report']
 }
 
 // One active folder per process: every reader, the scan worker and the per-folder index follow the
@@ -93,7 +95,11 @@ export function createClaudeFolder(deps: ClaudeFolderDependencies): {
     try {
       store.set('claudeConfigBinding', { directory, canonicalDirectory })
     } catch (error) {
-      console.error('[config] could not remember the active Claude Code folder', error)
+      deps.reportProblem(
+        'claude_folder_not_remembered',
+        '[config] could not remember the active Claude Code folder',
+        error
+      )
     }
   }
 
@@ -109,7 +115,8 @@ export function createClaudeFolder(deps: ClaudeFolderDependencies): {
         },
         (error) => {
           suspension = null
-          console.error(
+          deps.reportProblem(
+            'scans_not_suspended',
             '[ingest] could not suspend scans for unavailable Claude Code folder',
             error
           )

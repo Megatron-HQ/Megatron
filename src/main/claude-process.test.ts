@@ -125,7 +125,8 @@ describe('runClaude', () => {
         resumeScans: () => {},
         relaunch: () => {},
         broadcast: () => {},
-        onResume: () => {}
+        onResume: () => {},
+        reportProblem: () => {}
       })
       gateClaude(folder.cliRefusal)
       respond(null, 'ok')

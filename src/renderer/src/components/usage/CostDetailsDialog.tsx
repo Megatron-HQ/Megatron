@@ -12,6 +12,7 @@ import { ChartBlock } from './ChartBlock'
 import { ProjectRankedList } from './ProjectRankedList'
 import { SpendBar } from './SpendBar'
 import { formatUsd } from './chart-utils'
+import { isMinimumCost, MISSING_COST_NOTE } from './minimum-usd'
 
 export const COST_ATTRIBUTION_NOTE =
   'Recorded session cost is spread across activity timestamps proportionally. Time and model/project breakdowns are approximate.'
@@ -82,7 +83,12 @@ export function CostDetailsDialog({
             {isDay && bucket.partial && ' · partial day'}
           </DialogDescription>
         </DialogHeader>
-        <SpendBar total={bucket.costUsd} byModel={bucket.byModel} identifyModel={identifyModel} />
+        <SpendBar
+          total={bucket.costUsd}
+          isMinimum={isMinimumCost(bucket)}
+          byModel={bucket.byModel}
+          identifyModel={identifyModel}
+        />
         <p className="text-[11px] text-muted-foreground">
           {bucket.pricedSessionCount.toLocaleString()} contributing session
           {bucket.pricedSessionCount === 1 ? '' : 's'}. {COST_ATTRIBUTION_NOTE} API-equivalent
@@ -91,6 +97,13 @@ export function CostDetailsDialog({
         {bucket.hasUnknownModelCost && (
           <p className="text-[11px] text-muted-foreground">
             Some usage ran on a model Claude Code couldn&apos;t price; this is a low estimate.
+          </p>
+        )}
+        {bucket.hasPartialCost && (
+          <p className="text-[11px] text-muted-foreground">
+            {isMinimumCost(bucket)
+              ? 'Some sessions have cost that was never recorded, so this is a minimum.'
+              : MISSING_COST_NOTE}
           </p>
         )}
         {bucket.hasEstimatedCost && (

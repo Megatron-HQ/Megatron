@@ -76,8 +76,9 @@ export function writeUntrackedSession(fixture) {
   ])
 }
 
-// One session that ran global-skill, called an MCP server once and cost $1.25.
-export function writeTrackedSession(fixture) {
+// One session that ran global-skill, called an MCP server once and cost $1.25. Claude Code can start
+// its cost counter after the first replies, whose cost is then never recorded.
+export function writeTrackedSession(fixture, { counterStartedLate = false } = {}) {
   const { record, turn } = sessionRecords(fixture.project, 'tracked')
   writeTranscript(fixture, 'tracked', [
     record('user', { content: 'An invented prompt' }),
@@ -110,7 +111,7 @@ export function writeTrackedSession(fixture) {
       type: 'cost-state',
       sessionId: 'tracked',
       totalCostUSD: 1.25,
-      startTime: minutesAgo(STARTED_MINUTES_AGO),
+      startTime: minutesAgo(counterStartedLate ? STARTED_MINUTES_AGO - 2 : STARTED_MINUTES_AGO + 1),
       hasUnknownModelCost: false,
       modelUsage: {
         [MODEL]: {

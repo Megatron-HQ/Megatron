@@ -66,7 +66,7 @@ function conversation(id: string, replies: Array<[string, number]>, end: Counter
 }
 
 // null deletes the transcript, as Claude Code's cleanup does.
-function scan(files: Record<string, object[] | null> = {}): void {
+function scan(files: Record<string, object[] | null> = {}, complete = true): void {
   for (const [name, records] of Object.entries(files)) {
     const path = join(root, 'projects', 'repo', `${name}.jsonl`)
     mkdirSync(dirname(path), { recursive: true })
@@ -77,9 +77,17 @@ function scan(files: Record<string, object[] | null> = {}): void {
   archiveUsageHistory(index, archive, {
     prompts: false,
     transcripts: true,
-    transcriptsComplete: status === 'complete'
+    transcriptsComplete: complete && status === 'complete'
   })
 }
+const savedRows = (): unknown[] =>
+  [
+    'history_costs',
+    'history_model_costs',
+    'history_lineage_costs',
+    'history_cost_shares',
+    'history_token_shares'
+  ].map((table) => archive.prepare(`SELECT * FROM ${table} ORDER BY 1, 2`).all())
 function lineages(): unknown[] {
   return archive
     .prepare(
@@ -88,6 +96,13 @@ function lineages(): unknown[] {
     )
     .all()
 }
+const saved = (): unknown =>
+  archive
+    .prepare(
+      `SELECT ROUND(SUM(total_cost_usd), 6) AS usd, MAX(is_estimate) AS estimate
+       FROM history_lineage_costs`
+    )
+    .get()
 const total = (sql: string): unknown => archive.prepare(sql).pluck().get()
 const archivedOutput = (): unknown => total('SELECT SUM(output_tokens) FROM history_token_shares')
 
@@ -177,6 +192,87 @@ describe('what a session inherited', () => {
     scan({ 'fork-c': conversation('fork-c', replies, { usd: 4.6, out: 460 }) })
     expect(total('SELECT SUM(total_cost_usd) FROM history_lineage_costs')).toBeCloseTo(5.6, 9)
     expect(archivedOutput()).toBe(560)
+  })
+
+  // The index can't name middle any more, and source used $0.50 that last never held.
+  it('is found in the archive when the session it continued goes as it is first read', () => {
+    const middle: Array<[string, number]> = [
+      ['t1', 200],
+      ['m1', 100]
+    ]
+    scan({ source: SOURCE, middle: conversation('middle', middle, { usd: 3, out: 300 }) })
+    const longer: Array<[string, number]> = [
+      ['t1', 200],
+      ['s2', 50]
+    ]
+    scan({ source: conversation('source', longer, { usd: 2.5, out: 250 }) })
+    scan({
+      middle: null,
+      last: conversation('last', [...middle, ['l1', 60]], { usd: 3.6, out: 360 })
+    })
+    for (let scans = 0; scans < 2; scans++) {
+      expect(saved()).toEqual({ usd: 4.1, estimate: 0 })
+      expect(archivedOutput()).toBe(410)
+      scan()
+    }
+  })
+
+  it('is not taken from a deleted session that went another way', () => {
+    scan({ 'fork-a': FORK_A })
+    const forkC: Array<[string, number]> = [
+      ['t1', 200],
+      ['c1', 400]
+    ]
+    scan({ 'fork-a': null, 'fork-c': conversation('fork-c', forkC, { usd: 6, out: 600 }) })
+    expect(saved()).toEqual({ usd: 6, estimate: 1 })
+  })
+
+  // Every reply fork-a has is a copy, but fork-b's own $2 doesn't fit in the $1 between the two.
+  it('is not taken from a deleted fork that only made background requests', () => {
+    scan({ 'fork-a': conversation('fork-a', [['t1', 200]], { usd: 3, out: 300 }) })
+    const forkB: Array<[string, number]> = [
+      ['t1', 200],
+      ['b1', 200]
+    ]
+    scan({ 'fork-a': null, 'fork-b': conversation('fork-b', forkB, { usd: 4, out: 400 }) })
+    expect(saved()).toEqual({ usd: 4, estimate: 1 })
+  })
+
+  // The same misfit, with b1 archived already under a fork that recorded no cost. All of them used $5:
+  // $2 for t1, $2 for b1 and $1 for what fork-a did in the background.
+  it('is not taken from one that leaves no room for a reply another fork had', () => {
+    const forkB: Array<[string, number]> = [
+      ['t1', 200],
+      ['b1', 200]
+    ]
+    scan({ 'fork-a': conversation('fork-a', [['t1', 200]], { usd: 3, out: 300 }) })
+    scan({ 'fork-c': conversation('fork-c', forkB, { usd: 0, out: 0 }) })
+    scan({
+      'fork-a': null,
+      'fork-c': null,
+      'fork-b': conversation('fork-b', forkB, { usd: 4, out: 400 })
+    })
+    for (let scans = 0; scans < 2; scans++) {
+      expect(saved()).toEqual({ usd: 5, estimate: 1 })
+      scan()
+    }
+  })
+
+  // a-fork is read first, so the archive files t2, which source made, under a-fork.
+  it('is found although its last reply was archived under a fork of it', () => {
+    const grown: Array<[string, number]> = [
+      ['t1', 200],
+      ['t2', 100]
+    ]
+    const fork = (id: string, own: number): object[] =>
+      conversation(id, [...grown, [`${id}1`, own]], { usd: 3 + own / 100, out: 300 + own })
+    scan({ source: SOURCE })
+    scan({
+      'a-fork': fork('a-fork', 100),
+      source: conversation('source', grown, { usd: 3, out: 300 })
+    })
+    scan({ 'a-fork': null, source: null, g: fork('g', 100), h: fork('h', 80) })
+    expect(saved()).toEqual({ usd: 5.8, estimate: 0 })
   })
 
   // Three forks of a source nobody read. The largest is certain; what the others add is not.
@@ -275,6 +371,196 @@ describe('what a session inherited', () => {
     })
     expect(lineages()).toEqual([{ id: 'next', usd: 3, estimate: 0, partial: 0 }])
     expect(total('SELECT has_unknown_model_cost FROM history_lineage_costs')).toBe(1)
+  })
+})
+
+it('counts a fork with an unknown start whole once it outgrows the largest', () => {
+  const forkB = (own: number): object[] =>
+    conversation(
+      'fork-b',
+      [
+        ['t1', 200],
+        ['b1', own]
+      ],
+      { usd: (200 + own) / 100, out: 200 + own }
+    )
+  scan({ 'fork-a': FORK_A, 'fork-b': forkB(100) })
+  scan({ 'fork-b': forkB(600) })
+  expect(lineages()).toEqual([{ id: 'fork-b', usd: 8, estimate: 1, partial: 0 }])
+  expect(archivedOutput()).toBe(800)
+})
+
+it('keeps calling forks with an unknown start an estimate after the largest restarts', () => {
+  scan({ 'fork-a': FORK_A, 'fork-b': FORK_B })
+  scan({
+    'fork-a': [
+      ...FORK_A.slice(0, -1),
+      session('fork-a').turn('a2', 65, { tokens: output(50) }),
+      counter('fork-a', { usd: 0.5, out: 50, startMinute: 60 })
+    ]
+  })
+  expect(lineages()).toContainEqual(expect.objectContaining({ id: 'fork-a', usd: 4, estimate: 1 }))
+})
+
+// source: t1. middle, forked from it: t1 m1. last, forked from middle: t1 m1 l1. The index can then
+// name only source as last's start, which would count m1 twice.
+describe('a fork of a fork whose own source can no longer be matched', () => {
+  const START: Array<[string, number]> = [
+    ['t1', 200],
+    ['m1', 100]
+  ]
+  const middle = conversation('middle', START, { usd: 3, out: 300 })
+  const middleWentOn = conversation('middle', [...START, ['m2', 70]], { usd: 3.7, out: 370 })
+  const middleRestarted = [
+    ...middle.slice(0, -1),
+    session('middle').turn('m2', 65, { tokens: output(70) }),
+    counter('middle', { usd: 0.7, out: 70, startMinute: 60 })
+  ]
+  const last = conversation('last', [...START, ['l1', 50]], { usd: 3.5, out: 350 })
+  it.each<[string, Array<Record<string, object[] | null>>, number]>([
+    [
+      'was deleted',
+      [
+        { source: SOURCE, middle },
+        { middle: null, last }
+      ],
+      3.5
+    ],
+    [
+      'restarted its counter',
+      [
+        { source: SOURCE, middle },
+        { middle: middleRestarted, last }
+      ],
+      4.2
+    ],
+    [
+      'went on',
+      [
+        { source: SOURCE, middle },
+        { middle: middleWentOn, last }
+      ],
+      4.2
+    ],
+    ['went on before the first scan', [{ source: SOURCE, middle: middleWentOn, last }], 4.2]
+  ])('counts what they share once when it %s', (_how, steps, usd) => {
+    for (const step of steps) scan(step)
+    for (let scans = 0; scans < 3; scans++) {
+      expect(saved()).toEqual({ usd, estimate: 1 })
+      expect(archivedOutput()).toBe(usd * 100)
+      scan()
+    }
+    scan({ source: null, middle: null, last: null })
+    expect(saved()).toEqual({ usd, estimate: 1 })
+  })
+
+  // With no older session left to name instead, the archive says which one last came from.
+  it('is matched in the archive when it was deleted with the oldest one', () => {
+    scan({ source: SOURCE, middle })
+    scan({ source: null, middle: null, last })
+    for (let scans = 0; scans < 3; scans++) {
+      expect(saved()).toEqual({ usd: 3.5, estimate: 0 })
+      expect(archivedOutput()).toBe(350)
+      scan()
+    }
+    scan({ last: null })
+    expect(saved()).toEqual({ usd: 3.5, estimate: 0 })
+  })
+
+  it('counts only what either uses from then on', () => {
+    scan({ source: SOURCE, middle: middleWentOn, last })
+    scan({
+      last: conversation('last', [...START, ['l1', 50], ['l2', 400]], { usd: 7.5, out: 750 })
+    })
+    expect(saved()).toEqual({ usd: 8.2, estimate: 1 })
+    scan({
+      middle: conversation('middle', [...START, ['m2', 70], ['m3', 500]], { usd: 8.7, out: 870 })
+    })
+    expect(saved()).toEqual({ usd: 13.2, estimate: 1 })
+    expect(archivedOutput()).toBe(1320)
+  })
+
+  // As v0.7.1 saved it: both start from source, and nothing says the total is not exact.
+  const writeAsV071 = (): void => {
+    archive.exec(`UPDATE history_costs SET inherited_cost_usd = 2, is_estimate = 0
+        WHERE session_id IN ('middle', 'last');
+      UPDATE history_model_costs SET inherited_cost_usd = 2, inherited_output_tokens = 200
+        WHERE session_id IN ('middle', 'last');
+      UPDATE history_models SET output_tokens = 520 WHERE session_id = 'middle'`)
+  }
+
+  it.each<[string, Record<string, null>]>([
+    ['every transcript', {}],
+    ['the transcript that shows what they share', { last: null }]
+  ])('corrects what v0.7.1 saved with %s', (_which, deleted) => {
+    scan({ source: SOURCE, middle: middleWentOn, last })
+    writeAsV071()
+    scan(deleted)
+    expect(saved()).toEqual({ usd: 4.2, estimate: 1 })
+    expect(archivedOutput()).toBe(420)
+    const corrected = savedRows()
+    for (const complete of [true, false, true]) {
+      scan({}, complete)
+      expect(savedRows()).toEqual(corrected)
+    }
+  })
+
+  // Each start is known, so v0.7.1 saved these totals right.
+  it.each<[string, Record<string, object[]>, number]>([
+    ['two forks of one session', { source: SOURCE, 'fork-a': FORK_A, 'fork-b': FORK_B }, 4.5],
+    ['a fork of a fork', { source: SOURCE, middle, last }, 3.5]
+  ])('leaves the exact total of %s alone, whichever transcripts go', (_which, files, usd) => {
+    const names = Object.keys(files)
+    for (let gone = 0; gone < 2 ** names.length; gone++) {
+      scan(files)
+      expect(saved()).toEqual({ usd, estimate: 0 })
+      const deleted = names.filter((_, position) => gone & (1 << position))
+      for (const complete of [false, true]) {
+        scan(Object.fromEntries(deleted.map((name) => [name, null])), complete)
+        expect(saved(), `without ${deleted.join()}`).toEqual({ usd, estimate: 0 })
+      }
+    }
+  })
+
+  // The archive files m1 under last alone, so nothing shows that middle held it too.
+  it.each<[string, Record<string, null>]>([
+    ['middle', { middle: null }],
+    ['every fork', { source: null, middle: null, last: null }]
+  ])('calls what v0.7.1 saved an estimate once %s is gone', (_which, deleted) => {
+    scan({ source: SOURCE, middle: middleWentOn, last })
+    writeAsV071()
+    scan(deleted)
+    expect(saved()).toEqual({ usd: 5.2, estimate: 1 })
+  })
+
+  it('does not take a reply made in the same moment as a shared one for shared', () => {
+    const atMinuteOne = (id: string, own: string, tokens: number): object[] => [
+      session(id).prompt('p1', 0),
+      session(id).turn('t1', 1, { tokens: output(200) }),
+      session(id).turn(own, 1, { tokens: output(tokens) }),
+      counter(id, { usd: 2 + tokens / 100, out: 200 + tokens })
+    ]
+    scan({ source: SOURCE, 'fork-a': atMinuteOne('fork-a', 'a1', 150) })
+    scan({ 'fork-a': null, 'fork-b': atMinuteOne('fork-b', 'b1', 100) })
+    expect(saved()).toEqual({ usd: 4.5, estimate: 0 })
+  })
+
+  it('trusts a fork again once its transcript is back', () => {
+    // fork-b used 200 output tokens on background requests, as much as the reply before its own.
+    const forkB = [...FORK_B.slice(0, -1), counter('fork-b', { usd: 3.4, out: 500 })]
+    scan({ source: SOURCE, 'fork-a': FORK_A, 'fork-b': forkB })
+    expect(saved()).toEqual({ usd: 4.9, estimate: 0 })
+    scan({ 'fork-b': null })
+    expect(saved()).toEqual({ usd: 4.9, estimate: 1 })
+    scan({ 'fork-b': forkB })
+    expect(saved()).toEqual({ usd: 4.9, estimate: 0 })
+  })
+
+  it('leaves forks whose shared start is known exact', () => {
+    scan({ source: SOURCE, 'fork-a': FORK_A, 'fork-b': FORK_B })
+    scan({ source: null })
+    scan({ 'fork-a': null })
+    expect(saved()).toEqual({ usd: 4.5, estimate: 0 })
   })
 })
 

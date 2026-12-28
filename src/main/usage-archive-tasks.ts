@@ -1,5 +1,6 @@
 import { Worker } from 'worker_threads'
 import type { ArchiveErrorCode, ArchiveSummary } from '../shared/usage-archive'
+import type { ArchiveContents } from './db/archive-contents'
 import { markDatabaseLoaded } from './ingest/scan-all'
 import { ArchiveError, type ArchiveHealth } from './usage-archive-files'
 import type { BackupOrigin } from './usage-backup'
@@ -8,6 +9,7 @@ import type { BackupOrigin } from './usage-backup'
 // seconds, so all of it happens in usage-archive-worker.ts.
 export type ArchiveRequest =
   | { task: 'health'; archivePath: string }
+  | { task: 'contents'; archivePath: string }
   | {
       task: 'back-up'
       archivePath: string
@@ -21,6 +23,7 @@ export type ArchiveRequest =
 
 interface ArchiveResults {
   health: ArchiveHealth
+  contents: ArchiveContents
   'back-up': void
   inspect: ArchiveSummary
   restore: void

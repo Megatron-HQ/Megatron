@@ -2,7 +2,9 @@ import type Database from 'better-sqlite3'
 import { INVOCATION_PAGE_SIZE, MAX_INVOCATION_OFFSET } from '../../shared/ipc'
 import { dirname, join, resolve, sep } from 'path'
 import { readPluginEnablement } from '../ingest/claude-settings'
-import { knownSkillInvocationsSql } from './known-calls'
+import { knownResponsesSql, knownSkillInvocationsSql } from './known-calls'
+import { costHistoryStart } from './cost-queries'
+import { readKnownCosts, type KnownCosts, type KnownLineage } from './known-costs'
 import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import type { ProjectIdentity } from '../../shared/project-identity'
 import type {
@@ -10,11 +12,11 @@ import type {
   ActivityStats,
   ActivityWindow,
   ContextBudgetEstimate,
+  EffortBucket,
   LintFindingRow,
   LintSeverity,
   ModelStats,
   ModelStatsWindow,
-  RecordedEffort,
   PluginComponent,
   PluginDetailResult,
   PluginInstall,
@@ -1007,12 +1009,15 @@ export { getCostStats } from './cost-queries'
 
 interface ModelTurnRow {
   model: string
-  effort: RecordedEffort | null
+  effort: string | null // the archive takes any level, so a later Claude Code's can appear
   output_tokens: number
   invoked_at: string
 }
 
 const EFFORT_ORDER = ['max', 'xhigh', 'high', 'medium', 'low', 'not_recorded'] as const
+
+const effortBucket = (effort: string | null): EffortBucket =>
+  EFFORT_ORDER.find((known) => known === effort) ?? 'not_recorded'
 
 function reduceModelStatsWindow(
   rows: ModelTurnRow[],
@@ -1034,7 +1039,7 @@ function reduceModelStatsWindow(
     model.outputTokens += row.output_tokens
     byModelMap.set(row.model, model)
 
-    const effort = row.effort ?? 'not_recorded'
+    const effort = effortBucket(row.effort)
     const effortSummary = byEffortMap.get(effort) ?? { turnCount: 0, outputTokens: 0 }
     effortSummary.turnCount += 1
     effortSummary.outputTokens += row.output_tokens
@@ -1083,7 +1088,7 @@ export function getModelStats(db: Database.Database, now: Date = new Date()): Mo
   const rows = db
     .prepare(
       `SELECT model, effort, output_tokens, invoked_at
-       FROM turn_usage WHERE invoked_at >= ?`
+       FROM ${knownResponsesSql(db)} WHERE invoked_at >= ?`
     )
     .all(new Date(now.getTime() - 30 * DAY_MS).toISOString()) as ModelTurnRow[]
   return {
@@ -1102,20 +1107,9 @@ interface SkillStatsInvocationRow {
   skill_path: string | null
 }
 
-// A priced lineage head (cost_lineage / lineage_cost), at the lineage's exact spend.
-interface SkillStatsCostRow {
-  session_id: string
-  cwd: string
-  total_cost_usd: number
-  output_tokens: number
-}
-
-// costsBySession maps every lineage member to its head's row.
-function resolvePricedTerminal(
-  sessionId: string,
-  costsBySession: Map<string, SkillStatsCostRow>
-): SkillStatsCostRow | null {
-  return costsBySession.get(sessionId) ?? null
+// The lineage that counts a session's cost, if any is known.
+function pricedLineageOf(sessionId: string, costs: KnownCosts): KnownLineage | null {
+  return costs.lineages.get(costs.lineageOf.get(sessionId) ?? '') ?? null
 }
 
 // Rows already narrowed to the window; MCP calls (mcp-usage.ts) share these buckets.
@@ -1179,7 +1173,7 @@ export function buildSkillTrend(
 
 function reduceSkillStatsWindow(
   rows: SkillStatsInvocationRow[],
-  costsBySession: Map<string, SkillStatsCostRow>,
+  costs: KnownCosts,
   skillTargets: SkillTargets,
   now: Date,
   window: '24h' | '7d' | '30d',
@@ -1192,7 +1186,7 @@ function reduceSkillStatsWindow(
     return invokedAt >= cutoff && invokedAt <= now
   })
   const unpricedInvocationCount = inWindow.filter(
-    (row) => resolvePricedTerminal(row.session_id, costsBySession) === null
+    (row) => pricedLineageOf(row.session_id, costs) === null
   ).length
   const skillCounts = new Map<string, number>()
   const triggerCounts = new Map<TriggerTypeCount['trigger_type'], number>()
@@ -1243,17 +1237,16 @@ function reduceSkillStatsWindow(
   })
   const associations = [...skillSessions.entries()]
     .map(([skillName, sessions]) => {
-      const pricedTerminals = new Map<string, SkillStatsCostRow>()
+      const pricedLineages = new Map<string, KnownLineage>()
       let associatedCostUsd = 0
       let associatedOutputTokens = 0
       for (const sessionId of sessions) {
-        const cost = resolvePricedTerminal(sessionId, costsBySession)
-        if (cost === null) continue
-        pricedTerminals.set(cost.session_id, cost)
+        const lineage = pricedLineageOf(sessionId, costs)
+        if (lineage !== null) pricedLineages.set(lineage.id, lineage)
       }
-      for (const cost of pricedTerminals.values()) {
-        associatedCostUsd += cost.total_cost_usd
-        associatedOutputTokens += cost.output_tokens
+      for (const lineage of pricedLineages.values()) {
+        associatedCostUsd += lineage.totalCostUsd
+        associatedOutputTokens += lineage.outputTokens
       }
       const skill = bySkill.find((entry) => entry.skillName === skillName)
       return {
@@ -1261,7 +1254,7 @@ function reduceSkillStatsWindow(
         skillId: skill?.skillId ?? null,
         sourceType: skill?.sourceType ?? null,
         sessionCount: sessions.size,
-        trackedSessionCount: pricedTerminals.size,
+        trackedSessionCount: pricedLineages.size,
         associatedCostUsd,
         associatedOutputTokens
       }
@@ -1289,43 +1282,43 @@ function reduceSkillStatsWindow(
   }
 }
 
+// Sums of recorded cost can end a hair below the amount they add up to.
+const CENT_ROUNDING_EPSILON = 0.0001
+
 function getSkillCostAttribution(
-  db: Database.Database,
+  costs: KnownCosts,
   skillTargets: SkillTargets,
   lineageCwdsByTerminal: Map<string, Set<string>>,
   cutoff: string,
   asOf: string,
   hasUndatedCost: boolean
 ): SkillCostAttribution {
-  const sessionRows = db
-    .prepare(
-      `SELECT skill_name, session_id, SUM(est_cost_usd) AS estimated_cost_usd
-       FROM timed_skill_cost
-       WHERE allocated_at >= ? AND allocated_at <= ?
-       GROUP BY skill_name, session_id`
-    )
-    .all(cutoff, asOf) as Array<{
-    skill_name: string | null
-    session_id: string
-    estimated_cost_usd: number
-  }>
+  const shares = costs.shares.filter(
+    (share) => share.allocatedAt >= cutoff && share.allocatedAt <= asOf
+  )
+  const contributing = new Map<string, KnownLineage>()
   const bySkill = new Map<
     string | null,
     { skill_name: string | null; sessionIds: Set<string>; estimated_cost_usd: number }
   >()
-  for (const row of sessionRows) {
-    const grouped = bySkill.get(row.skill_name) ?? {
-      skill_name: row.skill_name,
+  for (const { skillName, lineageId, costUsd } of shares) {
+    contributing.set(lineageId, costs.lineages.get(lineageId)!)
+    const grouped = bySkill.get(skillName) ?? {
+      skill_name: skillName,
       sessionIds: new Set<string>(),
       estimated_cost_usd: 0
     }
-    grouped.sessionIds.add(row.session_id)
-    grouped.estimated_cost_usd += row.estimated_cost_usd
-    bySkill.set(row.skill_name, grouped)
+    grouped.sessionIds.add(lineageId)
+    grouped.estimated_cost_usd += costUsd
+    bySkill.set(skillName, grouped)
   }
   const rawRows = [...bySkill.values()]
   const totalCostUsd = rawRows.reduce((sum, row) => sum + row.estimated_cost_usd, 0)
-  const targetCents = Math.round(totalCostUsd * 100)
+  const hasPartialCost = [...contributing.values()].some((lineage) => lineage.isPartial)
+  // Shown after "at least", which rounding up would make false.
+  const targetCents = hasPartialCost
+    ? Math.floor(totalCostUsd * 100 + CENT_ROUNDING_EPSILON)
+    : Math.round(totalCostUsd * 100)
   const rounded = rawRows.map((row) => {
     const exactCents = row.estimated_cost_usd * 100
     return { row, cents: Math.floor(exactCents), remainder: exactCents - Math.floor(exactCents) }
@@ -1378,20 +1371,12 @@ function getSkillCostAttribution(
       return b.estimatedCostCents - a.estimatedCostCents || a.skillName.localeCompare(b.skillName)
     })
 
-  const summary = db
-    .prepare(
-      `SELECT COUNT(DISTINCT ssc.session_id) AS tracked_session_count,
-              COALESCE(MAX(lc.has_unknown_model_cost), 0) AS has_unknown_model_cost
-       FROM timed_skill_cost ssc
-       JOIN lineage_cost lc ON lc.head_session_id = ssc.session_id
-       WHERE ssc.allocated_at >= ? AND ssc.allocated_at <= ?`
-    )
-    .get(cutoff, asOf) as { tracked_session_count: number; has_unknown_model_cost: number }
-
   return {
     totalEstimatedCostCents: targetCents,
-    trackedSessionCount: summary.tracked_session_count,
-    hasUnknownModelCost: summary.has_unknown_model_cost === 1,
+    trackedSessionCount: contributing.size,
+    hasUnknownModelCost: [...contributing.values()].some((lineage) => lineage.hasUnknownModelCost),
+    hasEstimatedCost: [...contributing.values()].some((lineage) => lineage.isEstimate),
+    hasPartialCost,
     hasUndatedCost,
     rows
   }
@@ -1400,7 +1385,8 @@ function getSkillCostAttribution(
 export function getSkillStats(
   db: Database.Database,
   identity: ProjectIdentity,
-  now: Date = new Date()
+  now: Date = new Date(),
+  costs: KnownCosts = readKnownCosts(db, costHistoryStart(now))
 ): SkillStats {
   withProjectIdentity(db, identity)
   const rows = db
@@ -1410,53 +1396,27 @@ export function getSkillStats(
        WHERE si.invoked_at >= ?`
     )
     .all(new Date(now.getTime() - 30 * DAY_MS).toISOString()) as SkillStatsInvocationRow[]
-  const heads = new Map(
-    (
-      db
-        .prepare(
-          `SELECT lc.head_session_id AS session_id, sm.cwd, lc.total_cost_usd,
-             COALESCE((SELECT SUM(output_tokens) FROM lineage_model_cost lmc
-                       WHERE lmc.head_session_id = lc.head_session_id), 0) AS output_tokens
-           FROM lineage_cost lc JOIN sessions_meta sm ON sm.session_id = lc.head_session_id`
-        )
-        .all() as SkillStatsCostRow[]
-    ).map((row) => [row.session_id, row])
-  )
-  const costsBySession = new Map<string, SkillStatsCostRow>()
   const lineageCwdsByTerminal = new Map<string, Set<string>>()
-  for (const member of db
-    .prepare(
-      `SELECT cl.session_id, cl.head_session_id, sm.cwd
-       FROM cost_lineage cl JOIN sessions_meta sm ON sm.session_id = cl.session_id`
-    )
-    .all() as Array<{ session_id: string; head_session_id: string; cwd: string }>) {
-    const head = heads.get(member.head_session_id)
-    if (head === undefined) continue
-    costsBySession.set(member.session_id, head)
-    const cwds = lineageCwdsByTerminal.get(head.session_id) ?? new Set<string>()
-    cwds.add(member.cwd)
-    lineageCwdsByTerminal.set(head.session_id, cwds)
+  for (const [sessionId, lineageId] of costs.lineageOf) {
+    const cwds = lineageCwdsByTerminal.get(lineageId) ?? new Set<string>()
+    cwds.add(costs.sessions.get(sessionId)!.project)
+    lineageCwdsByTerminal.set(lineageId, cwds)
   }
   const skillTargets = withCalledNameOwners(loadSkillTargets(db), rows)
-  const costCoverage = db
-    .prepare(
-      `SELECT
-       (SELECT COALESCE(SUM(est_cost_usd), 0) FROM session_skill_cost) AS session_total,
-       (SELECT COALESCE(SUM(est_cost_usd), 0) FROM timed_skill_cost) AS timed_total`
-    )
-    .get() as { session_total: number; timed_total: number }
-  const hasUndatedCost = costCoverage.session_total - costCoverage.timed_total > 0.000001
+  const hasUndatedCost = [...costs.lineages.values()].some(
+    (lineage) => lineage.totalCostUsd - lineage.timedCostUsd > 0.000001
+  )
 
   return {
     last24h: reduceSkillStatsWindow(
       rows,
-      costsBySession,
+      costs,
       skillTargets,
       now,
       '24h',
       1,
       getSkillCostAttribution(
-        db,
+        costs,
         skillTargets,
         lineageCwdsByTerminal,
         new Date(now.getTime() - DAY_MS).toISOString(),
@@ -1466,13 +1426,13 @@ export function getSkillStats(
     ),
     last7d: reduceSkillStatsWindow(
       rows,
-      costsBySession,
+      costs,
       skillTargets,
       now,
       '7d',
       7,
       getSkillCostAttribution(
-        db,
+        costs,
         skillTargets,
         lineageCwdsByTerminal,
         new Date(now.getTime() - 7 * DAY_MS).toISOString(),
@@ -1482,13 +1442,13 @@ export function getSkillStats(
     ),
     last30d: reduceSkillStatsWindow(
       rows,
-      costsBySession,
+      costs,
       skillTargets,
       now,
       '30d',
       30,
       getSkillCostAttribution(
-        db,
+        costs,
         skillTargets,
         lineageCwdsByTerminal,
         new Date(now.getTime() - 30 * DAY_MS).toISOString(),
@@ -1496,27 +1456,22 @@ export function getSkillStats(
         hasUndatedCost
       )
     ),
-    pricedSessionsWithoutSkill: countPricedSessionsWithoutSkill(db, heads.size, costsBySession)
+    pricedSessionsWithoutSkill: countPricedSessionsWithoutSkill(db, costs)
   }
 }
 
-// Priced lineage heads that no skill invocation — over ALL history, not the 30-day slice —
-// resolves to. Reuses resolvePricedTerminal so it stays consistent with the association math: an
-// invocation in any lineage member credits its head, so that head is not skill-less.
-function countPricedSessionsWithoutSkill(
-  db: Database.Database,
-  pricedTerminalCount: number,
-  costsBySession: Map<string, SkillStatsCostRow>
-): number {
-  const reachedTerminals = new Set<string>()
-  const sessionIds = db.prepare(`SELECT DISTINCT session_id FROM skill_invocations`).all() as {
-    session_id: string
-  }[]
-  for (const { session_id } of sessionIds) {
-    const cost = resolvePricedTerminal(session_id, costsBySession)
-    if (cost !== null) reachedTerminals.add(cost.session_id)
+// Priced lineages that no skill invocation resolves to, over ALL history, not the 30-day slice. An
+// invocation in any session of a lineage credits it.
+function countPricedSessionsWithoutSkill(db: Database.Database, costs: KnownCosts): number {
+  const reached = new Set<string>()
+  for (const sessionId of db
+    .prepare(`SELECT DISTINCT session_id FROM ${knownSkillInvocationsSql(db)}`)
+    .pluck()
+    .all() as string[]) {
+    const lineage = pricedLineageOf(sessionId, costs)
+    if (lineage !== null) reached.add(lineage.id)
   }
-  return pricedTerminalCount - reachedTerminals.size
+  return costs.lineages.size - reached.size
 }
 
 export function getPluginDetail(

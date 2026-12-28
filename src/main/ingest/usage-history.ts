@@ -16,6 +16,7 @@ import {
   type TokenColumn
 } from './archived-lineages'
 import { archiveCosts, archiveTurnFacts } from './cost-history'
+import { doubtfulSessions, settleSharedReplies } from './shared-replies'
 import { allocateCost } from './skill-cost-allocation'
 
 type RecordedTokens = Record<TokenColumn, number>
@@ -304,7 +305,8 @@ function shareTokens(
 }
 
 function shareCosts(
-  archive: Database.Database
+  archive: Database.Database,
+  doubtful: Set<string>
 ): (lineage: Lineage, turnsByModel: Map<string, ArchivedTurn[]>) => void {
   const totals = readTotals(archive)
   const insertTotal = archive.prepare(`INSERT INTO history_lineage_costs
@@ -322,7 +324,9 @@ function shareCosts(
       id,
       totalCostUsd,
       some('has_unknown_model_cost'),
-      some('is_estimate'),
+      lineage.counters.some((counter) => doubtful.has(counter.session_id))
+        ? 1
+        : some('is_estimate'),
       exceedsCounters(totals.get(id), models) ? 1 : some('is_partial')
     )
     const { timed } = allocateCost(
@@ -335,12 +339,16 @@ function shareCosts(
   }
 }
 
-// Tokens and cost placed in time, calculated anew from everything else the archive holds.
-export function rebuildShares(archive: Database.Database): void {
+// Tokens and cost placed in time, calculated anew from everything else the archive holds. `isRead`
+// says whose transcript the index holds, which the archive alone can't know.
+export function rebuildShares(
+  archive: Database.Database,
+  isRead: (sessionId: string) => boolean = () => false
+): void {
   for (const table of DERIVED_TABLES) archive.prepare(`DELETE FROM ${table}`).run()
   const turns = turnsByLineage(archive)
   const addTokens = shareTokens(archive)
-  const addCosts = shareCosts(archive)
+  const addCosts = shareCosts(archive, doubtfulSessions(archive, isRead))
   for (const lineage of readLineages(archive)) {
     const turnsByModel = turns.get(lineage.end.session_id) ?? new Map<string, ArchivedTurn[]>()
     addTokens(lineage.end, turnsByModel)
@@ -365,8 +373,12 @@ export function archiveUsageHistory(
       archiveCosts(index, archive)
       copyTokenSources(index, archive)
       settleSharedStarts(archive)
+      settleSharedReplies(index, archive)
       countLineageTokens(archive, unexplained)
-      rebuildShares(archive)
+      const read = new Set(
+        index.prepare('SELECT DISTINCT session_id FROM session_turn').pluck().all()
+      )
+      rebuildShares(archive, (sessionId) => read.has(sessionId))
       archiveTranscriptCalls(index, archive, now, sources.transcriptsComplete ?? true)
     }
     assertConfigRootAvailable()

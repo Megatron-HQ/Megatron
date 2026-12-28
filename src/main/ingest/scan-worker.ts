@@ -3,6 +3,7 @@ import { parentPort, workerData } from 'worker_threads'
 import { assertConfigRootAvailable } from '../config-root'
 import Database from 'better-sqlite3'
 import { goneRecordedFolders } from '../folder-existence'
+import { checkGrantedFolders } from '../project-identity'
 import { isPathAllowed, restoreGrantedPath, setClaudeConfig, type ConfigRoot } from '../permissions'
 import { scanSkills as runSkillScan } from './skills-scanner'
 import type { ProjectFolder } from '../../shared/ipc'
@@ -70,7 +71,6 @@ function readSessionFolders(db: Database.Database): string[] | null {
 const repos = createGitRepos(projectIdentity)
 // Filled by the plugin pass and read by the MCP pass; holds credentials, so it never leaves here.
 const pluginMcpEndpoints = new Map<string, string>()
-let sourceStartedAt = 0
 try {
   const summary = runAllScans(
     database,
@@ -126,21 +126,24 @@ try {
       console.error('[ingest] scan failed', error)
     },
     (progress) => {
-      if (progress.type === 'source-started') sourceStartedAt = Date.now()
-      else
+      if (progress.type === 'source-complete')
         console.info(
-          `[ingest] ${progress.source.name}: ${progress.source.status} (${Date.now() - sourceStartedAt} ms)`
+          `[ingest] ${progress.source.name}: ${progress.source.status} (${progress.source.durationMs} ms)`
         )
       parentPort?.postMessage(progress)
     }
   )
-  // Here rather than in main: a stat on an unreachable network share blocks until the OS gives up.
+  // Both here rather than in main: a stat on an unreachable network share blocks until the OS
+  // gives up.
   const goneFolders = goneRecordedFolders(
     projectIdentity.locations.map((location) => location.path),
     homedir(),
     isPathAllowed
   )
-  parentPort?.postMessage({ ...summary, goneFolders })
+  const checkedFolders = checkGrantedFolders(
+    projectIdentity.locations.map((location) => location.path)
+  )
+  parentPort?.postMessage({ ...summary, goneFolders, checkedFolders })
 } finally {
   archive?.close()
   database.close()

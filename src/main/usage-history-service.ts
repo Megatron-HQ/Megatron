@@ -7,7 +7,8 @@ import type {
   UsageHistoryOutcome,
   UsageHistoryStatus
 } from '../shared/usage-archive'
-import { listSafetyCopies, toArchiveError } from './usage-archive-files'
+import type { ProblemLog } from './problem-log'
+import { listSafetyCopies, toArchiveError, type ArchiveHealth } from './usage-archive-files'
 import type { ArchiveRequest, ArchiveResult } from './usage-archive-tasks'
 import type { BackupOrigin } from './usage-backup'
 import { discardRestoreSource } from './usage-restore'
@@ -20,12 +21,15 @@ export interface UsageHistoryDependencies {
   appVersion: string
   now: () => Date
   run: <Request extends ArchiveRequest>(request: Request) => Promise<ArchiveResult<Request>>
-  // Resolves once no Scan writes the archive; scans wait until the returned function is called.
+  // Waits while a change holds the archive, so it must not be called from inside one.
+  checkHealth: (archivePath: string) => Promise<ArchiveHealth>
+  // Resolves once nothing reads or writes the archive; scans and checks then wait for the release.
   holdScans: () => Promise<() => void>
   startFreshArchive: (now: Date) => string
   lastBackup: { read: () => string | null; write: (at: string) => void }
   // The archive holds something else now: scan again, so it is brought up to date.
   changed: () => void
+  reportProblem: ProblemLog['report']
 }
 
 // The native dialog belongs to the requesting window, so each call brings its own.
@@ -61,17 +65,17 @@ export function suggestedBackupPath(name: string, documentsFolder: () => string)
 
 const failed = (code: ArchiveErrorCode): UsageHistoryFailure => ({ outcome: 'failed', code })
 
-function reportFailure(error: unknown): UsageHistoryFailure {
-  const { code, message } = toArchiveError(error, 'archive_damaged')
-  console.error(`[usage-history] ${code}: ${message}`)
-  return failed(code)
-}
-
 export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory {
   // What the user confirmed is what main inspected: the window only answers yes or no.
   let chosen: { selection: number; summary: ArchiveSummary; archiveDamaged: boolean } | null = null
   let selections = 0
   let running: Promise<unknown> | null = null
+
+  function reportFailure(error: unknown): UsageHistoryFailure {
+    const { code, message } = toArchiveError(error, 'archive_damaged')
+    deps.reportProblem('usage_history_failed', `[usage-history] ${code}: ${message}`)
+    return failed(code)
+  }
 
   const origin = (): BackupOrigin => ({
     appVersion: deps.appVersion,
@@ -127,7 +131,7 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
     async status() {
       const archivePath = deps.archivePath()
       return {
-        health: await deps.run({ task: 'health', archivePath }),
+        health: await deps.checkHealth(archivePath),
         lastBackupAt: deps.lastBackup.read(),
         safetyCopies: listSafetyCopies(archivePath).map((copy) => copy.createdAt)
       }
@@ -160,7 +164,7 @@ export function createUsageHistory(deps: UsageHistoryDependencies): UsageHistory
           archivePath,
           claudeFolder: key
         })
-        const archiveDamaged = (await deps.run({ task: 'health', archivePath })) === 'damaged'
+        const archiveDamaged = (await deps.checkHealth(archivePath)) === 'damaged'
         const selection = ++selections
         chosen = { selection, summary, archiveDamaged }
         return { outcome: 'chosen', selection, summary, currentClaudeFolder: path, archiveDamaged }

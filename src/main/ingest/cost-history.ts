@@ -10,9 +10,12 @@ import {
   laterReading,
   NOTHING,
   readCounters,
+  readSessions,
+  TOKEN_COLUMNS,
   type Amounts,
   type SessionCounter
 } from './archived-lineages'
+import { knownReplies, type Reply } from './shared-replies'
 
 // Copies what the index holds about cost and turns into the archive, which keeps it after Claude
 // Code deletes the transcripts (docs/data-model.md, usage-history.db).
@@ -26,9 +29,9 @@ interface CounterRow {
   continued_in_session_id: string | null
 }
 
-type IndexCounter = SessionCounter & { continued_in_session_id: string | null }
+export type IndexCounter = SessionCounter & { continued_in_session_id: string | null }
 
-function readIndexCounters(index: Database.Database): IndexCounter[] {
+export function readIndexCounters(index: Database.Database): IndexCounter[] {
   const selectModels = index.prepare(
     `SELECT model, ${AMOUNT_COLUMNS.join()} FROM session_model_cost WHERE session_id = ?`
   )
@@ -57,7 +60,7 @@ function readIndexCounters(index: Database.Database): IndexCounter[] {
 // Responses from before a session's counter began that no other session's counter covers: what
 // those cost was never recorded (hazard 11). A fork's copies of its source's responses are covered
 // by the source.
-function uncountedResponses(index: Database.Database): Map<string, string[]> {
+export function uncountedResponses(index: Database.Database): Map<string, string[]> {
   const heldTurns = `FROM session_turn st JOIN session_cost sc ON sc.session_id = st.session_id
     JOIN turn_usage tu ON tu.logical_turn_key = st.logical_turn_key WHERE sc.is_zeroed = 0`
   const early = index
@@ -88,7 +91,7 @@ function uncountedResponses(index: Database.Database): Map<string, string[]> {
 
 // A counter seen for the first time also covers less than the session when it restarted, unless
 // the archive had read every earlier response together with the counter before it.
-function partialReader(
+export function partialReader(
   index: Database.Database,
   archive: Database.Database,
   stored: Map<string, SessionCounter>
@@ -117,6 +120,7 @@ export function archiveCosts(index: Database.Database, archive: Database.Databas
   const current = readIndexCounters(index)
   const bySession = new Map(current.map((counter) => [counter.session_id, counter]))
   const isPartial = partialReader(index, archive, stored)
+  const deletedSource = deletedSources(index, archive, stored)
   const write = counterWriter(archive)
 
   for (const reading of current) {
@@ -125,7 +129,9 @@ export function archiveCosts(index: Database.Database, archive: Database.Databas
     const parentOf = (id: string): string | null | undefined =>
       stored.get(counterKey(id, start))?.parent_session_id
     const parent =
-      bySession.get(reading.parent_session_id ?? '') ?? continuedCounter(reading, current)
+      bySession.get(reading.parent_session_id ?? '') ??
+      continuedCounter(reading, current) ??
+      (previous ? undefined : deletedSource(reading))
     // A smaller reading than the archived one comes from an older copy of the file.
     const latest = previous ? laterReading(previous, reading) : reading
     const archived = keepStart(latest, previous)
@@ -166,6 +172,82 @@ function continuedCounter(
         source.total_cost_usd <= counter.total_cost_usd
     )
     .sort((a, b) => b.total_cost_usd - a.total_cost_usd)[0]
+}
+
+// The index knows no source for a fork first read after Claude Code deleted the session it came from.
+// The archive still does: a fork copies every reply of its source, so of the deleted sessions with
+// the same start, the source is the largest whose archived replies it all holds. Its counter must
+// have grown by at least the replies the source can't have had: those the archive has never seen, and
+// those from after the source's last one that it filed under a session not forked from the source. The
+// archive files a reply under whichever session it read first, so a fork can hold the source's own
+// later one, and an earlier one under another session can be one the source copied.
+function deletedSources(
+  index: Database.Database,
+  archive: Database.Database,
+  stored: Map<string, SessionCounter>
+): (reading: SessionCounter) => SessionCounter | undefined {
+  const startedAt = index
+    .prepare('SELECT started_at FROM sessions_meta WHERE session_id = ?')
+    .pluck()
+  const sessions = readSessions(archive)
+  const deleted = new Map<string, SessionCounter[]>()
+  for (const counter of stored.values()) {
+    const { session_id, counter_start, has_unknown_model_cost } = counter
+    const session = sessions.get(session_id)
+    if (!session || counter_start === '' || has_unknown_model_cost === 1) continue
+    if (startedAt.get(session_id) !== undefined) continue
+    const key = counterKey(session.started_at, counter_start)
+    deleted.set(key, [...(deleted.get(key) ?? []), counter])
+  }
+  const archivedReplies = archive
+    .prepare('SELECT logical_turn_key FROM history_turns WHERE session_id = ?')
+    .pluck()
+  const selectFiledUnder = archive
+    .prepare('SELECT session_id FROM history_turns WHERE logical_turn_key = ?')
+    .pluck()
+  const lastReplyAt = archive
+    .prepare('SELECT MAX(invoked_at) FROM history_turns WHERE session_id = ?')
+    .pluck()
+  const { repliesOf, holds } = knownReplies(index, archive)
+  const hasRoomForNewReplies = (reading: SessionCounter, source: SessionCounter): boolean => {
+    const sourceEnd = lastReplyAt.get(source.session_id) as string
+    const parentOf = (id: string): string | null | undefined =>
+      stored.get(counterKey(id, source.counter_start))?.parent_session_id
+    const canBeFromSource = (reply: Reply): boolean => {
+      const filedUnder = selectFiledUnder.get(reply.logical_turn_key) as string | undefined
+      if (filedUnder === undefined) return false
+      return reply.invoked_at <= sourceEnd || descendsFrom(filedUnder, source.session_id, parentOf)
+    }
+    const fresh = repliesOf(reading.session_id).filter(
+      (reply) => reply.invoked_at >= reading.counter_start && !canBeFromSource(reply)
+    )
+    const recordedBy = (counter: SessionCounter, model: string): Amounts =>
+      counter.models.find((candidate) => candidate.model === model)?.recorded ?? NOTHING
+    return [...new Set(fresh.map((reply) => reply.model))].every((model) =>
+      TOKEN_COLUMNS.every((column) => {
+        const used = fresh
+          .filter((reply) => reply.model === model)
+          .reduce((sum, reply) => sum + reply[column], 0)
+        return used <= recordedBy(reading, model)[column] - recordedBy(source, model)[column]
+      })
+    )
+  }
+  const cameFrom = (reading: SessionCounter, source: SessionCounter): boolean => {
+    if (source.total_cost_usd > reading.total_cost_usd) return false
+    const replies = archivedReplies.all(source.session_id) as string[]
+    return (
+      replies.length > 0 &&
+      replies.every((key) => holds(reading.session_id, key)) &&
+      hasRoomForNewReplies(reading, source)
+    )
+  }
+  return (reading) => {
+    if (reading.has_unknown_model_cost === 1) return undefined
+    const start = startedAt.get(reading.session_id) as string
+    return (deleted.get(counterKey(start, reading.counter_start)) ?? [])
+      .filter((source) => cameFrom(reading, source))
+      .sort((a, b) => b.total_cost_usd - a.total_cost_usd)[0]
+  }
 }
 
 export function archiveTurnFacts(

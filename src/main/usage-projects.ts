@@ -27,6 +27,8 @@ import {
   getUsageCalendar,
   getUsageDay
 } from './db/usage-history-queries'
+import { costHistoryStart } from './db/cost-queries'
+import { readKnownCosts } from './db/known-costs'
 import { getCostStats, getModelStats, getSkillStats } from './db/queries'
 
 function groupActivityWindow<T extends ActivityWindow>(window: T, identity: ProjectIdentity): T {
@@ -74,7 +76,15 @@ export function getUsageOverviewData(
 ): Omit<UsageOverview, 'scanComplete' | 'scanSummary'> {
   const activity = getArchivedActivityStats(archive, now)
   const tokens = getTokenStats(archive, now)
-  const cost = getCostStats(index, now)
+  // One snapshot, so a Scan writing meanwhile can't make the panels disagree.
+  const { cost, models, skills } = index.transaction(() => {
+    const costs = readKnownCosts(index, costHistoryStart(now))
+    return {
+      cost: getCostStats(index, now, costs),
+      models: getModelStats(index, now),
+      skills: getSkillStats(index, identity, now, costs)
+    }
+  })()
   return {
     activity: {
       ...activity,
@@ -102,8 +112,8 @@ export function getUsageOverviewData(
           last30d: groupCostWindow(cost.last30d, identity)
         }
       : null,
-    models: getModelStats(index, now),
-    skills: getSkillStats(index, identity, now)
+    models,
+    skills
   }
 }
 
