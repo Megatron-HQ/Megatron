@@ -4,7 +4,9 @@ import { costCoverage, missingTokenTotals, promptCount } from './coverage-copy'
 describe('missingTokenTotals', () => {
   it('agrees with one session and with several', () => {
     expect(missingTokenTotals(1)).toBe('1 archived session has no usable token totals.')
-    expect(missingTokenTotals(1200)).toBe('1,200 archived sessions have no usable token totals.')
+    expect(missingTokenTotals(1200)).toBe(
+      `${(1200).toLocaleString()} archived sessions have no usable token totals.`
+    )
   })
 })
 
@@ -32,6 +34,6 @@ describe('promptCount', () => {
   it('agrees with the count', () => {
     expect(promptCount(1)).toBe('1 prompt')
     expect(promptCount(0)).toBe('0 prompts')
-    expect(promptCount(1234)).toBe('1,234 prompts')
+    expect(promptCount(1234)).toBe(`${(1234).toLocaleString()} prompts`)
   })
 })

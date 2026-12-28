@@ -257,13 +257,12 @@ export function UsageView({
                   />
                 )}
                 {data?.activity && (
-                  <span
-                    className={cn(
-                      'shrink-0 text-[11px] text-muted-foreground',
-                      isFetching && 'animate-pulse'
-                    )}
-                  >
-                    Updated {formatRelativeTime(data.activity.generatedAt)}
+                  // One cell for both, so the words that stand in for the pulse move nothing.
+                  <span className="grid shrink-0 justify-items-end text-[11px] text-muted-foreground *:col-start-1 *:row-start-1">
+                    <span className={cn(isFetching && 'animate-pulse motion-reduce:invisible')}>
+                      Updated {formatRelativeTime(data.activity.generatedAt)}
+                    </span>
+                    {isFetching && <span className="hidden motion-reduce:inline">Updating…</span>}
                   </span>
                 )}
               </div>

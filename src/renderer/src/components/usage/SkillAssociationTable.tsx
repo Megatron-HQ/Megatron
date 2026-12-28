@@ -52,20 +52,20 @@ export function SkillAssociationTable({
       <div className="overflow-x-auto">
         <table
           aria-label="Estimated cost by work bucket"
-          className="w-full min-w-[620px] table-fixed text-left"
+          className="w-full min-w-[500px] table-fixed text-left"
         >
           <thead>
             <tr className="h-7 border-b border-border text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
               <th scope="col" className="pr-4 font-medium">
                 Work bucket
               </th>
-              <th scope="col" className="w-32 text-right font-medium">
+              <th scope="col" className="w-30 text-right font-medium">
                 Tracked sessions
               </th>
-              <th scope="col" className="w-24 text-right font-medium">
+              <th scope="col" className="w-16 text-right font-medium">
                 Share
               </th>
-              <th scope="col" className="w-32 text-right font-medium">
+              <th scope="col" className="w-36 text-right font-medium">
                 Estimated cost
               </th>
             </tr>
@@ -141,13 +141,13 @@ export function SkillAssociationTable({
                       )}
                     </span>
                   </td>
-                  <td className="relative w-32 text-right font-mono text-[12px] tabular-nums text-muted-foreground">
+                  <td className="relative text-right font-mono text-[12px] tabular-nums text-muted-foreground">
                     {formatCount(row.trackedSessionCount)}
                   </td>
-                  <td className="relative w-24 text-right font-mono text-[12px] tabular-nums text-muted-foreground">
+                  <td className="relative text-right font-mono text-[12px] tabular-nums text-muted-foreground">
                     {(row.share * 100).toFixed(1)}%
                   </td>
-                  <td className="relative w-32 text-right font-mono text-[12px] tabular-nums text-foreground">
+                  <td className="relative text-right font-mono text-[12px] tabular-nums text-foreground">
                     {formatUsd(row.estimatedCostCents / 100, { cents: true })}
                   </td>
                 </tr>

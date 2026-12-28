@@ -107,6 +107,9 @@ function App(): React.JSX.Element {
   const [version] = useState(() => window.api.getVersion())
   const [home] = useState(() => window.api.getHomePath())
   const [filter, setFilter] = useState<SourceFilter>({ kind: 'all' })
+  // Counts the filters someone picked in any section. A filter that snaps back because its project
+  // went away is not a move to another list.
+  const [filterPicks, setFilterPicks] = useState(0)
   const [view, setView] = useState<View>({ kind: 'list' })
   const [section, setSection] = useState<AppSection>(() => window.api.getInitialSection())
   const [pluginView, setPluginView] = useState<PluginView>({ kind: 'list' })
@@ -421,6 +424,7 @@ function App(): React.JSX.Element {
     setReturnSkillId(null)
     setView({ kind: 'list' })
     setFilter(next)
+    setFilterPicks((picks) => picks + 1)
   }
 
   const mcpCheck = useMutation({
@@ -468,6 +472,7 @@ function App(): React.JSX.Element {
     setReturnMcpId(null)
     setMcpView({ kind: 'list' })
     setMcpFilter(next)
+    setFilterPicks((picks) => picks + 1)
   }
 
   function openMcpDetail(id: string, backTarget: BackTarget): void {
@@ -503,6 +508,7 @@ function App(): React.JSX.Element {
     setReturnPluginKey(null)
     setPluginView({ kind: 'list' })
     setPluginFilter(next)
+    setFilterPicks((picks) => picks + 1)
   }
 
   function openDetail(skillId: number, backTarget: BackTarget): void {
@@ -987,7 +993,7 @@ function App(): React.JSX.Element {
             ? { key: 'mcp:list', depth: 0 }
             : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
           : { key: 'usage', depth: 0 }
-  useScreenFocus(screen.key)
+  useScreenFocus(`${screen.key} ${filterPicks}`)
 
   const shell = (
     <TooltipProvider>

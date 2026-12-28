@@ -231,7 +231,8 @@ export function SkillDetail({
               )}
             </div>
 
-            <div className="grid grid-cols-5 border-y border-border">
+            {/* In a narrow window the two dates take the width they need, or their year is cut off. */}
+            <div className="grid grid-cols-5 border-y border-border max-[1000px]:grid-cols-[repeat(3,minmax(0,1fr))_auto_auto]">
               <StatCell label="Uses" value={uses.label} title={uses.title} />
               <StatCell
                 label="Listing tokens"

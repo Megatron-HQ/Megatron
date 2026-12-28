@@ -5,7 +5,6 @@ export const SCREEN_TITLE_PROPS = { 'data-screen-title': '', tabIndex: -1 } as c
 
 const SCREEN_TARGETS = ['main [data-screen-title]', 'main tbody tr[tabindex="0"]']
 const DIALOG = '[role="dialog"], [role="alertdialog"]'
-const REMEMBERED_ELEMENTS = 20
 
 const isFocusLost = (): boolean =>
   document.activeElement === null || document.activeElement === document.body
@@ -34,6 +33,8 @@ function containsDialog(node: Node): boolean {
 // - A closed dialog: Radix hands focus back only to a dialog's own trigger, and most dialogs here
 //   are opened by state and have none. This returns to what was last used, or to the new screen
 //   when the dialog led somewhere.
+// `screenKey` also changes when someone picks a list's filter: a dialog's focus trap undoes the focus
+// the filtered list takes, so only the changed key says that closing it should lead to the list.
 export function useScreenFocus(screenKey: string): void {
   const recent = useRef<HTMLElement[]>([])
   const focusedScreen = useRef(screenKey)
@@ -42,17 +43,19 @@ export function useScreenFocus(screenKey: string): void {
   useLayoutEffect(() => {
     if (focusedScreen.current === screenKey) return
     focusedScreen.current = screenKey
-    recent.current = []
+    // What still has focus, such as the rail button that opened this screen, stays a place to return.
+    recent.current = recent.current.filter((element) => element === document.activeElement)
     if (isFocusLost()) focusScreen()
   }, [screenKey])
 
   useEffect(() => {
     const remember = (event: FocusEvent): void => {
       const target = event.target as HTMLElement
-      recent.current = [target, ...recent.current.filter((element) => element !== target)].slice(
-        0,
-        REMEMBERED_ELEMENTS
-      )
+      // Bounded by the page itself, not by a count, which a long visit to a dialog could use up.
+      recent.current = [
+        target,
+        ...recent.current.filter((element) => element !== target && element.isConnected)
+      ]
     }
     const restore = (): void => {
       if (!isFocusLost()) return

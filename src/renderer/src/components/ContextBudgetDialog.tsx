@@ -148,10 +148,10 @@ export function ContextBudgetDialog({
 // Apart from the verdict, whose whole layout changes with the first result: a screen reader only
 // announces text that changes inside a region that stays.
 function ListingCheckStatus(): React.JSX.Element {
-  const { data, isFetching } = useQuery({ ...contextBaselineQuery, enabled: false })
+  const { data, isFetching, isSuccess } = useQuery({ ...contextBaselineQuery, enabled: false })
   return (
     <p role="status" className="sr-only">
-      {isFetching ? 'Checking the skill listing…' : data?.ok ? 'Check finished.' : ''}
+      {isFetching ? 'Checking the skill listing…' : isSuccess && data.ok ? 'Check finished.' : ''}
     </p>
   )
 }
@@ -180,11 +180,14 @@ function ListingVerdict({
     }
     void refetch()
   }
-  const failure = isError
-    ? "Megatron couldn't run Claude Code's /context."
-    : data !== undefined && !data.ok
-      ? data.error
-      : null
+  // Gone while checking, so the same failure twice is announced twice.
+  const failure = isFetching
+    ? null
+    : isError
+      ? "Megatron couldn't run Claude Code's /context."
+      : data !== undefined && !data.ok
+        ? data.error
+        : null
 
   const checkButton = (
     <CheckButton

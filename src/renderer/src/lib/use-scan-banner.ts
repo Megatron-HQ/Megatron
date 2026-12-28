@@ -24,7 +24,8 @@ export function useScanBanner(input: {
   const [scanRun, setScanRun] = useState<ScanActivity | null>(null)
   const [lock, setLock] = useState<{ id: number; message: string } | null>(null)
   const [finishedSummary, setFinishedSummary] = useState<ScanSummary | null>(null)
-  // Latched: a rescan often follows the first scan at once, and must not take its message away.
+  // Latched: a rescan often follows the first scan at once, and must not take its message away. Any
+  // scan can be the first to finish, since the launch scan may fail or find its folder missing.
   const [firstScanFinished, setFirstScanFinished] = useState(false)
   const [now, setNow] = useState(0)
   const closedIds = useRef(new Set<number>())

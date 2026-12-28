@@ -338,13 +338,15 @@ const COLUMN_WIDTH: Record<string, string> = {
   // widths sized to each column's actual content take over instead, same as before this column
   // shrank Name; Marketplace source drops out entirely there too, since it carries the least
   // information on this table and a 220px sidebar plus seven columns don't fit an 860px window.
-  name: 'w-[24%] max-[1000px]:w-auto',
-  marketplace: 'w-[14%] max-[1000px]:hidden',
-  installed_version: 'w-[14%] max-[1000px]:w-[100px]',
-  marketplace_version: 'w-[14%] max-[1000px]:w-[100px]',
-  scope: 'w-[18%] max-[1000px]:w-[90px]',
+  // Status keeps its pixel width at every size: 10% cuts the pill off at the default window. The
+  // percentages leave room for it, in both sets below.
+  name: 'w-[22%] max-[1000px]:w-auto',
+  marketplace: 'w-[13%] max-[1000px]:hidden',
+  installed_version: 'w-[13%] max-[1000px]:w-[100px]',
+  marketplace_version: 'w-[13%] max-[1000px]:w-[100px]',
+  scope: 'w-[16%] max-[1000px]:w-[90px]',
   skill_count: 'w-[6%] max-[1000px]:w-[45px]',
-  status: 'w-[10%] max-[1000px]:w-[105px]'
+  status: 'w-[105px]'
 }
 
 // "All Plugins" being empty means nothing is installed at all; any other filter being empty means
@@ -429,7 +431,7 @@ export function PluginInventory({
   const showRepository = filter.kind === 'all' || (filter.kind === 'projects' && !filter.exact)
   const columnWidth: Record<string, string> = {
     ...COLUMN_WIDTH,
-    repository: 'w-[28%] max-[1000px]:w-[160px]',
+    repository: 'w-[23%] max-[1000px]:w-[160px]',
     ...(showRepository
       ? {
           name: 'w-[18%] max-[1000px]:w-auto',

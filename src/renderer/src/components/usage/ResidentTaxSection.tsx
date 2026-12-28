@@ -46,11 +46,18 @@ interface ResidentTaxSectionProps {
 }
 
 export function ResidentTaxSection(props: ResidentTaxSectionProps): React.JSX.Element {
-  const { data, isFetching } = useQuery({ ...contextBaselineQuery, enabled: props.confirmed })
+  const { data, isFetching, isSuccess } = useQuery({
+    ...contextBaselineQuery,
+    enabled: props.confirmed
+  })
   return (
     <>
       <p role="status" className="sr-only">
-        {isFetching ? 'Measuring resident context…' : data?.ok ? 'Resident context measured.' : ''}
+        {isFetching
+          ? 'Measuring resident context…'
+          : isSuccess && data.ok
+            ? 'Resident context measured.'
+            : ''}
       </p>
       <ResidentTaxContent {...props} />
     </>

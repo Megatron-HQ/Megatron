@@ -25,7 +25,8 @@ export function writePromptHistory({ config, project }) {
   )
 }
 
-// One prompt in each of several projects, most-used first, so a chart has rows to move through.
+// Prompts in several projects, most-used first, so a chart has rows to move through. They are from
+// now, because History opens on the current year.
 export function writePromptsInProjects({ config, root }, names) {
   writeFileSync(
     join(config, 'history.jsonl'),
@@ -35,7 +36,7 @@ export function writePromptsInProjects({ config, root }, names) {
           display: 'An invented prompt',
           project: join(root, name),
           sessionId: name,
-          timestamp: minutesAgo(1)
+          timestamp: Date.now()
         }))
       )
     )

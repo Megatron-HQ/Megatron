@@ -2,8 +2,8 @@
 // These read what Chromium exposes; no real screen reader runs here (DESIGN.md, Accessibility).
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { MARKETPLACE, e2eTest, readJson, waitUntil, writeJson } from './harness.mjs'
-import { button, openRow, openSection, row } from './screen.mjs'
+import { MARKETPLACE, e2eTest, readJson, waitUntil, writeJson, writeSkill } from './harness.mjs'
+import { button, openFolderSettings, openRow, openSection, row, text } from './screen.mjs'
 import { writeTrackedSession, writePromptsInProjects } from './usage-fixture.mjs'
 
 const SMALLEST_WINDOW = { width: 860, height: 500 }
@@ -13,6 +13,9 @@ const useSmallestWindow = ({ app }) =>
   app.evaluate(({ BrowserWindow }, { width, height }) => {
     BrowserWindow.getAllWindows()[0].setSize(width, height)
   }, SMALLEST_WINDOW)
+
+const isWhole = (locator) =>
+  locator.evaluate(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)
 
 // A scroll made by moving focus is reported before the next frame, so two frames cover its effects.
 const afterScrollEvents = (window) =>
@@ -48,6 +51,19 @@ const hasFocus = (locator) =>
     () => locator.evaluate((element) => element === document.activeElement),
     `${locator} to have focus`
   )
+
+const noTooltipIsOpen = (window) =>
+  waitUntil(
+    async () => (await window.locator('[role="tooltip"]').count()) === 0,
+    'every tooltip to close'
+  )
+
+// Escape can still go to the opener's tooltip for the moment it takes to fade out.
+async function closeWithEscape(window, dialog) {
+  await noTooltipIsOpen(window)
+  await window.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+}
 
 const announced = (window, message) =>
   window.locator('[aria-live="polite"]').getByText(message, { exact: true }).waitFor({
@@ -150,6 +166,22 @@ e2eTest('moves focus with each screen, using only the keyboard', {}, async (sess
   await window.keyboard.press('Enter')
   await button(window, 'Back to skill details').waitFor()
   await hasFocus(screenTitle(window, 'project-skill'))
+
+  await window.getByRole('tree', { name: 'Skill files' }).waitFor()
+  // A screen reader can miss a message whose region arrives with it.
+  await window.evaluate(() => {
+    for (const region of document.querySelectorAll('[role="status"]')) region.dataset.existing = ''
+  })
+  const filter = window.getByLabel('Filter skill files')
+  await filter.fill('no such file')
+  const noMatch = window.getByRole('status').filter({ hasText: 'No files match "no such file"' })
+  await noMatch.waitFor()
+  assert.equal(
+    await noMatch.getAttribute('data-existing'),
+    '',
+    'the message arrived in a new region'
+  )
+  await filter.fill('')
   await window.getByRole('region', { name: 'SKILL.md' }).focus()
 
   await window.keyboard.press('Escape')
@@ -168,8 +200,7 @@ e2eTest('returns focus when a dialog closes, or follows where it led', {}, async
   await window.keyboard.press('ControlOrMeta+k')
   const palette = window.getByRole('dialog', { name: 'Jump to skill, plugin, or MCP server' })
   await palette.waitFor()
-  await window.keyboard.press('Escape')
-  await palette.waitFor({ state: 'detached' })
+  await closeWithEscape(window, palette)
   await hasFocus(opener)
 
   await window.keyboard.press('ControlOrMeta+k')
@@ -177,14 +208,41 @@ e2eTest('returns focus when a dialog closes, or follows where it led', {}, async
   await palette.getByRole('option', { name: /global-skill/ }).waitFor()
   await window.keyboard.press('Enter')
   await hasFocus(screenTitle(window, 'global-skill'))
+
+  const usage = button(window, 'Usage')
+  await usage.press('Enter')
+  await screenTitle(window, 'Activity').waitFor()
+  await hasFocus(usage)
+  await window.keyboard.press('ControlOrMeta+k')
+  await palette.waitFor()
+  await closeWithEscape(window, palette)
+  await hasFocus(usage)
+})
+
+// The list behind Settings changes its own filter when the chosen project goes away.
+e2eTest('returns focus to Settings after revoking the chosen project', {}, async (session) => {
+  const { window } = session
+  await session.grantProject()
+  await openSection(window, 'Skills')
+  await window.getByRole('button', { name: /^fixture project/ }).click()
+  await row(window, 'global-skill').waitFor({ state: 'detached' })
+  await openFolderSettings(window)
+  const settings = window.getByRole('dialog', { name: 'Settings' })
+  await button(settings, 'Revoke access to fixture project').click()
+  await button(window, 'Revoke').click()
+  await text(settings, 'No project folders granted').waitFor()
+  await row(window, 'project-skill').waitFor({ state: 'detached' })
+  await closeWithEscape(window, settings)
+  await hasFocus(button(window, 'Settings'))
 })
 
 e2eTest(
   'opens what the context budget dialog links to',
   {
     prepare: ({ config }) => {
+      writeSkill(join(config, 'skills', 'disabled-skill'), 'disabled-skill', 'An invented skill.')
       const settings = join(config, 'settings.json')
-      writeJson(settings, { ...readJson(settings), skillOverrides: { 'project-skill': 'off' } })
+      writeJson(settings, { ...readJson(settings), skillOverrides: { 'disabled-skill': 'off' } })
     }
   },
   async (session) => {
@@ -198,10 +256,16 @@ e2eTest(
     await dialog.waitFor({ state: 'detached' })
     await hasFocus(screenTitle(window, 'global-skill'))
 
-    await readout.click()
-    await window.keyboard.press('Escape')
-    await dialog.waitFor({ state: 'detached' })
+    await readout.press('Enter')
+    await dialog.waitFor()
+    await closeWithEscape(window, dialog)
     await hasFocus(readout)
+
+    await readout.press('Enter')
+    await dialog.getByRole('button', { name: 'View disabled skills' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await hasFocus(row(window, 'disabled-skill'))
+    await noTooltipIsOpen(window)
   }
 )
 
@@ -311,20 +375,32 @@ e2eTest(
 )
 
 e2eTest(
-  'shows the whole Models table in the smallest window',
-  { prepare: writeTrackedSession },
+  'cuts off no column or date at the window sizes it supports',
+  // A project plugin whose folder has no access yet shows Unknown, the widest status.
+  { prepare: writeTrackedSession, plugins: [{ ...DEMO, scope: 'project' }] },
   async (session) => {
     const { window } = session
+    await openSection(window, 'Plugins')
+    const pluginStatus = row(window, 'demo').getByRole('cell').filter({ hasText: 'Unknown' })
+    await pluginStatus.waitFor()
+    assert.ok(await isWhole(pluginStatus), 'a plugin status is cut off in the default window')
+
     await useSmallestWindow(session)
+    await openRow(window, 'Skills', 'global-skill')
+    const modified = window.locator('p', { hasText: /^Modified$/ }).locator('xpath=following::p[1]')
+    await modified.waitFor()
+    assert.ok(await isWhole(modified), 'a date is cut off')
+
     await openSection(window, 'Usage')
-    await button(window.getByLabel('Usage panels'), 'Models').click()
-    const table = window.getByRole('table', { name: 'Turns by model and effort' })
-    await table.waitFor()
-    const hidden = await table.evaluate(({ parentElement: { scrollWidth, clientWidth } }) => ({
-      scrollWidth,
-      clientWidth
-    }))
-    assert.equal(hidden.scrollWidth, hidden.clientWidth, 'the table is cut off')
+    for (const [panel, name] of [
+      ['Models', 'Turns by model and effort'],
+      ['Skills', 'Estimated cost by work bucket']
+    ]) {
+      await button(window.getByLabel('Usage panels'), panel).click()
+      const table = window.getByRole('table', { name })
+      await table.waitFor()
+      assert.ok(await isWhole(table.locator('xpath=..')), `${name} is cut off`)
+    }
   }
 )
 
