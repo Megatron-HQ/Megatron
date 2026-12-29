@@ -88,6 +88,12 @@ export function readTotals(archive: Database.Database): TotalsBySession {
 
 export const counterKey = (sessionId: string, start: string): string => `${sessionId}\u0000${start}`
 
+type ModelCostRow = Amounts & { [Column in keyof Amounts as `inherited_${Column}`]: number } & {
+  session_id: string
+  counter_start: string
+  model: string
+}
+
 // Empty for a backup written before Megatron kept counters. pragma_table_list also sees an attached
 // archive, which sqlite_master does not.
 export function readCounters(archive: Database.Database): Map<string, SessionCounter> {
@@ -101,17 +107,26 @@ export function readCounters(archive: Database.Database): Map<string, SessionCou
   if (tables !== 2) return counters
   for (const row of archive.prepare('SELECT * FROM history_costs').all() as SessionCounter[])
     counters.set(counterKey(row.session_id, row.counter_start), { ...row, models: [] })
-  for (const row of archive.prepare('SELECT * FROM history_model_costs').all() as Array<
-    Record<string, number> & { session_id: string; counter_start: string; model: string }
-  >) {
-    const pick = (prefix: string): Amounts =>
-      Object.fromEntries(
-        AMOUNT_COLUMNS.map((column) => [column, row[`${prefix}${column}`]])
-      ) as Amounts
-    counters
-      .get(counterKey(row.session_id, row.counter_start))
-      ?.models.push({ model: row.model, recorded: pick(''), inherited: pick('inherited_') })
-  }
+  // Written out: every scan reads all of them several times, and building each from its column names
+  // took most of that time.
+  for (const row of archive.prepare('SELECT * FROM history_model_costs').all() as ModelCostRow[])
+    counters.get(counterKey(row.session_id, row.counter_start))?.models.push({
+      model: row.model,
+      recorded: {
+        cost_usd: row.cost_usd,
+        input_tokens: row.input_tokens,
+        output_tokens: row.output_tokens,
+        cache_read_tokens: row.cache_read_tokens,
+        cache_creation_tokens: row.cache_creation_tokens
+      },
+      inherited: {
+        cost_usd: row.inherited_cost_usd,
+        input_tokens: row.inherited_input_tokens,
+        output_tokens: row.inherited_output_tokens,
+        cache_read_tokens: row.inherited_cache_read_tokens,
+        cache_creation_tokens: row.inherited_cache_creation_tokens
+      }
+    })
   return counters
 }
 
@@ -305,6 +320,9 @@ export function settleSharedStarts(archive: Database.Database): void {
   }
 }
 
+const counterOrder = ({ session_id, counter_start }: SessionCounter): string =>
+  counterKey(session_id, counter_start)
+
 // Every lineage with something to count, by the session it ends in. A counter without a start time
 // can't be compared with others, so only the one its lineage ends in counts.
 export function readLineages(archive: Database.Database): Lineage[] {
@@ -325,6 +343,9 @@ export function readLineages(archive: Database.Database): Lineage[] {
     if (counter.counter_start !== '' || lineage.end.session_id === counter.session_id)
       lineage.counters.push(counter)
   }
+  // A scan rewrites counters in any order, and a sum of fractions depends on it.
+  for (const { counters } of lineages.values())
+    counters.sort((a, b) => (counterOrder(a) < counterOrder(b) ? -1 : 1))
   return [...lineages.values()]
 }
 
@@ -382,6 +403,13 @@ function markRecordedUsable(archive: Database.Database): void {
     WHERE session_id IN (SELECT session_id FROM history_costs)`)
 }
 
+const sameTotals = (a: Map<string, TokenTotals>, b: Map<string, TokenTotals>): boolean =>
+  a.size === b.size &&
+  [...a].every(([model, tokens]) => {
+    const other = b.get(model)
+    return other !== undefined && TOKEN_COLUMNS.every((column) => tokens[column] === other[column])
+  })
+
 // Gives the session each lineage ends in the lineage's token totals, never lowering what
 // `unexplained` says was already counted.
 export function countLineageTokens(archive: Database.Database, unexplained: TotalsBySession): void {
@@ -391,19 +419,21 @@ export function countLineageTokens(archive: Database.Database, unexplained: Tota
   )
   for (const id of unexplained.keys()) markUsable.run(id)
 
-  const hasTotals = archive.prepare('SELECT 1 FROM history_models WHERE session_id = ?')
+  const archived = readTotals(archive)
   const remove = archive.prepare('DELETE FROM history_models WHERE session_id = ?')
   const insert = archive.prepare(`INSERT INTO history_models
     (session_id, model, ${TOKEN_COLUMNS.join()}) VALUES (?, ?, ${TOKEN_COLUMNS.map(() => '?').join()})`)
   for (const lineage of readLineages(archive)) {
     const earlier = lineage.members.flatMap((id) => [...(unexplained.get(id) ?? [])])
     // Without counters the archived total is all there is, unless this Scan just dropped it.
-    const isKnown = hasTotals.get(lineage.end.session_id) !== undefined
-    if (lineage.counters.length === 0 && (isKnown || earlier.length === 0)) continue
+    const end = lineage.end.session_id
+    const known = archived.get(end)
+    if (lineage.counters.length === 0 && (known || earlier.length === 0)) continue
     const totals = new Map<string, TokenTotals>(ownUsage(lineage).models)
     for (const [model, tokens] of earlier)
       totals.set(model, larger(totals.get(model) ?? NOTHING, tokens))
-    const end = lineage.end.session_id
+    // Most lineages are long finished, and rewriting them all grew each scan with the archive.
+    if (known && sameTotals(known, totals)) continue
     remove.run(end)
     for (const [model, tokens] of totals)
       insert.run(end, model, ...TOKEN_COLUMNS.map((column) => tokens[column]))

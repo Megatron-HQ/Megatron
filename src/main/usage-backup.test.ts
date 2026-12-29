@@ -13,7 +13,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openUsageArchive } from './db/usage-archive'
-import { BACKUP_FORMAT_VERSION, readManifest, writeBackup } from './usage-backup'
+import { BACKUP_FORMAT_VERSION, backedUpTables, readManifest, writeBackup } from './usage-backup'
 
 const NOW = new Date('2026-12-24T12:00:00.000Z')
 let root: string
@@ -181,12 +181,7 @@ describe('the backup format', () => {
   // add the new shape here under the new version.
   it('has a new version whenever the archive changes shape', () => {
     const shape = Object.fromEntries(
-      (
-        archive
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-          .pluck()
-          .all() as string[]
-      ).map((table) => [
+      backedUpTables().map((table) => [
         table.replace('history_', ''),
         (archive.prepare(`PRAGMA table_info(${table})`).all() as unknown[]).length
       ])

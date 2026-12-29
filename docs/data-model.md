@@ -265,6 +265,18 @@ delete it, and nothing syncs off device.
     lowered. Cost it didn't keep is unknown, never zero.
   - `history_lineage_costs` and `history_cost_shares` are calculated from the rest, like the token
     shares. The Usage panels read them (Read back through an attachment, below).
+- **A scan renews only the shares whose inputs changed** (`usage-shares.ts`, #167). The archive only
+  grows, so renewing all of them slowed every scan for as long as Megatron was used, and a very old
+  archive didn't fit the worker's memory. `history_share_state` holds a signature of what each
+  lineage's shares were calculated from, except its responses: copying those reports which sessions
+  they changed for. The result always equals a full rebuild, which a restore, an undo and an archive
+  without signatures still get.
+  - Raise `SHARE_VERSION` with any change to how shares are calculated, or finished lineages keep
+    their old ones.
+  - An older Megatron rewrites the share tables without the signatures. The last row's number, saved
+    beside them, no longer matches then, and the next scan rebuilds everything.
+  - The table stays out of backups: a restore makes it anew, and an older Megatron would warn about a
+    table it doesn't know.
 - **Idempotent identity.** A prompt is identified by session, project, timestamp, and slash
   classification, keeping the maximum observed multiplicity, so rescans neither inflate counts nor
   collapse distinct same-timestamp entries. Responses reuse the scanner's global turn identities.
