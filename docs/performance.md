@@ -47,31 +47,37 @@ discovery that adds a query, a table or work per session. Run nothing else heavy
 2026-12-27, Windows 11, Ryzen 7 4700U (8 cores), 15 GB, Electron 43.8.7. Medians. Other programs used
 9 to 62% of the processor around the runs, but three runs of the medium size agreed within 7% on
 every scan. "Old" means a year of archive: 12 times the sessions shown. At 10,000 sessions,
-an earlier run took 81 s for the first scan, and the share rebuild ranged from 76 to 124 s.
+an earlier run took 81 s for the first scan.
 
-| Measured                      | Key                                | 100 sessions | 1,000 sessions | 10,000 sessions       |
-| ----------------------------- | ---------------------------------- | ------------ | -------------- | --------------------- |
-| First scan                    | `scan.first`                       | 1.8 s        | 7.3 s          | 105 s                 |
-| Rescan, nothing changed       | `scan.unchanged`                   | 1.0 s        | 4.6 s          | 37 s                  |
-| Rescan, one file changed      | `scan.oneChanged`                  | 0.9 s        | 4.6 s          | 35 s                  |
-| Rescan, one file deleted      | `scan.oneDeleted`                  | 1.0 s        | 4.7 s          | 42 s                  |
-| Rescan, old                   | `scan.unchangedOldArchive`         | 1.6 s        | 10.3 s         | **out of memory**     |
-| Project discovery             | `query.new.projectDiscovery`       | 180 ms       | 1.4 s          | 6.6 s                 |
-| Shares rebuilt, old           | `query.oldArchive.shareRebuild`    | 250 ms       | 4.3 s          | 98 s                  |
-| Skills list, old              | `query.oldArchive.skillsList`      | 12 ms        | 129 ms         | 2.6 s                 |
-| Usage overview, old           | `query.oldArchive.usageOverview`   | 69 ms        | 841 ms         | 13.4 s                |
-| Usage calendar, old           | `query.oldArchive.usageCalendar`   | 57 ms        | 687 ms         | 8.3 s                 |
-| Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.3 s                 |
-| MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.6 s                 |
-| Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 551 ms                |
-| Scan worker heap, new and old |                                    | 17 and 26 MB | 39 and 85 MB   | 86 MB and over 384 MB |
-| Archive file, new and old     |                                    | 2 and 22 MB  | 16 and 199 MB  | 165 MB and 2.0 GB     |
+The rows "Rescan, old" and "Shares rebuilt, old" and the old heap are from 2026-12-29, after #167, with
+other programs using 9 to 62% of the processor. At 10,000 sessions they come from two scans under the
+app's own limits: the one that first gave the old sessions their shares took 186 s, the next 61 s. The
+full rebuild there was timed on its own, on an invented archive with about as many responses.
+
+| Measured                      | Key                                | 100 sessions | 1,000 sessions | 10,000 sessions   |
+| ----------------------------- | ---------------------------------- | ------------ | -------------- | ----------------- |
+| First scan                    | `scan.first`                       | 1.8 s        | 7.3 s          | 105 s             |
+| Rescan, nothing changed       | `scan.unchanged`                   | 1.0 s        | 4.6 s          | 37 s              |
+| Rescan, one file changed      | `scan.oneChanged`                  | 0.9 s        | 4.6 s          | 35 s              |
+| Rescan, one file deleted      | `scan.oneDeleted`                  | 1.0 s        | 4.7 s          | 42 s              |
+| Rescan, old                   | `scan.unchangedOldArchive`         | 1.0 s        | 5.2 s          | 61 s              |
+| Project discovery             | `query.new.projectDiscovery`       | 180 ms       | 1.4 s          | 6.6 s             |
+| Shares rebuilt, old           | `query.oldArchive.shareRebuild`    | 393 ms       | 6.0 s          | 86 s              |
+| Skills list, old              | `query.oldArchive.skillsList`      | 12 ms        | 129 ms         | 2.6 s             |
+| Usage overview, old           | `query.oldArchive.usageOverview`   | 69 ms        | 841 ms         | 13.4 s            |
+| Usage calendar, old           | `query.oldArchive.usageCalendar`   | 57 ms        | 687 ms         | 8.3 s             |
+| Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.3 s             |
+| MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.6 s             |
+| Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 551 ms            |
+| Scan worker heap, new and old |                                    | 17 and 17 MB | 39 and 50 MB   | 86 and 202 MB     |
+| Archive file, new and old     |                                    | 2 and 22 MB  | 16 and 199 MB  | 165 MB and 2.0 GB |
 
 ### Mac
 
 2026-12-27, **GitHub Actions runner**, a virtual Apple M1 with 3 cores and 7 GB. The runner was over
 90% busy and under 500 MB of memory was free, so read this as "a Mac stays well inside the budgets",
-not as what a Mac can do. The 10,000-session size has not been run on a Mac.
+not as what a Mac can do. The 10,000-session size has not been run on a Mac, and "Rescan, old" is from
+before #167.
 
 | Measured            | 100 sessions | 1,000 sessions |
 | ------------------- | ------------ | -------------- |
@@ -95,7 +101,7 @@ In milliseconds. `scripts/bench/bench.test.mjs` fails when this table and `budge
 | `scan.unchanged`                   | 2,000        | 9,500          | 75,000          |
 | `scan.oneChanged`                  | 2,000        | 9,500          | 70,000          |
 | `scan.oneDeleted`                  | 2,000        | 9,500          | 85,000          |
-| `scan.unchangedOldArchive`         | 3,000        | 21,000         | 600,000         |
+| `scan.unchangedOldArchive`         | 2,000        | 11,000         | 130,000         |
 | `query.new.projectDiscovery`       | 500          | 3,000          |                 |
 | `query.oldArchive.shareRebuild`    | 500          | 9,000          |                 |
 | `query.oldArchive.skillsList`      | 30           | 260            |                 |
@@ -110,7 +116,7 @@ In milliseconds. `scripts/bench/bench.test.mjs` fails when this table and `budge
 | Limit                                               | Measured                                                                                                                                                                            |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 60 s without progress, 10 minutes in all            | A first scan of 10,000 sessions takes 108 s and finishes. Stopped at 25 s, one kept 5,330 sessions and the next scan read the rest                                                  |
-| 384 MiB of worker heap                              | Enough except for a rescan with 120,000 archived sessions, which always fails: the share rebuild holds every archived response at once (#167)                                       |
+| 384 MiB of worker heap                              | Enough for a rescan with 10,000 sessions and 120,000 archived ones, which peaks at 202 MB: shares are calculated one lineage at a time                                              |
 | 200,000 records or 128 MiB kept from one transcript | A transcript at 95% of either is read in under 2 s, with at most 139 MB of heap                                                                                                     |
 | 20,000 entries in one folder                        | A project folder with 20,001 transcripts is left out whole and reported as unavailable. Its earlier rows stay. Accepted: Claude Code's 30-day prune keeps real folders far below it |
 | 50,000 folders searched for projects                | Takes 28 s, and every folder counts as progress. The skills part reports itself as partial, and folders past the limit are not searched                                             |
