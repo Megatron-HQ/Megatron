@@ -17,9 +17,8 @@ description: Use before any commit, push, pull request, or release in Megatron.
 ## Review
 
 - **Run `/code-review` on the diff before opening a feature PR**, and fix what it finds.
-- **Each feature PR gets one CodeRabbit review.** `CLAUDE.md` says how it starts. If the request is refused for the hourly limit, ask again once the limit resets; a refused request is not queued.
-- **After fixing its findings, run `/code-review` on the fixes instead of asking CodeRabbit again.** Ask again only when the fixes redesign the change.
-- **A promote PR gets no CodeRabbit review** when every feature PR in it had one. Name any that didn't, and review those before promoting.
+- **CodeRabbit reviews a PR only when the user asks for that PR.** `CLAUDE.md` has the rule. If the request is refused for the hourly limit, tell the user; a refused request is not queued. Once it has reviewed, fix its findings, run `/code-review` on the fixes, and resolve its threads.
+- **Before promoting, name any feature PR that had no `/code-review`**, and review those first.
 
 ## Release PR
 
