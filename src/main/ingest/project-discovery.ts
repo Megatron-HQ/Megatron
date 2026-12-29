@@ -164,7 +164,8 @@ export function discoverProjects(
   // Working directories of Claude Code sessions: an ignored folder holding one is still walked,
   // since Claude Code loads the skills of a folder it is started in. Null when they couldn't be
   // read: without that evidence no folder is left out.
-  sessionFolders: readonly string[] | null = []
+  sessionFolders: readonly string[] | null = [],
+  onStep: () => void = () => undefined
 ): ProjectDiscovery {
   const projects = new Map<string, ProjectFolder>()
   const roots = new Map<string, SkillRoot>()
@@ -222,6 +223,7 @@ export function discoverProjects(
     asCheckout = false,
     inherited: IgnoreScope | null = null
   ): void {
+    onStep()
     const { grant, unavailable } = scope
     if (depth > limits.maxDepth || visited.size >= limits.maxDirectories) {
       unavailable(directoryPath)

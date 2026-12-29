@@ -488,6 +488,20 @@ describe('persistent usage history', () => {
     expect(current.thresholds).toEqual(old.thresholds)
   })
 
+  it('reports steps that grow with the history it copies', () => {
+    const stepsFor = (responses: number): number => {
+      for (let count = 0; count < responses; count++) turn(`${responses}-${count}`, 3, 1)
+      let steps = 0
+      archiveUsageHistory(index, archive, { prompts: false, transcripts: true }, now, () => steps++)
+      return steps
+    }
+    session()
+    totals()
+    const few = stepsFor(1)
+    expect(few).toBeGreaterThan(0)
+    expect(stepsFor(100)).toBeGreaterThanOrEqual(few + 100)
+  })
+
   it('does not archive a failed source or claim its coverage', () => {
     prompt()
     session()

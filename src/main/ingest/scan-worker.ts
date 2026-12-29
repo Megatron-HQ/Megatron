@@ -18,7 +18,13 @@ import { openUsageArchive } from '../db/usage-archive'
 import { recordPluginSkillSightings } from '../db/stale-skills'
 import { createUsageScanTasks } from './usage-scan-tasks'
 import { runLinter } from '../linter'
-import { markDatabaseLoaded, runAllScans, selectScanTasks, type ScanScope } from './scan-all'
+import {
+  markDatabaseLoaded,
+  markStep,
+  runAllScans,
+  selectScanTasks,
+  type ScanScope
+} from './scan-all'
 import { usageSessionPaths } from '../usage-projects'
 
 const {
@@ -30,6 +36,7 @@ const {
   previousProjects = [],
   projectIdentity,
   databaseLoaded,
+  steps,
   scope = 'all'
 } = workerData as {
   databasePath: string
@@ -41,6 +48,7 @@ const {
   previousProjects?: ProjectFolder[]
   projectIdentity: ProjectIdentitySnapshot
   databaseLoaded: Int32Array
+  steps: Int32Array
   scope?: ScanScope
 }
 // The worker has its own module state: Tier 1 must name the same folder main resolved at startup.
@@ -50,12 +58,14 @@ const identity = readProjectIdentity(projectIdentity)
 const database = new Database(databasePath)
 // The first open is what loads the native module.
 markDatabaseLoaded(databaseLoaded)
+const onStep = (): void => markStep(steps)
 let archive: Database.Database | undefined
 const getArchive = (): Database.Database => (archive ??= openUsageArchive(archivePath))
 const usageScans = createUsageScanTasks({
-  scanTranscripts: runTranscriptScan,
+  scanTranscripts: (db) => runTranscriptScan(db, undefined, undefined, { onStep }),
   scanPromptHistory: runPromptScan,
-  getArchive
+  getArchive,
+  onStep
 })
 // Null when the archive can't be read: discovery then leaves no ignored folder out, rather than
 // hide a folder Claude Code has run in, and the skill scan itself still runs.
@@ -87,7 +97,8 @@ try {
             previousProjects,
             repos,
             hiddenProjects,
-            readSessionFolders(db)
+            readSessionFolders(db),
+            onStep
           )
       },
       // Full Scans only: Claude Code rewrites .claude.json constantly, so it is never watched (#67).
@@ -126,6 +137,7 @@ try {
       console.error('[ingest] scan failed', error)
     },
     (progress) => {
+      onStep()
       if (progress.type === 'source-complete')
         console.info(
           `[ingest] ${progress.source.name}: ${progress.source.status} (${progress.source.durationMs} ms)`

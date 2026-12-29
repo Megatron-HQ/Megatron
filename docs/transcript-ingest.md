@@ -63,6 +63,13 @@ Evidence: one full read of 81 MB across 146 transcript files (17,411 lines, 41 `
 signal) took 0.066 s of raw I/O. Cost scales with lifetime history, and most of that history is
 closed sessions whose mtime never changes again.
 
+**Decision: save new sessions in batches of about 32 MiB, and settle everything else in one
+transaction at the end.** In one transaction for all of it, a first scan that was stopped kept nothing
+and every later scan started over (#168). A new session only adds rows, so a stopped scan leaves
+whole sessions behind and the next one goes on from there; their fork lineages and per-skill costs
+follow when a scan ends. A changed or deleted session takes away rows that another session may have
+to give back, so those are never committed halfway.
+
 ## Invocation trigger classification
 
 Origin (`user_invoked` vs `autonomous`) is recovered from the **nearest preceding user-role message

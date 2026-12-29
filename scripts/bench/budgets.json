@@ -30,10 +30,10 @@
     "query.oldArchive.shareRebuild": 9000
   },
   "large": {
-    "scan.first": 60000,
-    "scan.unchanged": 60000,
-    "scan.oneChanged": 60000,
-    "scan.oneDeleted": 60000,
-    "scan.unchangedOldArchive": 60000
+    "scan.first": 210000,
+    "scan.unchanged": 75000,
+    "scan.oneChanged": 70000,
+    "scan.oneDeleted": 85000,
+    "scan.unchangedOldArchive": 600000
   }
 }

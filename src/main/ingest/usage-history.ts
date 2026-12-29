@@ -108,7 +108,8 @@ function archiveTranscriptCalls(
   index: Database.Database,
   archive: Database.Database,
   now: Date,
-  claimCoverage: boolean
+  claimCoverage: boolean,
+  onStep: () => void
 ): void {
   const insertInvocation = archive.prepare(`INSERT INTO history_skill_invocations
     (source_uuid, session_id, project, skill_name, invoked_at, trigger_type, agent_id, skill_path)
@@ -125,6 +126,7 @@ function archiveTranscriptCalls(
        FROM skill_invocations si JOIN sessions_meta sm ON sm.session_id = si.session_id`
     )
     .iterate() as Iterable<{ invoked_at: string }>) {
+    onStep()
     if (Number.isFinite(Date.parse(row.invoked_at))) insertInvocation.run(row)
   }
 
@@ -147,6 +149,7 @@ function archiveTranscriptCalls(
        FROM mcp_tool_calls c JOIN sessions_meta sm ON sm.session_id = c.session_id`
     )
     .iterate() as Iterable<{ invoked_at: string }>) {
+    onStep()
     if (Number.isFinite(Date.parse(row.invoked_at))) insertCall.run(row)
   }
 
@@ -161,7 +164,11 @@ function archiveTranscriptCalls(
 
 // Fork lineages (cost-lineage.ts) reach the archive as plain continued-in links: every member
 // points at its head. countLineageTokens then gives the head the lineage's tokens.
-function copyTokenSources(index: Database.Database, archive: Database.Database): void {
+function copyTokenSources(
+  index: Database.Database,
+  archive: Database.Database,
+  onStep: () => void
+): void {
   const insertSession = archive.prepare(`INSERT INTO history_sessions VALUES
     (@session_id, @project, @started_at, @continued_in_session_id, @has_totals, @is_zeroed)
     ON CONFLICT DO UPDATE SET project=excluded.project, started_at=excluded.started_at,
@@ -192,6 +199,7 @@ function copyTokenSources(index: Database.Database, archive: Database.Database):
       LEFT JOIN cost_lineage cl ON cl.session_id = sm.session_id`
     )
     .iterate() as Iterable<ArchivedSession & { is_head: number | null }>) {
+    onStep()
     const { is_head: isHead, ...session } = row
     // A head pruned from the index left its lineage's tokens in the archive. Its surviving
     // members now resolve to a new head in the index, so they keep pointing at the archived one
@@ -222,6 +230,7 @@ function copyTokenSources(index: Database.Database, archive: Database.Database):
       effort, agent_id, active_skill, ${TOKEN_COLUMNS.join(',')} FROM turn_usage`
     )
     .iterate() as Iterable<ArchivedTurn & { effort: string | null; agent_id: string | null }>) {
+    onStep()
     if (!Number.isFinite(Date.parse(row.invoked_at))) continue
     // The row may already be archived under another key, matched by its record id.
     insertFacts(insertTurn.get(row) as string, row)
@@ -248,7 +257,10 @@ function splitTokens(total: number, turns: ArchivedTurn[], column: TokenColumn):
   })
 }
 
-function turnsByLineage(archive: Database.Database): Map<string, Map<string, ArchivedTurn[]>> {
+function turnsByLineage(
+  archive: Database.Database,
+  onStep: () => void
+): Map<string, Map<string, ArchivedTurn[]>> {
   const sessions = readSessions(archive)
   const turnsByTerminal = new Map<string, Map<string, ArchivedTurn[]>>()
   const terminals = new Map<string, ArchivedSession | null>()
@@ -260,6 +272,7 @@ function turnsByLineage(archive: Database.Database): Map<string, Map<string, Arc
        ORDER BY t.invoked_at, t.logical_turn_key`
     )
     .iterate() as Iterable<ArchivedTurn>) {
+    onStep()
     const terminal = terminals.get(turn.session_id)
     if (!terminal) continue
     const models = turnsByTerminal.get(terminal.session_id) ?? new Map<string, ArchivedTurn[]>()
@@ -343,13 +356,15 @@ function shareCosts(
 // says whose transcript the index holds, which the archive alone can't know.
 export function rebuildShares(
   archive: Database.Database,
-  isRead: (sessionId: string) => boolean = () => false
+  isRead: (sessionId: string) => boolean = () => false,
+  onStep: () => void = () => undefined
 ): void {
   for (const table of DERIVED_TABLES) archive.prepare(`DELETE FROM ${table}`).run()
-  const turns = turnsByLineage(archive)
+  const turns = turnsByLineage(archive, onStep)
   const addTokens = shareTokens(archive)
   const addCosts = shareCosts(archive, doubtfulSessions(archive, isRead))
   for (const lineage of readLineages(archive)) {
+    onStep()
     const turnsByModel = turns.get(lineage.end.session_id) ?? new Map<string, ArchivedTurn[]>()
     addTokens(lineage.end, turnsByModel)
     addCosts(lineage, turnsByModel)
@@ -363,23 +378,29 @@ export function archiveUsageHistory(
   index: Database.Database,
   archive: Database.Database,
   sources: { prompts: boolean; transcripts: boolean; transcriptsComplete?: boolean },
-  now: Date = new Date()
+  now: Date = new Date(),
+  onStep: () => void = () => undefined
 ): void {
   archive.transaction(() => {
     assertConfigRootAvailable()
     if (sources.prompts) archivePrompts(index, archive, now)
     if (sources.transcripts) {
       const unexplained = unexplainedTotals(archive)
+      onStep()
       archiveCosts(index, archive)
-      copyTokenSources(index, archive)
+      onStep()
+      copyTokenSources(index, archive, onStep)
       settleSharedStarts(archive)
+      onStep()
       settleSharedReplies(index, archive)
+      onStep()
       countLineageTokens(archive, unexplained)
+      onStep()
       const read = new Set(
         index.prepare('SELECT DISTINCT session_id FROM session_turn').pluck().all()
       )
-      rebuildShares(archive, (sessionId) => read.has(sessionId))
-      archiveTranscriptCalls(index, archive, now, sources.transcriptsComplete ?? true)
+      rebuildShares(archive, (sessionId) => read.has(sessionId), onStep)
+      archiveTranscriptCalls(index, archive, now, sources.transcriptsComplete ?? true, onStep)
     }
     assertConfigRootAvailable()
   })()

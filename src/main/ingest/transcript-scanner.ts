@@ -684,8 +684,161 @@ interface TranscriptSource {
   subagent: boolean
 }
 
+interface TranscriptFile {
+  sessionId: string
+  projectDirPath: string
+  filePath: string
+}
+
+// A session's own file and its subagents' files, as last changed.
+interface TranscriptFreshness {
+  mtimeMs: number
+  sizeBytes: number
+  subagentFilePaths: string[]
+}
+
+interface StoredFreshness {
+  source_mtime_ms: number
+  source_size_bytes: number
+  transcript_parser_version: number
+}
+
+interface SessionRead {
+  sources: TranscriptSource[]
+  freshness: TranscriptFreshness
+  session: TranscriptSession
+  cost: SessionCost | null
+  invocations: TranscriptInvocation[]
+  turns: TurnUsageRow[]
+  mcpCalls: McpToolCall[]
+}
+
+type MarkIncomplete = (code: TranscriptReadFailure, path: string) => void
+
+function append<Row>(target: Row[], rows: Iterable<Row>): void {
+  for (const row of rows) target.push(row)
+}
+
+// Null when the projects folder itself can't be listed.
+function listTranscripts(
+  projectsDir: string,
+  markIncomplete: MarkIncomplete
+): TranscriptFile[] | null {
+  const projectsDirectory = readAllowedDirectory(projectsDir)
+  if (projectsDirectory.status === 'unavailable') return null
+  const files: TranscriptFile[] = []
+  for (const projectDirName of projectsDirectory.entries) {
+    const projectDirPath = join(projectsDir, projectDirName)
+    const projectStat = allowedStatSync(projectDirPath)
+    if (projectStat === null) {
+      markIncomplete('source_unavailable', projectDirPath)
+      continue
+    }
+    if (!projectStat.isDirectory()) continue
+
+    const projectDirectory = readAllowedDirectory(projectDirPath)
+    if (projectDirectory.status === 'unavailable') {
+      markIncomplete('source_unavailable', projectDirPath)
+      continue
+    }
+    for (const fileName of projectDirectory.entries) {
+      if (!fileName.endsWith('.jsonl')) continue
+      const filePath = join(projectDirPath, fileName)
+      if (!isPathAllowed(filePath)) continue
+      files.push({ sessionId: fileName.slice(0, -'.jsonl'.length), projectDirPath, filePath })
+    }
+  }
+  return files
+}
+
+// A subagent transcript can be written after its parent's mtime was last cached, so freshness is
+// the max of the parent and every one of its subagent files: any of them changing forces a rescan
+// of this session.
+function readFreshness(
+  file: TranscriptFile,
+  markIncomplete: MarkIncomplete
+): TranscriptFreshness | null {
+  const fileStat = allowedStatSync(file.filePath)
+  if (fileStat === null) {
+    markIncomplete('source_unavailable', file.filePath)
+    return null
+  }
+  const subagentsDir = join(file.projectDirPath, file.sessionId, 'subagents')
+  const subagentsDirectory = readAllowedDirectory(subagentsDir)
+  const subagentsStat = allowedStatSync(subagentsDir)
+  if (
+    subagentsDirectory.status === 'unavailable' ||
+    (subagentsStat?.isDirectory() && subagentsDirectory.status !== 'ok')
+  ) {
+    markIncomplete('source_unavailable', subagentsDir)
+    return null
+  }
+  const freshness: TranscriptFreshness = {
+    mtimeMs: fileStat.mtimeMs,
+    sizeBytes: fileStat.size,
+    subagentFilePaths: subagentsDirectory.entries
+      .filter((name) => name.endsWith('.jsonl'))
+      .map((name) => join(subagentsDir, name))
+  }
+  for (const path of freshness.subagentFilePaths) {
+    const stat = allowedStatSync(path)
+    if (stat === null) {
+      markIncomplete('source_unavailable', path)
+      return null
+    }
+    freshness.mtimeMs = Math.max(freshness.mtimeMs, stat.mtimeMs)
+    freshness.sizeBytes += stat.size
+  }
+  return { ...freshness, mtimeMs: Math.round(freshness.mtimeMs) }
+}
+
+const sourcesOf = (file: TranscriptFile, freshness: TranscriptFreshness): TranscriptSource[] => [
+  { sessionId: file.sessionId, filePath: file.filePath, subagent: false },
+  ...freshness.subagentFilePaths.map((path) => ({
+    sessionId: file.sessionId,
+    filePath: path,
+    subagent: true
+  }))
+]
+
+function readSession(
+  file: TranscriptFile,
+  freshness: TranscriptFreshness,
+  limits: TranscriptLimits,
+  markIncomplete: MarkIncomplete
+): SessionRead | null {
+  const parsed = parseTranscript(file.filePath, limits)
+  if (parsed.failure !== null) {
+    markIncomplete(parsed.failure, file.filePath)
+    return null
+  }
+  // Read in full with nothing to index, e.g. a title-only stub: not a session, and not a
+  // reason to distrust the rest of the scan.
+  if (parsed.session === null) return null
+  const parentCalls = calledSkillNames(parsed.invocations.map(({ skill_name }) => skill_name))
+  const subagents: SubagentParse[] = []
+  for (const path of freshness.subagentFilePaths) {
+    const subagent = parseSubagent(path, limits, parentCalls)
+    if (typeof subagent === 'string') {
+      markIncomplete(subagent, path)
+      return null
+    }
+    subagents.push(subagent)
+  }
+  return {
+    sources: sourcesOf(file, freshness),
+    freshness,
+    session: parsed.session,
+    cost: parsed.cost,
+    invocations: [parsed, ...subagents].flatMap(({ invocations }) => invocations),
+    turns: [parsed, ...subagents].flatMap(({ turns }) => turns),
+    mcpCalls: [parsed, ...subagents].flatMap(({ mcpCalls }) => mcpCalls)
+  }
+}
+
 // A globally keyed row (skill invocation, MCP call) deleted with its first owner's rescan is
-// re-inserted from another session that also holds it: one parsed this Scan, else an unchanged one.
+// re-inserted from another session that also holds it: one replaced this Scan, else one whose rows
+// stayed as they were.
 interface ReplayedRows<Row> {
   label: string
   keyOf: (row: Row) => string
@@ -695,7 +848,7 @@ interface ReplayedRows<Row> {
   sessionsMissingRows: () => Set<string>
 }
 
-// An unchanged source was indexed before, so it must still read as a session: null otherwise.
+// The source is indexed already, so it must still read as a session: null otherwise.
 function readReplaySource(source: TranscriptSource): SubagentParse | null {
   if (source.subagent) {
     const parsed = parseSubagent(source.filePath)
@@ -749,8 +902,9 @@ function sessionsMissingTurns(db: Database.Database): Set<string> {
 function reconcileReplayedRows<Row>(
   previous: Row[],
   parsed: Row[],
-  unchanged: TranscriptSource[],
-  rows: ReplayedRows<Row>
+  indexed: TranscriptSource[],
+  rows: ReplayedRows<Row>,
+  onStep: () => void
 ): void {
   let missing = new Set(previous.map(rows.keyOf).filter((key) => !rows.isIndexed(key)))
   const restore = (candidates: Row[]): void => {
@@ -760,9 +914,10 @@ function reconcileReplayedRows<Row>(
   restore(parsed)
   if (missing.size === 0) return
   const holders = rows.sessionsMissingRows()
-  for (const source of unchanged) {
+  for (const source of indexed) {
     if (missing.size === 0) break
     if (!holders.has(source.sessionId)) continue
+    onStep()
     const replay = readReplaySource(source)
     if (replay === null) {
       throw new Error(`Unable to reconcile replayed ${rows.label} from ${source.filePath}`)
@@ -775,8 +930,9 @@ function reconcileReplayedTurns(
   db: Database.Database,
   previousTurns: TurnUsageRow[],
   parsedTurns: TurnUsageRow[],
-  unchangedSources: TranscriptSource[],
-  insertTurn: Database.Statement
+  indexedSources: TranscriptSource[],
+  insertTurn: Database.Statement,
+  onStep: () => void
 ): void {
   if (previousTurns.length === 0) return
   const indexedTurn = db.prepare(
@@ -802,22 +958,38 @@ function reconcileReplayedTurns(
   restoreMatchingTurns(parsedTurns)
   if (missingTurns.length === 0) return
   const holders = sessionsMissingTurns(db)
-  for (const source of unchangedSources) {
+  for (const source of indexedSources) {
     if (missingTurns.length === 0) break
     if (!holders.has(source.sessionId)) continue
+    onStep()
     const parsed = readReplaySource(source)
     if (parsed === null) {
-      // Roll back the enclosing scan rather than commit an index with missing replay evidence.
+      // Roll back every replacement rather than commit an index with missing replay evidence.
       throw new Error(`Unable to reconcile replayed turns from ${source.filePath}`)
     }
     restoreMatchingTurns(parsed.turns)
   }
 }
 
+export interface TranscriptScanOptions {
+  onStep?: () => void
+  // How much transcript a batch of new sessions holds before it is saved.
+  batchBytes?: number
+}
+
+// A few seconds of reading: what a stopped scan can lose, and what a batch holds in memory.
+const DEFAULT_BATCH_BYTES = 32 * 1024 * 1024
+
+// New sessions are saved in batches, so a scan that is stopped keeps them and the next one goes on
+// from there (#168). They only add rows. A session that changed or is gone takes rows away that
+// another one may have to give back, so all of those are settled in one transaction at the end.
+// A response both kinds hold then belongs to the new session if the changed one lacked it: an owner
+// is whichever session was indexed first, in every scan.
 export function scanTranscripts(
   db: Database.Database,
   projectsDir: string = claudeConfig().projects,
-  limits: TranscriptLimits = DEFAULT_TRANSCRIPT_LIMITS
+  limits: TranscriptLimits = DEFAULT_TRANSCRIPT_LIMITS,
+  { onStep = () => undefined, batchBytes = DEFAULT_BATCH_BYTES }: TranscriptScanOptions = {}
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const upsertSession = db.prepare(`
@@ -876,6 +1048,8 @@ export function scanTranscripts(
   }
   const deleteSessionTurns = db.prepare('DELETE FROM turn_usage WHERE session_id = ?')
   const getSessionTurns = db.prepare('SELECT * FROM turn_usage WHERE session_id = ?')
+  const getSessionInvocations = db.prepare('SELECT * FROM skill_invocations WHERE session_id = ?')
+  const getSessionMcpCalls = db.prepare('SELECT * FROM mcp_tool_calls WHERE session_id = ?')
 
   // Resumed sessions replay prior assistant records, sometimes under a different session id.
   // Both global uniques are deliberate dedup seams. This UPSERT form ignores only uniqueness
@@ -923,281 +1097,212 @@ export function scanTranscripts(
        @cache_read_tokens, @cache_creation_tokens, @web_search_requests)
   `)
 
-  const getStoredMtime = db.prepare(
+  const getStoredFreshness = db.prepare(
     `SELECT source_mtime_ms, source_size_bytes, transcript_parser_version
      FROM sessions_meta WHERE session_id = ?`
   )
 
-  const runScan = db.transaction((): ScanTaskResult => {
-    const seenSessionIds = new Set<string>()
-    let scanIsAuthoritative = true
-    // Every incomplete read names its file, so Scan details can say what to fix (#81).
-    const issues = new Map<string, ScanIssue>()
-    const markIncomplete = (code: TranscriptReadFailure, path: string): void => {
-      scanIsAuthoritative = false
-      issues.set(`${code}\0${path}`, { code, path })
+  const isCurrent = (
+    stored: StoredFreshness | undefined,
+    { mtimeMs, sizeBytes }: TranscriptFreshness
+  ): boolean =>
+    stored !== undefined &&
+    stored.source_mtime_ms === mtimeMs &&
+    stored.source_size_bytes === sizeBytes &&
+    stored.transcript_parser_version === TRANSCRIPT_PARSER_VERSION
+
+  function storeSession({
+    session,
+    freshness,
+    cost,
+    invocations,
+    turns,
+    mcpCalls
+  }: SessionRead): void {
+    upsertSession.run({
+      ...session,
+      source_mtime_ms: freshness.mtimeMs,
+      source_size_bytes: freshness.sizeBytes,
+      transcript_parser_version: TRANSCRIPT_PARSER_VERSION
+    })
+    for (const remove of [
+      deleteSessionInvocations,
+      deleteSessionMcpCalls,
+      deleteSessionTurns,
+      deleteSessionTurnKeys,
+      deleteSessionCallKeys,
+      deleteSessionCost
+    ])
+      remove.run(session.session_id)
+    if (cost !== null) {
+      insertSessionCost.run({
+        session_id: session.session_id,
+        total_cost_usd: cost.totalCostUsd,
+        has_unknown_model_cost: cost.hasUnknownModelCost ? 1 : 0,
+        is_zeroed: cost.isZeroed ? 1 : 0,
+        cost_state_start_time: cost.costStateStartTime
+      })
+      for (const row of toModelCostRows(cost))
+        insertModelCost.run({ session_id: session.session_id, ...row })
     }
+    for (const invocation of invocations) {
+      insertInvocation.run(invocation)
+      insertSessionCallKey.run(invocation.session_id, 'skill', invocation.source_uuid)
+    }
+    for (const turn of turns) {
+      insertTurn.run(turn)
+      insertSessionTurnKey.run(turn.session_id, turn.logical_turn_key)
+    }
+    for (const call of mcpCalls) {
+      insertMcpCall.run(call)
+      insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
+    }
+  }
+
+  let scanIsAuthoritative = true
+  // Every incomplete read names its file, so Scan details can say what to fix (#81).
+  const issues = new Map<string, ScanIssue>()
+  const markIncomplete: MarkIncomplete = (code, path) => {
+    scanIsAuthoritative = false
+    issues.set(`${code}\0${path}`, { code, path })
+  }
+  const files = listTranscripts(projectsDir, markIncomplete)
+  if (files === null)
+    return { status: 'partial', issues: [{ code: 'source_unavailable', path: projectsDir }] }
+
+  const seenSessionIds = new Set<string>()
+  // Indexed and not replaced in this scan, so their files can stand in for a deleted owner's rows.
+  const indexedSources: TranscriptSource[] = []
+  let batch: SessionRead[] = []
+  let batchedBytes = 0
+  const saveBatch = db.transaction((sessions: SessionRead[]) => {
+    for (const session of sessions) storeSession(session)
+    assertConfigRootAvailable()
+  })
+  function finishBatch(): void {
+    if (batch.length === 0) return
+    saveBatch(batch)
+    for (const { sources } of batch) append(indexedSources, sources)
+    batch = []
+    batchedBytes = 0
+  }
+
+  const filesPerSession = new Map<string, number>()
+  for (const { sessionId } of files)
+    filesPerSession.set(sessionId, (filesPerSession.get(sessionId) ?? 0) + 1)
+  // Copied into a second project folder, a session is read from both, each replacing the other; a
+  // file with no name of its own takes its session's id from its records.
+  const isReplacedWithinScan = ({ sessionId }: TranscriptFile): boolean =>
+    sessionId === '' || (filesPerSession.get(sessionId) ?? 0) > 1
+
+  const replacements: TranscriptFile[] = []
+  for (const file of files) {
+    onStep()
+    if (isReplacedWithinScan(file)) {
+      replacements.push(file)
+      continue
+    }
+    const freshness = readFreshness(file, markIncomplete)
+    if (freshness === null) continue
+    const stored = getStoredFreshness.get(file.sessionId) as StoredFreshness | undefined
+    if (isCurrent(stored, freshness)) {
+      seenSessionIds.add(file.sessionId)
+      append(indexedSources, sourcesOf(file, freshness))
+      continue
+    }
+    if (stored !== undefined) {
+      replacements.push(file)
+      continue
+    }
+    const read = readSession(file, freshness, limits, markIncomplete)
+    if (read === null) continue
+    seenSessionIds.add(read.session.session_id)
+    batch.push(read)
+    batchedBytes += freshness.sizeBytes
+    if (batchedBytes >= batchBytes) finishBatch()
+  }
+  finishBatch()
+
+  const settle = db.transaction((): ScanTaskResult => {
     const previousTurns: TurnUsageRow[] = []
     const parsedTurns: TurnUsageRow[] = []
     const previousInvocations: TranscriptInvocation[] = []
     const parsedInvocations: TranscriptInvocation[] = []
     const previousMcpCalls: McpToolCall[] = []
     const parsedMcpCalls: McpToolCall[] = []
-    const unchangedSources: TranscriptSource[] = []
 
-    const projectsDirectory = readAllowedDirectory(projectsDir)
-    if (projectsDirectory.status === 'unavailable')
-      return { status: 'partial', issues: [{ code: 'source_unavailable', path: projectsDir }] }
-
-    for (const projectDirName of projectsDirectory.entries) {
-      const projectDirPath = join(projectsDir, projectDirName)
-
-      const projectStat = allowedStatSync(projectDirPath)
-      if (projectStat === null) {
-        markIncomplete('source_unavailable', projectDirPath)
+    for (const file of replacements) {
+      onStep()
+      const freshness = readFreshness(file, markIncomplete)
+      if (freshness === null) continue
+      const stored = getStoredFreshness.get(file.sessionId) as StoredFreshness | undefined
+      if (isCurrent(stored, freshness)) {
+        seenSessionIds.add(file.sessionId)
+        append(indexedSources, sourcesOf(file, freshness))
         continue
       }
-      if (!projectStat.isDirectory()) continue
-
-      const projectDirectory = readAllowedDirectory(projectDirPath)
-      if (projectDirectory.status === 'unavailable') {
-        markIncomplete('source_unavailable', projectDirPath)
-        continue
-      }
-
-      for (const fileName of projectDirectory.entries) {
-        if (!fileName.endsWith('.jsonl')) continue
-        const filePath = join(projectDirPath, fileName)
-        if (!isPathAllowed(filePath)) continue
-
-        const fileStat = allowedStatSync(filePath)
-        if (fileStat === null) {
-          markIncomplete('source_unavailable', filePath)
-          continue
-        }
-        const basenameSessionId = fileName.slice(0, -'.jsonl'.length)
-
-        // A subagent transcript can be written after its parent's mtime was last cached, so
-        // freshness is the max of the parent and every one of its subagent files — any of them
-        // changing forces a rescan of this session.
-        const subagentsDir = join(projectDirPath, basenameSessionId, 'subagents')
-        const subagentsDirectory = readAllowedDirectory(subagentsDir)
-        const subagentsStat = allowedStatSync(subagentsDir)
-        if (
-          subagentsDirectory.status === 'unavailable' ||
-          (subagentsStat?.isDirectory() && subagentsDirectory.status !== 'ok')
-        ) {
-          markIncomplete('source_unavailable', subagentsDir)
-          continue
-        }
-        const subagentFilePaths = subagentsDirectory.entries
-          .filter((name) => name.endsWith('.jsonl'))
-          .map((name) => join(subagentsDir, name))
-        const subagentStatsByPath = subagentFilePaths.map((path) => ({
-          path,
-          stat: allowedStatSync(path)
-        }))
-        const unstatable = subagentStatsByPath.find((entry) => entry.stat === null)
-        if (unstatable !== undefined) {
-          markIncomplete('source_unavailable', unstatable.path)
-          continue
-        }
-        const subagentStats = subagentStatsByPath
-          .map((entry) => entry.stat)
-          .filter((stat): stat is NonNullable<typeof stat> => stat !== null)
-        const subagentMtimes = subagentStats.map((stat) => stat.mtimeMs)
-
-        const mtimeMs = Math.round(Math.max(fileStat.mtimeMs, ...subagentMtimes))
-        const sourceSizeBytes =
-          fileStat.size + subagentStats.reduce((total, stat) => total + stat.size, 0)
-
-        const stored = getStoredMtime.get(basenameSessionId) as
-          | {
-              source_mtime_ms: number
-              source_size_bytes: number
-              transcript_parser_version: number
-            }
-          | undefined
-        if (
-          stored !== undefined &&
-          stored.source_mtime_ms === mtimeMs &&
-          stored.source_size_bytes === sourceSizeBytes &&
-          stored.transcript_parser_version === TRANSCRIPT_PARSER_VERSION
-        ) {
-          seenSessionIds.add(basenameSessionId)
-          unchangedSources.push(
-            { sessionId: basenameSessionId, filePath, subagent: false },
-            ...subagentFilePaths.map((path) => ({
-              sessionId: basenameSessionId,
-              filePath: path,
-              subagent: true
-            }))
-          )
-          continue
-        }
-
-        const parsed = parseTranscript(filePath, limits)
-        if (parsed.failure !== null) {
-          markIncomplete(parsed.failure, filePath)
-          continue
-        }
-        // Read in full with nothing to index, e.g. a title-only stub: not a session, and not a
-        // reason to distrust the rest of the scan.
-        if (parsed.session === null) continue
-        const parentCalls = calledSkillNames(
-          parsed.invocations.map((invocation) => invocation.skill_name)
-        )
-        const subagentReads = subagentFilePaths.map((path) => ({
-          path,
-          parsed: parseSubagent(path, limits, parentCalls)
-        }))
-        const failedSubagent = subagentReads.find((read) => typeof read.parsed === 'string')
-        if (failedSubagent !== undefined) {
-          markIncomplete(failedSubagent.parsed as TranscriptReadFailure, failedSubagent.path)
-          continue
-        }
-        const subagents = subagentReads.map((read) => read.parsed as SubagentParse)
-
-        seenSessionIds.add(parsed.session.session_id)
-        previousTurns.push(...(getSessionTurns.all(parsed.session.session_id) as TurnUsageRow[]))
-        previousInvocations.push(
-          ...(db
-            .prepare('SELECT * FROM skill_invocations WHERE session_id = ?')
-            .all(parsed.session.session_id) as TranscriptInvocation[])
-        )
-        previousMcpCalls.push(
-          ...(db
-            .prepare('SELECT * FROM mcp_tool_calls WHERE session_id = ?')
-            .all(parsed.session.session_id) as McpToolCall[])
-        )
-        upsertSession.run({
-          ...parsed.session,
-          source_mtime_ms: mtimeMs,
-          source_size_bytes: sourceSizeBytes,
-          transcript_parser_version: TRANSCRIPT_PARSER_VERSION
-        })
-        deleteSessionInvocations.run(parsed.session.session_id)
-        deleteSessionMcpCalls.run(parsed.session.session_id)
-        deleteSessionTurns.run(parsed.session.session_id)
-        deleteSessionTurnKeys.run(parsed.session.session_id)
-        deleteSessionCallKeys.run(parsed.session.session_id)
-        deleteSessionCost.run(parsed.session.session_id)
-        if (parsed.cost !== null) {
-          insertSessionCost.run({
-            session_id: parsed.session.session_id,
-            total_cost_usd: parsed.cost.totalCostUsd,
-            has_unknown_model_cost: parsed.cost.hasUnknownModelCost ? 1 : 0,
-            is_zeroed: parsed.cost.isZeroed ? 1 : 0,
-            cost_state_start_time: parsed.cost.costStateStartTime
-          })
-          for (const row of toModelCostRows(parsed.cost)) {
-            insertModelCost.run({ session_id: parsed.session.session_id, ...row })
-          }
-        }
-        for (const invocation of parsed.invocations) {
-          insertInvocation.run(invocation)
-          insertSessionCallKey.run(invocation.session_id, 'skill', invocation.source_uuid)
-          parsedInvocations.push(invocation)
-        }
-        for (const turn of parsed.turns) {
-          insertTurn.run(turn)
-          insertSessionTurnKey.run(turn.session_id, turn.logical_turn_key)
-          parsedTurns.push(turn)
-        }
-        for (const call of parsed.mcpCalls) {
-          insertMcpCall.run(call)
-          insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
-          parsedMcpCalls.push(call)
-        }
-        for (const subagent of subagents) {
-          for (const call of subagent.mcpCalls) {
-            insertMcpCall.run(call)
-            insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
-            parsedMcpCalls.push(call)
-          }
-          for (const invocation of subagent.invocations) {
-            insertInvocation.run(invocation)
-            insertSessionCallKey.run(invocation.session_id, 'skill', invocation.source_uuid)
-            parsedInvocations.push(invocation)
-          }
-          for (const turn of subagent.turns) {
-            insertTurn.run(turn)
-            insertSessionTurnKey.run(turn.session_id, turn.logical_turn_key)
-            parsedTurns.push(turn)
-          }
-        }
-      }
+      const read = readSession(file, freshness, limits, markIncomplete)
+      if (read === null) continue
+      const sessionId = read.session.session_id
+      seenSessionIds.add(sessionId)
+      append(previousTurns, getSessionTurns.all(sessionId) as TurnUsageRow[])
+      append(previousInvocations, getSessionInvocations.all(sessionId) as TranscriptInvocation[])
+      append(previousMcpCalls, getSessionMcpCalls.all(sessionId) as McpToolCall[])
+      storeSession(read)
+      append(parsedTurns, read.turns)
+      append(parsedInvocations, read.invocations)
+      append(parsedMcpCalls, read.mcpCalls)
     }
 
     assertConfigRootAvailable()
-    if (!scanIsAuthoritative) {
-      reconcileReplayedRows(
-        previousInvocations,
-        parsedInvocations,
-        unchangedSources,
-        replayedInvocations
-      )
-      reconcileReplayedRows(previousMcpCalls, parsedMcpCalls, unchangedSources, replayedMcpCalls)
-      reconcileReplayedTurns(db, previousTurns, parsedTurns, unchangedSources, insertTurn)
-      rebuildCostLineages(db)
-      rebuildSessionSkillCosts(db)
-      return { status: 'partial', issues: [...issues.values()] }
+    if (scanIsAuthoritative) {
+      // One parameter however many sessions there are: SQLite takes 32,766 at most.
+      const seen = JSON.stringify([...seenSessionIds])
+      const isGone = 'session_id NOT IN (SELECT value FROM json_each(?))'
+      // With no session left, no file can stand in for a deleted one.
+      if (seenSessionIds.size > 0) {
+        const goneRows = (table: string): unknown[] =>
+          db.prepare(`SELECT * FROM ${table} WHERE ${isGone}`).all(seen)
+        append(previousInvocations, goneRows('skill_invocations') as TranscriptInvocation[])
+        append(previousMcpCalls, goneRows('mcp_tool_calls') as McpToolCall[])
+        append(previousTurns, goneRows('turn_usage') as TurnUsageRow[])
+      }
+      // session_cost is deleted before sessions_meta: its FK to sessions_meta has no cascade, so a
+      // parent row can't go first. session_model_cost follows session_cost via cascade.
+      for (const table of [
+        'skill_invocations',
+        'mcp_tool_calls',
+        'turn_usage',
+        'session_cost',
+        'sessions_meta'
+      ])
+        db.prepare(`DELETE FROM ${table} WHERE ${isGone}`).run(seen)
     }
-
-    // session_cost is deleted before sessions_meta: its FK to sessions_meta has no cascade, so a
-    // parent row can't go first. session_model_cost follows session_cost via cascade.
-    if (seenSessionIds.size === 0) {
-      db.prepare('DELETE FROM skill_invocations').run()
-      db.prepare('DELETE FROM mcp_tool_calls').run()
-      db.prepare('DELETE FROM turn_usage').run()
-      db.prepare('DELETE FROM session_cost').run()
-      db.prepare('DELETE FROM sessions_meta').run()
-    } else {
-      const placeholders = [...seenSessionIds].map(() => '?').join(', ')
-      previousInvocations.push(
-        ...(db
-          .prepare(`SELECT * FROM skill_invocations WHERE session_id NOT IN (${placeholders})`)
-          .all(...seenSessionIds) as TranscriptInvocation[])
-      )
-      previousMcpCalls.push(
-        ...(db
-          .prepare(`SELECT * FROM mcp_tool_calls WHERE session_id NOT IN (${placeholders})`)
-          .all(...seenSessionIds) as McpToolCall[])
-      )
-      previousTurns.push(
-        ...(db
-          .prepare(`SELECT * FROM turn_usage WHERE session_id NOT IN (${placeholders})`)
-          .all(...seenSessionIds) as TurnUsageRow[])
-      )
-      db.prepare(`DELETE FROM skill_invocations WHERE session_id NOT IN (${placeholders})`).run(
-        ...seenSessionIds
-      )
-      db.prepare(`DELETE FROM mcp_tool_calls WHERE session_id NOT IN (${placeholders})`).run(
-        ...seenSessionIds
-      )
-      db.prepare(`DELETE FROM turn_usage WHERE session_id NOT IN (${placeholders})`).run(
-        ...seenSessionIds
-      )
-      db.prepare(`DELETE FROM session_cost WHERE session_id NOT IN (${placeholders})`).run(
-        ...seenSessionIds
-      )
-      db.prepare(`DELETE FROM sessions_meta WHERE session_id NOT IN (${placeholders})`).run(
-        ...seenSessionIds
-      )
-    }
+    onStep()
     reconcileReplayedRows(
       previousInvocations,
       parsedInvocations,
-      unchangedSources,
-      replayedInvocations
+      indexedSources,
+      replayedInvocations,
+      onStep
     )
-    reconcileReplayedRows(previousMcpCalls, parsedMcpCalls, unchangedSources, replayedMcpCalls)
-    reconcileReplayedTurns(db, previousTurns, parsedTurns, unchangedSources, insertTurn)
+    reconcileReplayedRows(
+      previousMcpCalls,
+      parsedMcpCalls,
+      indexedSources,
+      replayedMcpCalls,
+      onStep
+    )
+    reconcileReplayedTurns(db, previousTurns, parsedTurns, indexedSources, insertTurn, onStep)
+    onStep()
     rebuildCostLineages(db)
+    onStep()
     rebuildSessionSkillCosts(db)
+    onStep()
     assertConfigRootAvailable()
-    return { status: 'complete' }
+    return scanIsAuthoritative
+      ? { status: 'complete' }
+      : { status: 'partial', issues: [...issues.values()] }
   })
-
-  return runScan()
+  return settle()
 }

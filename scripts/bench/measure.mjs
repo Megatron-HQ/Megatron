@@ -25,7 +25,7 @@ import { repeat, summarize } from './statistics.mjs'
 const { modules, root, size, runs, resultFile } = JSON.parse(process.argv[2])
 const load = (name) => import(pathToFileURL(join(modules, `${name}.mjs`)).href)
 const [
-  { SCAN_DEADLINE_MS, SCAN_HEAP_LIMIT_MB, startScanWorker },
+  { SCAN_HEAP_LIMIT_MB, SCAN_TIME_LIMITS, startScanWorker },
   { MAX_DIRECTORY_ENTRIES, claudeConfig, grantPath, setClaudeConfig },
   { currentConfigDirectory },
   { openIndex },
@@ -64,8 +64,8 @@ const [
   ].map(load)
 )
 
-// Far past Megatron's own deadline, so a scan that would miss it is timed rather than cut off.
-const MEASURING_DEADLINE_MS = 10 * 60_000
+// Far past Megatron's own limits, so a scan that would miss them is timed rather than cut off.
+const MEASURING_DEADLINE_MS = 30 * 60_000
 const MEMORY_POLL_MS = 20
 const LOAD_SAMPLE_MS = 1_000
 const BYTES_PER_MB = 1024 * 1024
@@ -163,7 +163,7 @@ async function scan(folders, profile, { watchMemory = false } = {}) {
       previousProjects: profile.catalog.projects,
       projectIdentity: profile.identity.snapshot()
     },
-    MEASURING_DEADLINE_MS,
+    { idleMs: MEASURING_DEADLINE_MS, totalMs: MEASURING_DEADLINE_MS },
     (message) => {
       if (message.type === 'source-started') sourceStartedAt = performance.now()
       else sources[message.source.name] = performance.now() - sourceStartedAt
@@ -493,7 +493,7 @@ writeFileSync(
   resultFile,
   JSON.stringify({
     ...result,
-    limits: { deadlineMs: SCAN_DEADLINE_MS, heapMb: SCAN_HEAP_LIMIT_MB },
+    limits: { ...SCAN_TIME_LIMITS, heapMb: SCAN_HEAP_LIMIT_MB },
     runtime: {
       electron: process.versions.electron,
       node: process.versions.node,
