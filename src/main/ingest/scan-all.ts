@@ -31,23 +31,57 @@ export function markDatabaseLoaded(databaseLoaded: Int32Array): void {
   Atomics.notify(databaseLoaded, 0)
 }
 
+// The worker counts its steps in shared memory, as `steps` in its workerData: a step costs nothing
+// that way, where a message for each would flood the main process.
+export function markStep(steps: Int32Array): void {
+  Atomics.add(steps, 0, 1)
+}
+
+// Time is counted in checks rather than read from a clock, so a computer that slept, or a main
+// process that was busy, comes back to one late check instead of a scan that looks stuck.
+function watchProgress(steps: Int32Array, limits: ScanTimeLimits, stop: () => void): () => void {
+  const checkEveryMs = limits.idleMs / PROGRESS_CHECKS_PER_IDLE_LIMIT
+  const maximumChecks = Math.ceil(limits.totalMs / checkEveryMs)
+  let seenSteps = 0
+  let checks = 0
+  let checksWithoutStep = 0
+  const timer = setInterval(() => {
+    const currentSteps = Atomics.load(steps, 0)
+    checks++
+    checksWithoutStep = currentSteps === seenSteps ? checksWithoutStep + 1 : 0
+    seenSteps = currentSteps
+    if (checksWithoutStep < PROGRESS_CHECKS_PER_IDLE_LIMIT && checks < maximumChecks) return
+    clearInterval(timer)
+    stop()
+  }, checkEveryMs)
+  return () => clearInterval(timer)
+}
+
 // Loading takes milliseconds; the caps only keep a stuck worker from holding up a folder change
 // or the app's exit.
 const CANCEL_LOAD_WAIT_MS = 5_000
 const EXIT_LOAD_WAIT_MS = 1_000
+export interface ScanTimeLimits {
+  // Without a step the worker is stuck: a very large history takes minutes, but never stops moving.
+  idleMs: number
+  // Whatever progress it reports, so an endless input can't hold the worker.
+  totalMs: number
+}
 // Measured against large histories in docs/performance.md.
-export const SCAN_DEADLINE_MS = 60_000
+export const SCAN_TIME_LIMITS: ScanTimeLimits = { idleMs: 60_000, totalMs: 10 * 60_000 }
 export const SCAN_HEAP_LIMIT_MB = 384
+const PROGRESS_CHECKS_PER_IDLE_LIMIT = 6
 
 export function startScanWorker(
   entry: string | URL,
   input: object,
-  timeoutMs = SCAN_DEADLINE_MS,
+  limits: ScanTimeLimits = SCAN_TIME_LIMITS,
   onProgress: (progress: ScanWorkerProgress) => void = () => undefined
 ): ScanWorkerTask {
   const databaseLoaded = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
+  const steps = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
   const worker = new Worker(entry, {
-    workerData: { ...input, databaseLoaded },
+    workerData: { ...input, databaseLoaded, steps },
     resourceLimits: {
       maxOldGenerationSizeMb: SCAN_HEAP_LIMIT_MB,
       maxYoungGenerationSizeMb: 32,
@@ -104,21 +138,19 @@ export function startScanWorker(
       }
     })
   })
-  const timer = setTimeout(async () => {
+  const stopWatching = watchProgress(steps, limits, async () => {
     finished = true
     await worker.terminate()
     rejectTask(failure('Scan time limit reached', 'timeout'))
-  }, timeoutMs)
-  void result.then(
-    () => clearTimeout(timer),
-    () => clearTimeout(timer)
-  )
+  })
+  void result.then(stopWatching, stopWatching)
   return {
     result,
     async cancel() {
-      clearTimeout(timer)
+      stopWatching()
       finished = true
-      await Atomics.waitAsync(databaseLoaded, 0, 0, Math.min(timeoutMs, CANCEL_LOAD_WAIT_MS)).value
+      await Atomics.waitAsync(databaseLoaded, 0, 0, Math.min(limits.idleMs, CANCEL_LOAD_WAIT_MS))
+        .value
       await worker.terminate()
       rejectTask(new Error('Scan cancelled after folder permissions changed'))
     },

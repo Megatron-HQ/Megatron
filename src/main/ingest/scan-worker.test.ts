@@ -12,7 +12,7 @@ const api = scans as typeof scans & {
   startScanWorker: (
     entry: URL,
     input: object,
-    timeoutMs?: number
+    limits?: scans.ScanTimeLimits
   ) => { result: Promise<ScanSummary>; cancel: () => Promise<void> }
   createScanController: (
     start: () => { result: Promise<ScanSummary>; cancel: () => Promise<void> }
@@ -27,6 +27,9 @@ const idleTask: scans.ScanWorkerTask = {
   cancel: async () => undefined,
   waitForDatabaseLoad: () => undefined
 }
+
+const within = (totalMs: number): scans.ScanTimeLimits => ({ idleMs: totalMs, totalMs })
+const wait = 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)'
 
 describe('isolated scans', () => {
   it('settles active and queued requests on suspension and starts once after resume', async () => {
@@ -164,7 +167,7 @@ describe('isolated scans', () => {
       while (true) {}
     `),
       {},
-      500
+      within(500)
     )
     await expect(task.result).rejects.toMatchObject({
       summary: {
@@ -364,7 +367,7 @@ describe('isolated scans', () => {
   })
 
   it('stops a worker that never finishes loading its database module', async () => {
-    const task = api.startScanWorker(workerUrl('while(true) {}'), {}, 200)
+    const task = api.startScanWorker(workerUrl('while(true) {}'), {}, within(200))
     const cancelled = expect(task.result).rejects.toThrow('Scan cancelled')
     await task.cancel()
     await cancelled
@@ -410,7 +413,7 @@ describe('isolated scans', () => {
       while (true) {}
     `),
       {},
-      500
+      within(500)
     )
     await expect(task.result).rejects.toMatchObject({
       summary: {
@@ -423,8 +426,61 @@ describe('isolated scans', () => {
   })
 
   it('terminates a worker that exceeds its time budget', async () => {
-    const task = api.startScanWorker(workerUrl('while(true) {}'), {}, 100)
+    const task = api.startScanWorker(workerUrl('while(true) {}'), {}, within(100))
     await expect(task.result).rejects.toThrow(/time limit/)
+  })
+
+  it('lets a scan that keeps making progress run past the idle limit', async () => {
+    const task = api.startScanWorker(
+      workerUrl(`
+      import { parentPort, workerData } from 'node:worker_threads';
+      for (let step = 0; step < 60; step++) { Atomics.add(workerData.steps, 0, 1); ${wait}; }
+      parentPort.postMessage({ outcome: 'complete', sources: [], completedAt: 'done' });
+    `),
+      {},
+      { idleMs: 400, totalMs: 20_000 }
+    )
+    expect(await task.result).toMatchObject({ outcome: 'complete' })
+  })
+
+  it('stops a scan that made progress and then got stuck', async () => {
+    const task = api.startScanWorker(
+      workerUrl(`
+      import { workerData } from 'node:worker_threads';
+      for (let step = 0; step < 5; step++) { Atomics.add(workerData.steps, 0, 1); ${wait}; }
+      while (true) {}
+    `),
+      {},
+      { idleMs: 300, totalMs: 60_000 }
+    )
+    await expect(task.result).rejects.toThrow(/time limit/)
+  })
+
+  it('stops a scan that never ends, whatever progress it reports', async () => {
+    const task = api.startScanWorker(
+      workerUrl(`
+      import { workerData } from 'node:worker_threads';
+      while (true) { Atomics.add(workerData.steps, 0, 1); ${wait}; }
+    `),
+      {},
+      { idleMs: 200, totalMs: 600 }
+    )
+    await expect(task.result).rejects.toThrow(/time limit/)
+  })
+
+  // A computer that slept, or a busy main process, wakes to one late check, not to a lost minute.
+  it('does not count the time this thread was blocked against a scan', async () => {
+    const task = api.startScanWorker(
+      workerUrl(`
+      import { parentPort, workerData } from 'node:worker_threads';
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+      parentPort.postMessage({ outcome: 'complete', sources: [], completedAt: 'done' });
+    `),
+      {},
+      within(1000)
+    )
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200)
+    expect(await task.result).toMatchObject({ outcome: 'complete' })
   })
 
   it('surfaces worker crashes rather than reporting a complete scan', async () => {

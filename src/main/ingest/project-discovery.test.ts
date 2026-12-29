@@ -135,6 +135,17 @@ describe('hidden projects', () => {
     }
   })
 
+  it('reports a step for every folder it enters', () => {
+    const countSteps = (): number => {
+      let steps = 0
+      discoverProjects([root], [], undefined, undefined, undefined, undefined, () => steps++)
+      return steps
+    }
+    const before = countSteps()
+    for (const name of ['a', 'b', 'c']) mkdirSync(join(root, name))
+    expect(countSteps()).toBe(before + 3)
+  })
+
   it('leaves out a hidden folder, the projects inside it, and their skill roots', () => {
     const result = discoverProjects([root], [], undefined, undefined, [hidden])
 
