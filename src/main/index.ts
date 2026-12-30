@@ -44,6 +44,13 @@ import {
 } from './db'
 import { removeLeftovers } from './usage-archive-files'
 import { createArchiveReadGate } from './archive-read-gate'
+import { createUsageReader } from './usage-reader'
+import {
+  createUsageAnswers,
+  mcpCommandLookup,
+  type UsageReadRequest,
+  type UsageReadResult
+} from './usage-reads'
 import { startArchiveTask, type ArchiveRequest, type ArchiveResult } from './usage-archive-tasks'
 import { createUsageHistory, suggestedBackupPath } from './usage-history-service'
 import { mergeProjectFolders } from './support-report'
@@ -53,14 +60,7 @@ import { createScanRecord } from './scan-record'
 import { probeClaudeCli } from './claude-probe'
 import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
-import {
-  getUsageOverviewData,
-  getProjectUsageCalendar,
-  getProjectUsageDay,
-  usageProjectCatalog,
-  usageSessionPaths,
-  readClaudeAppChats
-} from './usage-projects'
+import { usageProjectCatalog, usageSessionPaths, readClaudeAppChats } from './usage-projects'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
 import { createProjectIdentity } from './project-identity'
 import { createScanSession, type ScanUrgency } from './scan-session'
@@ -74,7 +74,6 @@ import { claimSingleInstance } from './single-instance'
 import { ownedDataFolder, separateDevDataFolder } from './data-folder'
 import {
   deleteSkillsForProjectRoot,
-  getContextBudget,
   getLintFindingsForSkill,
   getPluginDetail,
   getSkillById,
@@ -82,14 +81,12 @@ import {
   getSkillInvocationSlice,
   getSkillUsageDetail,
   listPlugins,
-  listSkills,
   recordedProjectPaths
 } from './db/queries'
 import {
   allowedLinkTargetSync,
   canonicalGrantPath,
   claudeConfig,
-  executableStatusSync,
   getGrantedPaths,
   isPathAllowed,
   isWithinGrant,
@@ -138,7 +135,6 @@ import { latestContextBaseline, mcpDefinitionTokens, measureContextBaseline } fr
 import { composeContextBudget } from './skill-listing-budget'
 import {
   getMcpServerDetail,
-  listMcpServers,
   findMcpDeclaration,
   mcpActionTarget,
   mcpAddConflict,
@@ -151,7 +147,6 @@ import {
 import { mcpActionsIdle, runMcpAction, runningMcpChanges } from './mcp-actions'
 import { parseMcpAddInput } from './mcp-add'
 import { createMcpActionService } from './mcp-action-service'
-import { getMcpUsageStats } from './db/mcp-usage'
 import {
   checkMcpConnections,
   checkMcpServer,
@@ -159,9 +154,7 @@ import {
   latestMcpChecks,
   mcpCheckFolder
 } from './mcp-status'
-import { findStaleSkillIds, usageDataTrusted } from './db/stale-skills'
-import { usageHistorySince } from './db/known-calls'
-import { createCommandLookup, type CommandLookup } from './command-lookup'
+import { usageDataTrusted } from './db/stale-skills'
 import { sanitizeProjectFolders } from './ingest/project-discovery'
 import { readSkillFiles, readSkillMd } from './skill-files'
 import { openSafeExternal } from './shell'
@@ -448,6 +441,25 @@ async function runArchiveTask<Request extends ArchiveRequest>(
 const readArchive = <Request extends Extract<ArchiveRequest, { task: 'health' | 'contents' }>>(
   request: Request
 ): Promise<ArchiveResult<Request>> => archiveReads.read(() => runArchiveTask(request))
+// The window's slow reads (usage-reads.ts).
+const usageReader = createUsageReader(join(import.meta.dirname, 'usage-read-worker.js'), () => ({
+  // Opening them here first creates or rebuilds both files.
+  databasePath: getDb().name,
+  archivePath: usageArchivePath()
+}))
+const answerUsageRead = createUsageAnswers(() => ({ index: getDb(), archive: getUsageArchive }))
+// A read the worker can't answer blocks the window for a moment rather than leaving it empty.
+const readUsage = <Name extends UsageReadRequest['read']>(
+  request: UsageReadRequest<Name>
+): Promise<UsageReadResult<Name>> =>
+  archiveReads.read(async () => {
+    try {
+      return await usageReader.read(request)
+    } catch (error) {
+      console.error('[usage-reads] answered on the main process', error)
+      return answerUsageRead(request)
+    }
+  })
 const usageHistory = createUsageHistory({
   archivePath: usageArchivePath,
   privateDirectory: app.getPath('userData'),
@@ -462,6 +474,7 @@ const usageHistory = createUsageHistory({
   holdScans: async () => {
     const releaseScans = await scans.hold()
     const releaseReads = await archiveReads.hold()
+    await usageReader.close()
     return () => {
       releaseReads()
       releaseScans()
@@ -479,16 +492,6 @@ const usageHistory = createUsageHistory({
   changed: () => void scanAndNotify('announce', true),
   reportProblem: problems.report
 })
-
-// The mcp-command-not-found lint's PATH lookup (docs/mcp-servers.md, Lint). Fresh for each read,
-// so a command installed since the last one is found; it memoizes within that read.
-function mcpCommandLookup(): (program: string) => CommandLookup {
-  return createCommandLookup({
-    environment: process.env,
-    platform: process.platform,
-    statusOf: executableStatusSync
-  })
-}
 
 async function scanAndNotify(
   urgency: ScanUrgency = 'announce',
@@ -719,25 +722,20 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  secureIpc.handle(IPC_CHANNELS.listSkills, (): SkillsListResult => {
-    // One identity for both sides, so invocations and opportunity agree on every Worktree.
-    const identity = projectIdentity.identity()
-    const skills = listSkills(getDb(), identity)
-    const staleIds = usageDataTrusted(usageSourceStatus)
-      ? findStaleSkillIds(getDb(), getUsageArchive(), skills, identity)
-      : new Set<number>()
+  secureIpc.handle(IPC_CHANNELS.listSkills, async (): Promise<SkillsListResult> => {
+    // Taken before the read: a scan that ends meanwhile must not make older rows look final.
+    const scan = { scanComplete, scanSummary, scanActivity: scanSession.current() }
+    const { skills, budget, usesSince } = await readUsage({
+      read: 'skills',
+      identity: projectIdentity.snapshot(),
+      usageTrusted: usageDataTrusted(usageSourceStatus)
+    })
     return {
-      skills: skills.map((skill) => ({ ...skill, stale: staleIds.has(skill.id) })),
-      scanComplete,
-      scanSummary,
-      scanActivity: scanSession.current(),
+      ...scan,
+      skills,
       // Reads the last /context run only; the skills list never starts one.
-      contextBudget: composeContextBudget(
-        getContextBudget(getDb()),
-        latestContextBaseline(),
-        skills
-      ),
-      usesSince: usageHistorySince(getDb())
+      contextBudget: composeContextBudget(budget, latestContextBaseline(), skills),
+      usesSince
     }
   })
 
@@ -980,7 +978,7 @@ app.whenReady().then(() => {
   )
 
   secureIpc.handle(IPC_CHANNELS.listMcpServers, () =>
-    listMcpServers(getDb(), latestMcpChecks().general, mcpCommandLookup())
+    readUsage({ read: 'mcp-servers', check: latestMcpChecks().general })
   )
 
   // Starts the user's MCP servers, so it runs only on request (docs/mcp-servers.md, Live check).
@@ -1118,14 +1116,11 @@ app.whenReady().then(() => {
   )
 
   // Composes like skills:list — the renderer polls until scanComplete.
-  secureIpc.handle(IPC_CHANNELS.usageOverview, () => {
-    const now = new Date()
-    const db = getDb()
-    return {
-      ...getUsageOverviewData(db, getUsageArchive(), projectIdentity.identity(), now),
-      scanComplete: usageComplete || scanComplete,
-      scanSummary
-    }
+  secureIpc.handle(IPC_CHANNELS.usageOverview, async () => {
+    // Taken before the read, as in skills:list.
+    const scan = { scanComplete: usageComplete || scanComplete, scanSummary }
+    const overview = await readUsage({ read: 'overview', identity: projectIdentity.snapshot() })
+    return { ...overview, ...scan }
   })
 
   // Neither touches the index: /context runs the CLI from Megatron's own data folder, and the
@@ -1144,10 +1139,10 @@ app.whenReady().then(() => {
   secureIpc.handle(IPC_CHANNELS.usageRecordedRequest, () => findNewestRecordedRequest())
 
   secureIpc.handle(IPC_CHANNELS.usageCalendar, (_event, year: number) =>
-    getProjectUsageCalendar(getUsageArchive(), year, projectIdentity.identity())
+    readUsage({ read: 'calendar', year, identity: projectIdentity.snapshot() })
   )
   secureIpc.handle(IPC_CHANNELS.usageDay, (_event, date: string) =>
-    getProjectUsageDay(getUsageArchive(), date, projectIdentity.identity())
+    readUsage({ read: 'day', date, identity: projectIdentity.snapshot() })
   )
   secureIpc.handle(IPC_CHANNELS.usageHistoryStatus, () => usageHistory.status())
   secureIpc.handle(IPC_CHANNELS.backUpUsageHistory, (event) =>
@@ -1209,7 +1204,7 @@ app.whenReady().then(() => {
 
   // Apart from usage:overview, which polls during a scan and needn't build the MCP snapshot.
   secureIpc.handle(IPC_CHANNELS.usageMcp, () =>
-    getMcpUsageStats(getDb(), projectIdentity.identity())
+    readUsage({ read: 'mcp-usage', identity: projectIdentity.snapshot() })
   )
 
   secureIpc.on(IPC_CHANNELS.getInitialSection, (event) => {
@@ -1434,6 +1429,7 @@ app.on('before-quit', (event) => {
 app.on('quit', () => {
   scans.waitForDatabaseLoad()
   for (const task of archiveTasks) task.waitForDatabaseLoad()
+  usageReader.waitForDatabaseLoad()
 })
 
 // In this file you can include the rest of your app's specific main process

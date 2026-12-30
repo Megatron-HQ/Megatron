@@ -151,6 +151,7 @@ e2eTest('restores only the backup its question described', { prepare }, async (s
     damageArchive(fixture)
     deleteClaudeHistory(fixture)
   })
+  session.historyIsDamaged = true
   const { window } = session
   await session.chooseInFolderPicker(backupPath(fixture))
   await openSection(window, 'Usage')
@@ -196,6 +197,7 @@ const keptDamagedFile = (fixture) => {
 e2eTest('says the history is damaged, and starts fresh', { prepare }, async (session) => {
   const { fixture } = session
   await restart(session, damageArchive)
+  session.historyIsDamaged = true
   const { window } = session
   await openSection(window, 'Usage')
   await text(window, 'Your usage history file is damaged').waitFor()
@@ -219,6 +221,7 @@ e2eTest('restores a backup over a damaged history', { prepare }, async (session)
     damageArchive(fixture)
     deleteClaudeHistory(fixture)
   })
+  session.historyIsDamaged = true
   const { window } = session
   await session.chooseInFolderPicker(backupPath(fixture))
   await openSection(window, 'Usage')

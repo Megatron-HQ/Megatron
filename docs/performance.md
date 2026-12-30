@@ -27,7 +27,7 @@ The results are printed as a table and saved as JSON in `.bench/`, which git ign
 | Old archives | A year of history is made by copying archived rows back in time, not by writing a year of transcripts                                                              | Claude Code prunes transcripts after about 30 days and the archive never does, so this is what a long-time user has. A new archive column fails the copy until `age-archive.mjs` names it |
 | Budgets      | Twice the Windows baseline's median, rounded. A scan that has no baseline yet gets the 10-minute limit                                                             | The small size's median first scan moved by 50% between two runs on one computer. Twice still catches a change in how the work grows, which is what this is for                           |
 | CI           | Runs the small size on both systems, reports in the job summary, and never fails the build                                                                         | A shared runner's speed varies too much for a time to block a merge                                                                                                                       |
-| Renderer     | Not measured                                                                                                                                                       | There is no reliable number without a visible window. The main process's query time is what freezes the window, and that is measured                                                      |
+| Renderer     | Not measured                                                                                                                                                       | There is no reliable number without a visible window. The query time behind each request is measured instead                                                                              |
 
 ## When to run it, and when to rerun
 
@@ -52,7 +52,13 @@ an earlier run took 81 s for the first scan.
 The rows "Rescan, old" and "Shares rebuilt, old" and the old heap are from 2026-12-29, after #167, with
 other programs using 9 to 62% of the processor. At 10,000 sessions they come from two scans under the
 app's own limits: the one that first gave the old sessions their shares took 186 s, the next 61 s. The
-full rebuild there was timed on its own, on an invented archive with about as many responses.
+full rebuild there was timed on its own, on an invented archive with about as many responses. "Usage calendar, old" is from the same day, after
+#169.
+
+The slow requests run in a worker (`usage-read-worker.ts`, #169), so their time is how long a panel
+waits, not how long the window freezes. With 120,000 archived sessions, a main
+thread that only waited for the worker was never blocked for more than 54 ms, while the overview
+itself took 5 to 26 s, depending on what else the computer was doing.
 
 | Measured                      | Key                                | 100 sessions | 1,000 sessions | 10,000 sessions   |
 | ----------------------------- | ---------------------------------- | ------------ | -------------- | ----------------- |
@@ -65,7 +71,7 @@ full rebuild there was timed on its own, on an invented archive with about as ma
 | Shares rebuilt, old           | `query.oldArchive.shareRebuild`    | 393 ms       | 6.0 s          | 86 s              |
 | Skills list, old              | `query.oldArchive.skillsList`      | 12 ms        | 129 ms         | 2.6 s             |
 | Usage overview, old           | `query.oldArchive.usageOverview`   | 69 ms        | 841 ms         | 13.4 s            |
-| Usage calendar, old           | `query.oldArchive.usageCalendar`   | 57 ms        | 687 ms         | 8.3 s             |
+| Usage calendar, old           | `query.oldArchive.usageCalendar`   | 22 ms        | 179 ms         | 2.1 s             |
 | Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.3 s             |
 | MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.6 s             |
 | Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 551 ms            |
@@ -76,8 +82,8 @@ full rebuild there was timed on its own, on an invented archive with about as ma
 
 2026-12-27, **GitHub Actions runner**, a virtual Apple M1 with 3 cores and 7 GB. The runner was over
 90% busy and under 500 MB of memory was free, so read this as "a Mac stays well inside the budgets",
-not as what a Mac can do. The 10,000-session size has not been run on a Mac, and "Rescan, old" is from
-before #167.
+not as what a Mac can do. The 10,000-session size has not been run on a Mac, and "Rescan, old" and
+"Usage calendar, old" are from before #167 and #169.
 
 | Measured            | 100 sessions | 1,000 sessions |
 | ------------------- | ------------ | -------------- |
@@ -106,7 +112,7 @@ In milliseconds. `scripts/bench/bench.test.mjs` fails when this table and `budge
 | `query.oldArchive.shareRebuild`    | 500          | 9,000          |                 |
 | `query.oldArchive.skillsList`      | 30           | 260            |                 |
 | `query.oldArchive.usageOverview`   | 150          | 1,700          |                 |
-| `query.oldArchive.usageCalendar`   | 120          | 1,400          |                 |
+| `query.oldArchive.usageCalendar`   | 50           | 360            |                 |
 | `query.oldArchive.usageMcp`        | 25           | 280            |                 |
 | `query.oldArchive.mcpList`         | 25           | 350            |                 |
 | `query.oldArchive.projectMatching` | 10           | 70             |                 |

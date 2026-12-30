@@ -72,6 +72,7 @@ test('allows compiled runtime files and production dependencies', () => {
       '/out/main/index.js',
       '/out/main/scan-worker.js',
       '/out/main/usage-archive-worker.js',
+      '/out/main/usage-read-worker.js',
       '/out/preload/index.cjs',
       '/out/renderer/index.html',
       '/node_modules/yaml/package.json',
@@ -90,6 +91,20 @@ test('rejects a package without the worker that backs up and restores usage hist
         '/package.json'
       ]),
     /Missing runtime file: out\/main\/usage-archive-worker\.js/
+  )
+})
+test('rejects a package without the worker that reads usage for the window', () => {
+  assert.throws(
+    () =>
+      validateArchiveEntries([
+        '/out/main/index.js',
+        '/out/main/scan-worker.js',
+        '/out/main/usage-archive-worker.js',
+        '/out/preload/index.cjs',
+        '/out/renderer/index.html',
+        '/package.json'
+      ]),
+    /Missing runtime file: out\/main\/usage-read-worker\.js/
   )
 })
 test('rejects developer files and sensitive files even below a permitted directory', () => {

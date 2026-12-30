@@ -42,6 +42,7 @@ export function validateArchiveEntries(entries) {
     'out/main/index.js',
     'out/main/scan-worker.js',
     'out/main/usage-archive-worker.js',
+    'out/main/usage-read-worker.js',
     'out/preload/index.cjs',
     'out/renderer/index.html',
     'package.json'

@@ -246,30 +246,107 @@ function historyMonths(days: ContributionDay[]): HistoryMonth[] {
   })
 }
 
-function historyProjects(db: Database.Database, start: Date, end: Date): HistoryProject[] {
-  const rows = db
-    .prepare(
-      `SELECT project, CAST(strftime('%m',typed_at,'localtime') AS INTEGER) AS month,
-      SUM(copies) AS count FROM history_prompts
-      WHERE typed_at >= ? AND typed_at < ? AND is_slash_command=0
-      GROUP BY project, month`
-    )
-    .all(start.toISOString(), end.toISOString()) as Array<{
-    project: string
-    month: number
-    count: number
-  }>
-  const projects = new Map<string, HistoryProject>()
-  for (const row of rows) {
-    const project = projects.get(row.project) ?? {
-      project: row.project,
-      total: 0,
-      byMonth: Array<number>(MONTHS_PER_YEAR).fill(0)
-    }
-    project.byMonth[row.month - 1] = row.count
-    project.total += row.count
-    projects.set(row.project, project)
+interface LocalDay {
+  date: string
+  weekday: number
+  start: Date
+  end: Date
+}
+interface ProjectPrompts {
+  project: string
+  count: number
+}
+
+// Day limits come from JavaScript, whatever the length of the day or the offset. Asking SQLite for the
+// local date of every row took longer than finding the rows between two limits through the index.
+function localDaysOf(year: number, now: Date): LocalDay[] {
+  const days: LocalDay[] = []
+  for (
+    let cursor = new Date(year, 0, 1);
+    cursor.getFullYear() === year;
+    cursor = nextLocalMidnight(cursor)
+  ) {
+    const date = localDate(cursor)
+    days.push({ date, weekday: cursor.getDay(), ...dayBounds(date, now) })
   }
+  return days
+}
+
+// Newest first, with this year always among them.
+function recordedYears(db: Database.Database, now: Date): number[] {
+  const columns = [
+    ['history_prompts', 'typed_at'],
+    ['history_token_shares', 'allocated_at']
+  ]
+  const earliest = columns
+    .map(([table, column]) =>
+      db.prepare(`SELECT MIN(${column}) FROM ${table} WHERE ${column} >= '1970'`).pluck().get()
+    )
+    .filter((stamp) => stamp !== null)
+    .map((stamp) => new Date(stamp as string).getFullYear())
+  const hasRows = columns.map(([table, column]) =>
+    db
+      .prepare(`SELECT EXISTS (SELECT 1 FROM ${table} WHERE ${column} >= ? AND ${column} < ?)`)
+      .pluck()
+  )
+  const thisYear = now.getFullYear()
+  const years = [thisYear]
+  for (let year = thisYear - 1; year >= Math.min(...earliest); year--) {
+    const limits = [new Date(year, 0, 1).toISOString(), new Date(year + 1, 0, 1).toISOString()]
+    if (hasRows.some((query) => query.get(...limits) === 1)) years.push(year)
+  }
+  return years
+}
+
+// Prompts per project on each day that has any, slash commands left out.
+function promptsByDay(db: Database.Database, days: LocalDay[]): Map<string, ProjectPrompts[]> {
+  const select = db.prepare(
+    `SELECT project, SUM(copies) AS count FROM history_prompts
+     WHERE typed_at >= ? AND typed_at < ? AND is_slash_command=0 GROUP BY project`
+  )
+  const byDay = new Map<string, ProjectPrompts[]>()
+  for (const { date, start, end } of days) {
+    if (start >= end) continue
+    const projects = select.all(start.toISOString(), end.toISOString()) as ProjectPrompts[]
+    if (projects.length > 0) byDay.set(date, projects)
+  }
+  return byDay
+}
+
+const sumPrompts = (projects: ProjectPrompts[]): number =>
+  projects.reduce((sum, { count }) => sum + count, 0)
+
+function tokensByDay(db: Database.Database, days: LocalDay[]): Map<string, TokenCounts> {
+  const select = db.prepare(
+    `SELECT COUNT(*) AS responses, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+       SUM(cache_read_tokens) AS cacheRead, SUM(cache_creation_tokens) AS cacheWrite
+     FROM history_token_shares WHERE allocated_at >= ? AND allocated_at < ?`
+  )
+  const byDay = new Map<string, TokenCounts>()
+  for (const { date, start, end } of days) {
+    if (start >= end) continue
+    const { responses, ...tokens } = select.get(
+      start.toISOString(),
+      end.toISOString()
+    ) as TokenValues & { responses: number }
+    if (responses > 0) byDay.set(date, sumTokens([tokens]))
+  }
+  return byDay
+}
+
+function historyProjects(byDay: Map<string, ProjectPrompts[]>): HistoryProject[] {
+  const projects = new Map<string, HistoryProject>()
+  for (const [date, prompts] of byDay)
+    for (const { project, count } of prompts) {
+      const entry = projects.get(project) ?? {
+        project,
+        total: 0,
+        byMonth: Array<number>(MONTHS_PER_YEAR).fill(0)
+      }
+      entry.byMonth[Number(date.slice(5, 7)) - 1] += count
+      entry.total += count
+      projects.set(project, entry)
+    }
   return [...projects.values()].sort(
     (a, b) => b.total - a.total || a.project.localeCompare(b.project)
   )
@@ -281,60 +358,29 @@ export function getUsageCalendar(
   now: Date = new Date()
 ): UsageCalendar {
   if (!Number.isInteger(year) || year < 1970 || year > 9999) throw new Error('Invalid history year')
-  const start = new Date(year, 0, 1)
-  const end = new Date(year + 1, 0, 1)
-  const asOf = new Date(Math.min(end.getTime(), now.getTime() + 1))
-  const prompts = db
-    .prepare(
-      `SELECT strftime('%Y-%m-%d',typed_at,'localtime') AS date,
-      SUM(CASE WHEN is_slash_command=0 THEN copies ELSE 0 END) AS count FROM history_prompts
-      WHERE typed_at >= ? AND typed_at < ? GROUP BY date`
-    )
-    .all(start.toISOString(), asOf.toISOString()) as Array<{ date: string; count: number }>
-  const byDate = new Map(prompts.map((day) => [day.date, day.count]))
-  const tokensByDate = new Map<string, TokenRow[]>()
-  for (const row of tokenRows(db, start, asOf)) {
-    const key = localDate(new Date(row.allocated_at))
-    const rows = tokensByDate.get(key) ?? []
-    rows.push(row)
-    tokensByDate.set(key, rows)
-  }
+  const localDays = localDaysOf(year, now)
+  const prompts = promptsByDay(db, localDays)
+  const tokens = tokensByDay(db, localDays)
   const ranges = db
     .prepare('SELECT * FROM history_coverage ORDER BY start_at')
     .all() as CoverageRange[]
-  const days: ContributionDay[] = []
-  const cursor = new Date(start)
-  while (cursor < end) {
-    const date = localDate(cursor)
-    const bounds = dayBounds(date, now)
-    const dayTokens = tokensByDate.get(date) ?? []
-    days.push({
-      date,
-      weekday: cursor.getDay(),
-      count: byDate.get(date) ?? 0,
-      coverage: historyCoverage(bounds.start, bounds.end, ranges, now),
-      tokens: dayTokens.length > 0 ? sumTokens(dayTokens) : null
-    })
-    cursor.setDate(cursor.getDate() + 1)
-  }
-  const recordedYears = db
-    .prepare(
-      `SELECT DISTINCT strftime('%Y', stamp, 'localtime') AS year FROM
-      (SELECT typed_at AS stamp FROM history_prompts UNION SELECT allocated_at AS stamp FROM history_token_shares)
-      WHERE stamp <= ?`
-    )
-    .all(now.toISOString()) as Array<{ year: string }>
-  const years = [...new Set([now.getFullYear(), ...recordedYears.map((row) => Number(row.year))])]
-    .filter((value) => value >= 1970 && value <= now.getFullYear())
-    .sort((a, b) => b - a)
-  const counts = db
-    .prepare(
-      `SELECT SUM(copies) AS count FROM history_prompts
-      WHERE is_slash_command=0 AND typed_at <= ? GROUP BY strftime('%Y-%m-%d',typed_at,'localtime') ORDER BY count`
-    )
-    .all(now.toISOString()) as Array<{ count: number }>
+  const days: ContributionDay[] = localDays.map(({ date, weekday, start, end }) => ({
+    date,
+    weekday,
+    count: sumPrompts(prompts.get(date) ?? []),
+    coverage: historyCoverage(start, end, ranges, now),
+    tokens: tokens.get(date) ?? null
+  }))
+  const years = recordedYears(db, now)
+  // One scale for every year, so the same shade means the same number of prompts in each.
+  const counts = years
+    .flatMap((recorded) => [
+      ...(recorded === year ? prompts : promptsByDay(db, localDaysOf(recorded, now))).values()
+    ])
+    .map(sumPrompts)
+    .sort((a, b) => a - b)
   const thresholds = [0.25, 0.5, 0.75].map(
-    (fraction) => counts[Math.max(0, Math.ceil(counts.length * fraction) - 1)]?.count ?? 1
+    (fraction) => counts[Math.max(0, Math.ceil(counts.length * fraction) - 1)] ?? 1
   )
   return {
     year,
@@ -345,7 +391,7 @@ export function getUsageCalendar(
     activeDays: days.filter((day) => day.count > 0).length,
     summary: summarizeHistory(days),
     months: historyMonths(days),
-    byProject: historyProjects(db, start, asOf)
+    byProject: historyProjects(prompts)
   }
 }
 
