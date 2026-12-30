@@ -16,13 +16,8 @@ import {
   type SessionCounter,
   type TokenColumn
 } from '../ingest/archived-lineages'
-import {
-  coverageEnd,
-  DERIVED_TABLES,
-  rebuildShares,
-  recordCoverage,
-  type CoverageTable
-} from '../ingest/usage-history'
+import { coverageEnd, recordCoverage, type CoverageTable } from '../ingest/usage-history'
+import { DERIVED_TABLES, rebuildShares } from '../ingest/usage-shares'
 
 // How a backup joins the current archive (docs/data-model.md, Backup and restore). Both functions
 // run inside one transaction on the live file, so a failure or a killed process changes nothing.

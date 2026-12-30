@@ -4,7 +4,7 @@
     "scan.unchanged": 2000,
     "scan.oneChanged": 2000,
     "scan.oneDeleted": 2000,
-    "scan.unchangedOldArchive": 3000,
+    "scan.unchangedOldArchive": 2000,
     "query.new.projectDiscovery": 500,
     "query.oldArchive.skillsList": 30,
     "query.oldArchive.usageOverview": 150,
@@ -19,7 +19,7 @@
     "scan.unchanged": 9500,
     "scan.oneChanged": 9500,
     "scan.oneDeleted": 9500,
-    "scan.unchangedOldArchive": 21000,
+    "scan.unchangedOldArchive": 11000,
     "query.new.projectDiscovery": 3000,
     "query.oldArchive.skillsList": 260,
     "query.oldArchive.usageOverview": 1700,
@@ -34,6 +34,6 @@
     "scan.unchanged": 75000,
     "scan.oneChanged": 70000,
     "scan.oneDeleted": 85000,
-    "scan.unchangedOldArchive": 600000
+    "scan.unchangedOldArchive": 130000
   }
 }

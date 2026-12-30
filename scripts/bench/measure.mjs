@@ -59,7 +59,7 @@ const [
     'project-identity',
     'project-discovery',
     'git-repos',
-    'usage-history',
+    'usage-shares',
     'transcript-scanner'
   ].map(load)
 )
@@ -261,7 +261,7 @@ async function repeatScan(count, prepareAndScan) {
 
 function rebuildSharesOf({ index, archive }) {
   const read = new Set(index.prepare('SELECT DISTINCT session_id FROM session_turn').pluck().all())
-  rebuildShares(archive, (sessionId) => read.has(sessionId))
+  rebuildShares(archive, { isRead: (sessionId) => read.has(sessionId) })
 }
 
 // What each request the window makes costs the main process, which can do nothing else meanwhile, and

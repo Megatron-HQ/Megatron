@@ -44,7 +44,7 @@ const MODULES = [
   'ingest/scan-all',
   'ingest/scan-worker',
   'ingest/transcript-scanner',
-  'ingest/usage-history',
+  'ingest/usage-shares',
   'permissions',
   'project-identity',
   'skill-listing-budget',

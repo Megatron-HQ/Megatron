@@ -14,7 +14,7 @@ import { combineArchives, replaceArchive } from './db/archive-merge'
 import { readArchiveActivity } from './db/archive-contents'
 import { openUsageArchive } from './db/usage-archive'
 import { MAX_SAFE_COST_USD } from './ingest/cost-parser'
-import { DERIVED_TABLES } from './ingest/usage-history'
+import { DERIVED_TABLES } from './ingest/usage-shares'
 import {
   ArchiveError,
   archiveHealth,
