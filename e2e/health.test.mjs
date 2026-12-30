@@ -14,11 +14,7 @@ e2eTest(
       writeJson(join(fixture.config, '.claude.json'), {
         mcpServers: { fine: REMOTE, incomplete: { type: 'http' } }
       })
-      writeSkill(
-        join(fixture.config, 'skills', 'broken'),
-        'broken',
-        'A fixture skill. See references/missing.md'
-      )
+      writeSkill(join(fixture.config, 'skills', 'broken'), 'broken', '')
     }
   },
   async (session) => {
@@ -30,6 +26,7 @@ e2eTest(
     assert.equal(update?.resourceName, 'demo')
     assert.equal(update.dismissal, null)
     assert.equal(byRule(report, 'mcp-server-skipped').length, 1)
+    assert.equal(byRule(report, 'missing-description')[0]?.resourceName, 'broken')
     // The fixture has no prompt history, so unused skills can't be judged: said, not hidden.
     assert.equal(report.sources.find(({ name }) => name === 'unused-skills').state, 'not-checked')
     assert.equal(report.contextMeasuredAt, null)

@@ -98,7 +98,7 @@ Rendered markdown in the file viewer has its own scale: h1 20px, h2 16px, h3 14p
 
 ## Layout
 
-A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 56px icon rail switches sections (Skills, Plugins, MCP servers, Usage), with the logo at its head, Settings at its foot, and a project/filter sidebar inside each section. The wordmark and the sidebar toggle sit above the sidebar filters, and the sidebar can collapse to leave the rail alone (see Sidebar collapse). A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
+A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 56px icon rail switches sections (Overview, Skills, Plugins, MCP servers, Usage), with the logo at its head, Settings at its foot, and a project/filter sidebar inside each section. The wordmark and the sidebar toggle sit above the sidebar filters, and the sidebar can collapse to leave the rail alone (see Sidebar collapse). A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
 
 Content is fluid width everywhere except rendered markdown prose (`72ch`). The command palette (`⌘K`) is a modal overlay, not primary navigation, and doesn't reopen the decision against a sidebar search box.
 
@@ -159,6 +159,15 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 ### Usage project lists
 
 Claude app chats (folderless Claude desktop chats) fold into one "Claude app chats (N)" row in every project ranked list and the Project timeline, including the day and hour detail dialogs. It ranks and takes a share like any project, from the sum of its chats. A chevron toggle opens the chats beneath it, indented, as a nested ranked list with its own show-more; each chat's share stays of the whole window. Chats show their title, else "Claude app chat · <local start date>", in plain text (a title can hold `/`), and never their folder path.
+
+### Overview (health findings)
+
+- First on the rail (`LayoutDashboard`), and never where a new user lands: the app opens on the section last used, Skills until then.
+- **Summary**, on the unfiltered page only: one headline with an icon, what wasn't checked under it, then quiet counts that link to their sections and the last scan's age. No score, no charts and no cards: the list is the page.
+- **Headline tones:** success is only for "Nothing needs attention", which needs every source fully read (`docs/health.md`). Findings, "Nothing found in what was checked" and "Checking…" stay ink.
+- **Finding rows** are ledger rows: a disclosure (chevron, severity icon, title, then kind · name · project) with an `xs` outline **Open** beside it. Errors are danger, warnings are warning, and suggestions are ink-muted `Info`, because the info tone means an update and nothing else.
+- Open, a row shows what was found, what to do, when it was checked, then **Acknowledge** (outline) and three **Snooze** lengths (ghost), visible rather than in a menu. Hiding a finding moves focus to the next row and shows a toast with Undo. Back from what a finding opened returns to its row, open and focused.
+- **Sidebar:** Needs attention, then only the types and projects that have findings, then Hidden while something is. A filter whose last finding goes falls back to Needs attention.
 
 ### Rail (section switcher)
 

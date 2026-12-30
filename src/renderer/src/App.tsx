@@ -17,6 +17,8 @@ import { useScanBanner } from '@/lib/use-scan-banner'
 import { refreshScanQueries } from '@/lib/refresh-scan-queries'
 import { Sidebar } from '@/components/Sidebar'
 import { UsageSidebar, type UsagePanel } from '@/components/UsageSidebar'
+import { OverviewSidebar } from '@/components/OverviewSidebar'
+import type { HealthFilter, HealthLevel } from '@/lib/health-view'
 import {
   SkillInvocationDialog,
   type SkillInvocationSelection
@@ -31,7 +33,8 @@ import {
   WhatsNewDotsContext
 } from '@/lib/whats-new'
 import type { WhatsNewAction } from '../../shared/whats-new'
-import type { NavigationTarget } from '../../shared/navigation-target'
+import { navigationTargetFor, type NavigationTarget } from '../../shared/navigation-target'
+import type { HealthFinding } from '../../shared/health'
 import { pluginKey } from '../../shared/resource'
 import { TREE_WIDTH_DEFAULT } from '@/lib/file-tree'
 import {
@@ -59,6 +62,7 @@ import { PluginInventory } from './views/PluginInventory'
 import { McpDetail } from './views/McpDetail'
 import { McpInventory } from './views/McpInventory'
 import { UsageView, type ActivityWindowKey } from './views/UsageView'
+import { OverviewView } from './views/OverviewView'
 import type {
   AppSection,
   ContextBudget,
@@ -81,9 +85,9 @@ type View =
 type PluginView =
   { kind: 'list' } | { kind: 'detail'; name: string; marketplace: string; context?: PluginContext }
 type McpView = { kind: 'list' } | { kind: 'detail'; id: string }
-// Where Back leads from a detail page: its own list, the Usage panel that opened it, or that
-// panel's invocation dialog.
-type BackTarget = 'inventory' | 'usage' | 'usage-dialog'
+// Where Back leads from a detail page: its own list, the Overview or Usage panel that opened it, or
+// that panel's invocation dialog.
+type BackTarget = 'inventory' | 'overview' | 'usage' | 'usage-dialog'
 
 // Real value always arrives from the listSkills IPC round-trip almost immediately; this only
 // covers the brief pre-response instant.
@@ -142,6 +146,12 @@ function App(): React.JSX.Element {
   const [skillInvocationOpen, setSkillInvocationOpen] = useState(false)
   const [skillBackTarget, setSkillBackTarget] = useState<BackTarget>('inventory')
   const [mcpBackTarget, setMcpBackTarget] = useState<BackTarget>('inventory')
+  const [pluginBackTarget, setPluginBackTarget] = useState<BackTarget>('inventory')
+  const [healthFilter, setHealthFilter] = useState<HealthFilter>({ kind: 'all' })
+  const [healthLevel, setHealthLevel] = useState<HealthLevel>('all')
+  // The finding whose resource is open, for Back to return to.
+  const [openedFindingId, setOpenedFindingId] = useState<string | null>(null)
+  const [returnFindingId, setReturnFindingId] = useState<string | null>(null)
   // The row Back left from, so the list it returns to focuses it and scrolls it into view.
   // Only Back sets these; a filter or section change clears them, so every other route to a list
   // starts at row 0.
@@ -494,8 +504,14 @@ function App(): React.JSX.Element {
     })
   }
 
+  function returnToOverview(): void {
+    handleSectionChange('overview')
+    setReturnFindingId(openedFindingId)
+  }
+
   function leaveMcpDetail(): void {
     setMcpView({ kind: 'list' })
+    if (mcpBackTarget === 'overview') return returnToOverview()
     if (mcpBackTarget === 'usage') {
       setUsagePanel('mcp')
       handleSectionChange('usage')
@@ -529,7 +545,7 @@ function App(): React.JSX.Element {
       case 'plugin':
         handleSectionChange('plugins')
         setPluginFilter({ kind: 'all' })
-        openPluginDetail(target.name, target.marketplace)
+        openPluginDetail(target.name, target.marketplace, undefined, backTarget)
         break
       case 'mcp':
         handleSectionChange('mcp')
@@ -545,6 +561,18 @@ function App(): React.JSX.Element {
       case 'settings':
         openSettings(target.pane)
     }
+  }
+
+  // False when what the finding is about has gone since.
+  function openFinding({ id, target }: HealthFinding): boolean {
+    const destination =
+      target.kind === 'resource'
+        ? navigationTargetFor(target.ref, { skills, plugins, mcpServers })
+        : target
+    if (destination === null) return false
+    setOpenedFindingId(id)
+    openTarget(destination, 'overview')
+    return true
   }
 
   function showSkillInvocations(selection: SkillInvocationSelection): void {
@@ -566,6 +594,7 @@ function App(): React.JSX.Element {
   function leaveSkillDetail(): void {
     if (skillBackTarget === 'inventory' && view.kind !== 'list') setReturnSkillId(view.skillId)
     setView({ kind: 'list' })
+    if (skillBackTarget === 'overview') return returnToOverview()
     if (skillBackTarget !== 'inventory') {
       setUsagePanel('skills')
       handleSectionChange('usage')
@@ -577,17 +606,29 @@ function App(): React.JSX.Element {
     setReturnSkillId(null)
     setReturnPluginKey(null)
     setReturnMcpId(null)
+    setReturnFindingId(null)
     setMcpAddOpen(false)
     setSection(next)
     void window.api.setLastSection(next)
   }
 
-  function openPluginDetail(name: string, marketplace: string, context?: PluginContext): void {
+  function openPluginDetail(
+    name: string,
+    marketplace: string,
+    context?: PluginContext,
+    backTarget: BackTarget = 'inventory'
+  ): void {
+    setPluginBackTarget(backTarget)
     setReturnPluginKey(null)
     setPluginView({ kind: 'detail', name, marketplace, context })
   }
 
   function leavePluginDetail(): void {
+    // Hiding a folder leaves a plugin page that may not be the one on screen.
+    if (section === 'plugins' && pluginBackTarget === 'overview') {
+      setPluginView({ kind: 'list' })
+      return returnToOverview()
+    }
     if (pluginView.kind === 'detail')
       setReturnPluginKey(
         pluginRowKey(pluginView.name, pluginView.marketplace, pluginView.context ?? { kind: 'all' })
@@ -740,7 +781,9 @@ function App(): React.JSX.Element {
   }
 
   const renderSidebar = (target: AppSection): React.ReactNode =>
-    target === 'skills' ? (
+    target === 'overview' ? (
+      <OverviewSidebar filter={healthFilter} onFilterChange={pickIn(target, setHealthFilter)} />
+    ) : target === 'skills' ? (
       <Sidebar
         filter={filter}
         onFilterChange={pickIn(target, handleFilterChange)}
@@ -786,7 +829,25 @@ function App(): React.JSX.Element {
     )
 
   const content =
-    section === 'skills' ? (
+    section === 'overview' ? (
+      <OverviewView
+        filter={healthFilter}
+        level={healthLevel}
+        onLevelChange={setHealthLevel}
+        counts={[
+          { section: 'skills', label: 'Skills', count: data ? skills.length : null },
+          { section: 'plugins', label: 'Plugins', count: pluginsData ? plugins.length : null },
+          { section: 'mcp', label: 'MCP servers', count: mcpData ? mcpServers.length : null }
+        ]}
+        lastScanAt={scanBannerSummary?.completedAt ?? null}
+        scanning={scanning || !scanComplete}
+        onOpenSection={(target) => openTarget({ kind: 'section', section: target })}
+        onOpenFinding={openFinding}
+        onOpenSearch={() => setPaletteOpen(true)}
+        onHidden={(message, undo) => showPluginActionToast(message, { label: 'Undo', run: undo })}
+        returnFindingId={returnFindingId}
+      />
+    ) : section === 'skills' ? (
       view.kind === 'detail' ? (
         <SkillDetail
           skillId={view.skillId}
@@ -977,22 +1038,24 @@ function App(): React.JSX.Element {
   // Each screen's key and depth; a new key remounts the screen, as the detail views' own keys
   // did, and depth sets which way it enters.
   const screen =
-    section === 'skills'
-      ? view.kind === 'list'
-        ? { key: 'skills:list', depth: 0 }
-        : { key: `skills:${view.kind}:${view.skillId}`, depth: view.kind === 'detail' ? 1 : 2 }
-      : section === 'plugins'
-        ? pluginView.kind === 'list'
-          ? { key: 'plugins:list', depth: 0 }
-          : {
-              key: `plugins:detail:${pluginRowKey(pluginView.name, pluginView.marketplace, pluginView.context ?? { kind: 'all' })}`,
-              depth: 1
-            }
-        : section === 'mcp'
-          ? mcpView.kind === 'list'
-            ? { key: 'mcp:list', depth: 0 }
-            : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
-          : { key: 'usage', depth: 0 }
+    section === 'overview'
+      ? { key: 'overview', depth: 0 }
+      : section === 'skills'
+        ? view.kind === 'list'
+          ? { key: 'skills:list', depth: 0 }
+          : { key: `skills:${view.kind}:${view.skillId}`, depth: view.kind === 'detail' ? 1 : 2 }
+        : section === 'plugins'
+          ? pluginView.kind === 'list'
+            ? { key: 'plugins:list', depth: 0 }
+            : {
+                key: `plugins:detail:${pluginRowKey(pluginView.name, pluginView.marketplace, pluginView.context ?? { kind: 'all' })}`,
+                depth: 1
+              }
+          : section === 'mcp'
+            ? mcpView.kind === 'list'
+              ? { key: 'mcp:list', depth: 0 }
+              : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
+            : { key: 'usage', depth: 0 }
   useScreenFocus(`${screen.key} ${filterPicks}`)
 
   const shell = (
