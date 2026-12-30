@@ -335,6 +335,13 @@ class Session {
     this.app = undefined
     assertOnlyExpectedActivity(observed, this.fixture)
     assert.deepEqual(this.#pageErrors, [], 'The window threw an error')
+    // Such a read still gets its answer, but blocks the window meanwhile.
+    if (!this.historyIsDamaged)
+      assert.doesNotMatch(
+        this.#output.join(''),
+        /\[usage-reads\] answered on the main process/,
+        'A usage read failed in its worker'
+      )
   }
 
   // Everything saved is synthetic, so CI can upload it.

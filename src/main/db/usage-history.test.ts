@@ -488,6 +488,20 @@ describe('persistent usage history', () => {
     expect(current.thresholds).toEqual(old.thresholds)
   })
 
+  it('reports steps that grow with the history it copies', () => {
+    const stepsFor = (responses: number): number => {
+      for (let count = 0; count < responses; count++) turn(`${responses}-${count}`, 3, 1)
+      let steps = 0
+      archiveUsageHistory(index, archive, { prompts: false, transcripts: true }, now, () => steps++)
+      return steps
+    }
+    session()
+    totals()
+    const few = stepsFor(1)
+    expect(few).toBeGreaterThan(0)
+    expect(stepsFor(100)).toBeGreaterThanOrEqual(few + 100)
+  })
+
   it('does not archive a failed source or claim its coverage', () => {
     prompt()
     session()
@@ -784,6 +798,73 @@ describe('token bucket details across daylight-saving changes', () => {
       })
     }
   )
+})
+
+describe('calendar days in other time zones', () => {
+  let previousTimezone: string | undefined
+
+  beforeEach(() => {
+    previousTimezone = process.env.TZ
+  })
+
+  afterEach(() => {
+    if (previousTimezone === undefined) delete process.env.TZ
+    else process.env.TZ = previousTimezone
+  })
+
+  const addTokens = (timestamp: string, input: number): void => {
+    archive
+      .prepare(
+        "INSERT INTO history_token_shares VALUES ('session', '/repo', 'sonnet', ?, ?, 0, 0, 0)"
+      )
+      .run(timestamp, input)
+  }
+
+  it.each([
+    ['a 23-hour day', 'America/New_York', '2026-03-08', '2026-03-08T05:00', '2026-03-09T04:00'],
+    ['a 25-hour day', 'America/New_York', '2026-11-01', '2026-11-01T04:00', '2026-11-02T05:00'],
+    [
+      'a skipped midnight',
+      'America/Santiago',
+      '2026-09-06',
+      '2026-09-06T04:00',
+      '2026-09-07T03:00'
+    ],
+    ['a half-hour offset', 'Asia/Kolkata', '2026-05-10', '2026-05-09T18:30', '2026-05-10T18:30'],
+    ['a 45-minute offset', 'Asia/Kathmandu', '2026-05-10', '2026-05-09T18:15', '2026-05-10T18:15']
+  ])('puts the tokens of %s on it alone', (_case, timezone, date, start, end) => {
+    process.env.TZ = timezone
+    const next = Date.parse(`${end}:00.000Z`)
+    addTokens(new Date(Date.parse(`${start}:00.000Z`) - 1).toISOString(), 1)
+    addTokens(`${start}:00.000Z`, 2)
+    addTokens(new Date(next - 1).toISOString(), 4)
+    addTokens(new Date(next).toISOString(), 8)
+    const { days } = getUsageCalendar(archive, 2026, new Date('2026-12-15T12:00:00.000Z'))
+    const day = days.findIndex((entry) => entry.date === date)
+    expect(days.slice(day - 1, day + 2).map(({ tokens }) => tokens?.total)).toEqual([1, 6, 8])
+  })
+
+  it('lists the local years that hold prompts or tokens, and no gap year or future one', () => {
+    process.env.TZ = 'Asia/Kolkata'
+    addTokens('2022-12-31T18:30:00.000Z', 1) // 2023 there, 2022 in UTC
+    addTokens('2027-01-01T00:00:00.000Z', 1)
+    archive
+      .prepare("INSERT INTO history_prompts VALUES ('old', '/repo', ?, 0, 1)")
+      .run('2025-06-01T00:00:00.000Z')
+    const { years } = getUsageCalendar(archive, 2026, new Date('2026-06-01T00:00:00.000Z'))
+    expect(years).toEqual([2026, 2025, 2023])
+  })
+
+  it('leaves out tokens after now, and keeps a recorded zero apart from no record', () => {
+    process.env.TZ = 'Asia/Kolkata'
+    addTokens('2026-05-10T06:00:00.000Z', 3)
+    addTokens('2026-05-10T06:00:00.001Z', 5)
+    addTokens('2026-05-08T06:00:00.000Z', 0)
+    const { days } = getUsageCalendar(archive, 2026, new Date('2026-05-10T06:00:00.000Z'))
+    const tokensOn = (date: string): number | undefined =>
+      days.find((day) => day.date === date)?.tokens?.total
+    expect(['2026-05-08', '2026-05-09', '2026-05-10'].map(tokensOn)).toEqual([0, undefined, 3])
+  })
 })
 
 describe('archived skill invocations and MCP calls', () => {

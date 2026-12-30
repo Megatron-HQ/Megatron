@@ -7,6 +7,7 @@ export function createUsageScanTasks(dependencies: {
   scanTranscripts: (database: Database.Database) => ScanTaskResult
   scanPromptHistory: (database: Database.Database) => ScanTaskResult
   getArchive: () => Database.Database
+  onStep?: () => void
 }): ScanTask[] {
   let transcriptsComplete = false
   let promptsComplete = false
@@ -18,11 +19,13 @@ export function createUsageScanTasks(dependencies: {
   }
 
   function archiveTokens(database: Database.Database): ScanTaskResult {
-    archiveUsageHistory(database, dependencies.getArchive(), {
-      prompts: false,
-      transcripts: true,
-      transcriptsComplete
-    })
+    archiveUsageHistory(
+      database,
+      dependencies.getArchive(),
+      { prompts: false, transcripts: true, transcriptsComplete },
+      undefined,
+      dependencies.onStep
+    )
     return { status: 'complete' }
   }
 

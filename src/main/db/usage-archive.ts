@@ -127,6 +127,11 @@ export function openUsageArchive(path: string): Database.Database {
         cost_usd REAL NOT NULL
       );
       CREATE INDEX IF NOT EXISTS history_cost_shares_time ON history_cost_shares(allocated_at);
+      -- What each lineage's shares were calculated from (usage-shares.ts), so a scan only renews
+      -- those that changed.
+      CREATE TABLE IF NOT EXISTS history_share_state (
+        session_id TEXT PRIMARY KEY, signature TEXT NOT NULL
+      );
     `)
     addColumnIfMissing(database, 'history_skill_invocations', 'skill_path', 'TEXT')
     return database

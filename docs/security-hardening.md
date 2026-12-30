@@ -268,13 +268,17 @@ metadata is a document finding rather than a process-wide parsing failure.
 Threat: a huge transcript history, directory tree, or payload must not exhaust memory or hang the
 main process or renderer.
 
-Ingestion and linting run in one coalesced worker with a 60-second deadline and a 384 MiB V8 old
-generation limit. Worker termination completes before folder grants change. Focus scans are rate
+Ingestion and linting run in one coalesced worker with a 384 MiB V8 old generation limit. It is
+stopped after 60 seconds without progress, and after 10 minutes whatever progress it reports: a very
+large history needs minutes, while a stuck or endless input must not hold the worker. The worker
+counts its steps in shared memory and the main process compares them every 10 seconds, so time the
+computer slept isn't counted. Worker termination completes before folder grants change. Focus scans are rate
 limited. Directory enumeration returns at most 20,000 entries; nested discovery allows 64 levels
 and 50,000 directories. Transcript snapshots retain at most 200,000 records / 128 MiB, and prompt
 history at most 500,000 rows / 64 MiB. Limit failures preserve affected cached snapshots and report
 partial or failed scans. Transactions preserve consistency on termination; scans are not one
-transaction across every source. Native allocations are outside V8's heap limit. How close large
+transaction across every source, and new transcripts are saved in batches
+(`docs/transcript-ingest.md`, Scan cadence). Native allocations are outside V8's heap limit. How close large
 invented histories come to these limits is measured in `docs/performance.md`.
 
 Frontmatter is capped at 256 KiB, 10,000 AST nodes, 32 levels and 100 aliases. Metadata expansion

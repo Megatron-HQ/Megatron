@@ -5,7 +5,8 @@ inheritance: true
 
 reviews:
   auto_review:
-    # One review per pull request. The free plan allows about one an hour, so a review of every push
-    # held merges up for hours. `@coderabbitai review` still starts another by hand.
-    # Promote PRs are never reviewed automatically: only the default branch, staging, is by default.
+    # Off, also once the repository has the 10 stars that start automatic reviews: the free plan
+    # allows about one an hour, which held merges and releases up. Commenting `@coderabbitai review`
+    # on a pull request still starts one.
+    enabled: false
     auto_incremental_review: false

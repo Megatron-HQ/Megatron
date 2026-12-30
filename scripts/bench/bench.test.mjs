@@ -196,7 +196,7 @@ const result = {
     archivedSessions: 1_200
   },
   runtime: { electron: '1' },
-  limits: { deadlineMs: 60_000, heapMb: 384 },
+  limits: { idleMs: 60_000, totalMs: 600_000, heapMb: 384 },
   load: {
     before: { cpuBusy: 0.5, freeMemoryMb: 1 },
     after: { cpuBusy: 0.1, freeMemoryMb: 1 }

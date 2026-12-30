@@ -161,7 +161,8 @@ export function scanSkills(
   previousProjects: ProjectFolder[] = [],
   repos: GitRepos = createGitRepos({ locations: [], claudeCodeFolders: [] }),
   hiddenProjects: readonly string[] = [],
-  sessionFolders: readonly string[] | null = []
+  sessionFolders: readonly string[] | null = [],
+  onStep?: () => void
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const discovery =
@@ -172,7 +173,8 @@ export function scanSkills(
           undefined,
           repos,
           hiddenProjects,
-          sessionFolders
+          sessionFolders,
+          onStep
         )
       : undefined
   roots ??= defaultSkillRoots(discovery)

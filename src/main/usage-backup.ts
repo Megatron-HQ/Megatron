@@ -10,6 +10,7 @@ import {
   safetyCopyPath,
   toArchiveError
 } from './usage-archive-files'
+import { SHARE_STATE_TABLE } from './ingest/usage-shares'
 
 // Raised whenever the archive gains a table or column (usage-backup.test.ts enforces it). An older
 // Megatron refuses a higher number instead of restoring part of a file it doesn't understand.
@@ -40,10 +41,12 @@ export function tableNames(database: Database.Database): string[] {
     .all() as string[]
 }
 
-export function knownTables(): string[] {
+// Every table but the bookkeeping of the share tables, which a restore makes anew and an older
+// Megatron would warn it can't read.
+export function backedUpTables(): string[] {
   const empty = openUsageArchive(':memory:')
   try {
-    return tableNames(empty)
+    return tableNames(empty).filter((table) => table !== SHARE_STATE_TABLE)
   } finally {
     empty.close()
   }
@@ -96,9 +99,11 @@ function finishCopy(path: string, origin: BackupOrigin): void {
   try {
     // Before anything else: dropping tables from corrupt pages fails less clearly.
     assertIntact(copy, 'archive_damaged')
-    const known = knownTables()
+    const known = backedUpTables()
     // The copy inherits WAL mode, in which merely reading it leaves -wal and -shm files beside it.
     copy.pragma('journal_mode = DELETE')
+    // Known and free of prompts, so its pages needn't be rewritten like an unknown table's.
+    copy.exec(`DROP TABLE IF EXISTS ${SHARE_STATE_TABLE}`)
     dropUnknownTables(copy, known)
     const manifest: BackupManifest = {
       formatVersion: BACKUP_FORMAT_VERSION,
