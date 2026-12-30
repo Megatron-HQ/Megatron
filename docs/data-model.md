@@ -288,14 +288,22 @@ delete it, and nothing syncs off device.
   rows before it may be partial. Hidden projects are left out of the index, so their calls are
   archived only while visible. The archive grows only when Megatron scans; there is no
   background collector.
-- **Read back through an attachment.** Main attaches the archive to its index connection
-  (`known-calls.ts`), so Uses, Last used, a skill's trigger and project breakdown, its
+- **Read back through an attachment.** Main and the usage read worker attach the archive to their
+  index connections (`known-calls.ts`), so Uses, Last used, a skill's trigger and project breakdown, its
   invocation log, the Usage section's Skills windows and invocation lists, and MCP call counts
   (server list and Usage panel) read every archived row plus any index row a partial scan hasn't
   archived yet, each once. A row only the archive holds is marked pruned: its args, prompt and
   branch went with the transcript. These counts are complete from the start of the latest unbroken
   transcript coverage, which the UI names. Without the attachment (the scan worker, a damaged
   archive) every reader falls back to the index.
+- **The window's slow reads run in a worker** (`usage-read-worker.ts`, #169): the skills list, the
+  Usage overview, calendar, day and MCP panels, and the MCP server list. It keeps read-only
+  connections of its own. A new read that scans the archive belongs there too.
+  - It must be closed before the archive file is replaced: Windows won't rename a file that is open.
+    `archive-read-gate.ts` keeps reads out until a restore or a fresh start is done.
+  - Main answers a read the worker can't, so a crashed worker costs a short freeze, never the data.
+  - What the reply says about the scan is taken before the read. Taken after it, a scan that ended
+    meanwhile would mark older rows as final.
 - **Cost and responses are read back the same way** (`known-costs.ts`, `knownResponsesSql`), so the
   Cost, Models and Skills panels show the same figures after Claude Code deletes a transcript. Each
   cost counts once: an archived lineage as archived, an index lineage the archive holds nothing of as
