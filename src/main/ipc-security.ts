@@ -52,6 +52,9 @@ export function canManagePluginInstall(input: unknown, plugin: PluginRow | null)
   )
 }
 
+const isHealthFindingId = (value: unknown): boolean =>
+  typeof value === 'string' && HEALTH_FINDING_ID.test(value)
+
 export function validateIpcArguments(channel: string, args: unknown[]): void {
   const value = args[0]
   const text = (input: unknown): input is string =>
@@ -134,6 +137,15 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       break
     case IPC_CHANNELS.chooseClaudeFolder:
       valid = args.length === 1 && text(value) && value.length <= MAX_CLAUDE_FOLDER_ID_LENGTH
+      break
+    case IPC_CHANNELS.dismissHealthFinding:
+      valid =
+        args.length === 2 &&
+        isHealthFindingId(value) &&
+        (args[1] === null || (HEALTH_SNOOZE_DAYS as readonly unknown[]).includes(args[1]))
+      break
+    case IPC_CHANNELS.restoreHealthFinding:
+      valid = args.length === 1 && isHealthFindingId(value)
       break
     case IPC_CHANNELS.getPluginDetail:
       valid = args.length === 2 && args.every(text)
@@ -224,6 +236,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
   if (!valid) throw new Error('Invalid application request')
 }
 import { isAbsolute, resolve } from 'path'
+import { HEALTH_FINDING_ID, HEALTH_SNOOZE_DAYS } from '../shared/health'
 import {
   IPC_CHANNELS,
   APP_SECTIONS,

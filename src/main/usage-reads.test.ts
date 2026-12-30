@@ -88,6 +88,40 @@ describe('reads from a second connection', () => {
     ).toMatchObject({ skills: listSkills(index, identity), budget: getContextBudget(index) })
   })
 
+  it('give health what the lists show, with whether unused skills could be judged', () => {
+    const skillId = index
+      .prepare(
+        `INSERT INTO skills (name, source_type, source_path, last_scanned_at)
+         VALUES ('a', 'global', '/s/a', '2026-11-02T10:00:00.000Z')`
+      )
+      .run().lastInsertRowid
+    index
+      .prepare(
+        `INSERT INTO lint_findings (skill_id, rule_id, severity, message, detected_at)
+         VALUES (?, 'broken-file-paths', 'warning', 'x.md', '2026-11-02T10:00:00.000Z')`
+      )
+      .run(skillId)
+    index
+      .prepare(
+        `INSERT INTO mcp_declarations (scope, project_path, name, transport, problem, location,
+           env_keys, header_keys, arg_count, has_literal_credential, approval, source_path,
+           command_is_bare)
+         VALUES ('user', '', 'docs', NULL, 'no_endpoint', NULL, '[]', '[]', 0, 0, NULL, '/c', 0)`
+      )
+      .run()
+    const health = reads.answer({ read: 'health', identity: snapshot, usageTrusted: true }, now)
+    expect(health.skills).toMatchObject([{ id: skillId, name: 'a', stale: false }])
+    expect(health.lint).toMatchObject([{ skill_id: skillId, message: 'x.md' }])
+    expect(health.mcp).toMatchObject([
+      { id: 'configured:docs', findings: [{ ruleId: 'mcp-server-skipped' }] }
+    ])
+    // One prompt is far less than the 30 days it takes.
+    expect(health.staleJudged).toBe(false)
+    expect(
+      reads.answer({ read: 'health', identity: snapshot, usageTrusted: false }, now).staleJudged
+    ).toBe(false)
+  })
+
   it('see what a scan has written since', () => {
     const prompts = (): number =>
       reads.answer({ read: 'calendar', year: 2026, identity: snapshot }, now).prompts

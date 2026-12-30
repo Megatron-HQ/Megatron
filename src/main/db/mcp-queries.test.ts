@@ -8,6 +8,7 @@ import {
   mcpAddPrecedenceNote,
   getMcpServerDetail,
   knownMcpPrefixes,
+  listMcpFindings,
   listMcpServers,
   mcpActionTarget,
   mcpCallOwners,
@@ -132,6 +133,28 @@ function server(id: string): ReturnType<typeof listMcpServers>['servers'][number
   if (row === undefined) throw new Error(`no server ${id}`)
   return row
 }
+
+describe('listMcpFindings', () => {
+  it('lists every server with a finding, matching the counts in the server list', () => {
+    declare({ scope: 'user', name: 'fine', transport: 'stdio', location: 'node' })
+    declare({ scope: 'user', name: 'skipped', transport: null, problem: 'no_endpoint' })
+    declare({ scope: 'user', name: 'secret', transport: 'stdio', credential: true })
+    const found = listMcpFindings(db)
+    expect(found.map(({ id, name, prefix }) => [id, name, prefix])).toEqual([
+      ['configured:secret', 'secret', 'secret'],
+      ['configured:skipped', 'skipped', 'skipped']
+    ])
+    for (const { id, findings } of found) expect(findings).toHaveLength(server(id).warnings)
+  })
+
+  it('looks a command up only through the lookup it is given', () => {
+    declare({ scope: 'user', name: 'docs', transport: 'stdio', location: 'uvx', bare: true })
+    expect(listMcpFindings(db)).toEqual([])
+    expect(listMcpFindings(db, () => 'missing')[0].findings).toMatchObject([
+      { ruleId: 'mcp-command-not-found' }
+    ])
+  })
+})
 
 describe('listMcpServers', () => {
   it('merges one name declared in several scopes into one configured row', () => {

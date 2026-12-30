@@ -1,4 +1,5 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from './usage-archive'
+import type { HealthReport, HealthSnoozeDays } from './health'
 import type { SupportReportSave } from './support-report'
 import type { UsageProjectCatalog } from './usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from './whats-new'
@@ -90,6 +91,10 @@ export interface Api {
   getUsageDay: (date: string) => Promise<UsageDayDetails>
   getUsageSkillInvocations: (input: SkillInvocationSliceInput) => Promise<SkillInvocationRecord[]>
   getUsageMcp: () => Promise<McpUsageStats>
+  getHealth: () => Promise<HealthReport>
+  // Hides what the last report showed, for good (null) or for some days.
+  dismissHealthFinding: (id: string, snoozeDays: HealthSnoozeDays | null) => Promise<void>
+  restoreHealthFinding: (id: string) => Promise<void>
   getContextBaseline: () => Promise<ContextBaselineResult>
   getInitialResidentTaxConfirmed: () => boolean
   confirmResidentTax: () => Promise<void>

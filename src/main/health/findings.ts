@@ -1,0 +1,472 @@
+import { createHash } from 'crypto'
+import {
+  MAX_HEALTH_DETAILS,
+  type HealthFinding,
+  type HealthSeverity,
+  type HealthSource,
+  type HealthSourceName,
+  type HealthSourceState,
+  type HealthTarget
+} from '../../shared/health'
+import type { InventorySkillRow, LintFindingRow, PluginRow, ScanIssue } from '../../shared/ipc'
+import {
+  mcpServerRef,
+  pluginKey,
+  pluginRef,
+  skillRef,
+  skillScope,
+  type ResourceRef,
+  type ResourceScope
+} from '../../shared/resource'
+import { SCAN_SOURCE_LABELS } from '../../shared/scan-sources'
+import { isUpdateAvailable } from '../../shared/version'
+import type { McpServerFindings } from '../db/mcp-queries'
+import type { ScanSourceRecord } from '../scan-record'
+
+export interface HealthInput {
+  skills: InventorySkillRow[]
+  lint: LintFindingRow[]
+  // Whether there was enough history to say which skills are unused.
+  staleJudged: boolean
+  mcp: McpServerFindings[]
+  plugins: PluginRow[]
+  // By marketplace name: when Claude Code last refreshed its copy of that catalog.
+  catalogUpdatedAt: ReadonlyMap<string, string>
+  scan: ScanSourceRecord[]
+  // The Claude Code folder, while Megatron can't read it.
+  unavailableFolder: string | null
+  // Its sources replace their rows one at a time, so until it ends one may be missing.
+  scanRunning: boolean
+  context: { measuredAt: string; strippedSkillIds: number[] } | null
+}
+
+// `facts` is what a dismissal remembers (dismissals.ts); it never leaves main.
+export type ObservedFinding = Omit<HealthFinding, 'dismissal'> & { facts: string[] }
+
+const MAX_FINDINGS = 1000
+const SEVERITY_ORDER: HealthSeverity[] = ['error', 'warning', 'info']
+
+// Listed in the order findings of one severity are shown.
+const RULES = {
+  'claude-folder-unavailable': {
+    title: 'The Claude Code folder can’t be read',
+    recommendation: 'Reconnect or restore the folder, or choose another one in Settings.'
+  },
+  'yaml-frontmatter': {
+    title: 'Claude Code can’t read this skill’s settings',
+    recommendation: 'Fix the block between the --- lines at the top of SKILL.md.'
+  },
+  'missing-description': {
+    title: 'No description',
+    recommendation: 'Describe when to use the skill, so Claude Code knows when to run it.'
+  },
+  'mcp-server-skipped': {
+    title: 'Claude Code skips this server',
+    recommendation: 'Correct the server’s configuration.'
+  },
+  'mcp-inlined-credential': {
+    title: 'A credential is written in the configuration',
+    recommendation: 'Move it to an environment variable and refer to it with ${VAR}.'
+  },
+  'mcp-prefix-collision': {
+    title: 'Servers share a tool name prefix',
+    recommendation: 'Rename one of them, so their calls can be told apart.'
+  },
+  'name-collision': {
+    title: 'A global skill with the same name runs instead',
+    recommendation: 'Rename one of the two skills, or remove the one you don’t use.'
+  },
+  'broken-file-paths': {
+    title: 'Refers to files that don’t exist',
+    recommendation: 'Correct the paths in SKILL.md, or restore the files.'
+  },
+  'missing-mcp-server': {
+    title: 'Uses an MCP server that isn’t set up',
+    recommendation: 'Add the server, or remove the reference if the skill no longer needs it.'
+  },
+  'scan-incomplete': {
+    title: 'Some sources couldn’t be read completely',
+    recommendation: 'Rescan. What Megatron already knew is kept meanwhile.'
+  },
+  'scan-unreadable': {
+    title: 'Some files couldn’t be read',
+    recommendation: 'Check that the files can be opened and hold valid settings, then rescan.'
+  },
+  'mcp-command-not-found': {
+    title: 'The server’s command wasn’t found',
+    recommendation: 'Install the program, or give its full path.'
+  },
+  'mcp-pending-approval': {
+    title: 'Waiting for your approval',
+    recommendation: 'Open Claude Code in the project to approve or reject the server.'
+  },
+  'mcp-shadowed': {
+    title: 'Another configuration of this server is used instead',
+    recommendation: 'Remove the one you don’t need.'
+  },
+  'plugin-update': {
+    title: 'Update available',
+    recommendation: 'Open the plugin to update it.'
+  },
+  'skill-descriptions-cut': {
+    title: 'Claude Code left out some skill descriptions',
+    recommendation: 'Turn off skills you don’t need, or shorten their descriptions.'
+  },
+  'unused-skills': {
+    title: 'Skills not used in the last 30 days',
+    recommendation: 'Unused isn’t broken. Turn off or remove the ones you no longer want.'
+  },
+  'scan-needs-access': {
+    title: 'Folders Megatron has no access to',
+    recommendation: 'Grant access in Settings to include them.'
+  },
+  'scan-project-missing': {
+    title: 'Project folders that no longer exist',
+    recommendation: 'Restore the folder, or remove its installs in Claude Code.'
+  }
+} as const satisfies Record<string, { title: string; recommendation: string }>
+type RuleId = keyof typeof RULES
+const RULE_ORDER = Object.keys(RULES)
+
+const ISSUE_RULES: Record<ScanIssue['code'], { rule: RuleId; severity: HealthSeverity }> = {
+  permission_required: { rule: 'scan-needs-access', severity: 'info' },
+  link_unapproved: { rule: 'scan-needs-access', severity: 'info' },
+  project_missing: { rule: 'scan-project-missing', severity: 'info' },
+  settings_invalid: { rule: 'scan-unreadable', severity: 'warning' },
+  source_unavailable: { rule: 'scan-unreadable', severity: 'warning' },
+  source_invalid: { rule: 'scan-unreadable', severity: 'warning' },
+  scan_limit: { rule: 'scan-unreadable', severity: 'warning' }
+}
+
+const SOURCE_SCANS: Record<Exclude<HealthSourceName, 'unused-skills'>, string[]> = {
+  skills: ['scanSkills', 'runLinter'],
+  plugins: ['scanPluginRegistry'],
+  mcp: ['scanMcpDeclarations']
+}
+const WORKER = 'scanWorker'
+const HISTORY_SCAN = 'archivePrompts'
+const EVERYWHERE: ResourceScope = { level: 'user', projectPath: null, plugin: null }
+
+function shortHash(...parts: (string | null)[]): string {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16)
+}
+
+interface Observation {
+  ruleId: string
+  severity: HealthSeverity
+  // What makes two observations the same finding, beside the rule.
+  subject: (string | null)[]
+  detail: string
+  resource: ResourceRef | null
+  resourceName: string | null
+  scope: ResourceScope
+  observedAt: string | null
+  coverage: HealthSourceState
+  target: HealthTarget
+}
+
+function toFindings(observations: Observation[]): ObservedFinding[] {
+  const groups = new Map<string, Observation[]>()
+  for (const observation of observations) {
+    const id = `${observation.ruleId}:${shortHash(...observation.subject)}`
+    const group = groups.get(id)
+    if (group) group.push(observation)
+    else groups.set(id, [observation])
+  }
+  return [...groups].map(([id, group]) => {
+    const [first] = group
+    const known = (RULES as Record<string, { title: string; recommendation: string } | undefined>)[
+      first.ruleId
+    ]
+    const details = [...new Set(group.map(({ detail }) => detail))]
+    return {
+      id,
+      ruleId: first.ruleId,
+      severity: SEVERITY_ORDER.find((level) => group.some(({ severity }) => severity === level))!,
+      resource: first.resource,
+      resourceName: first.resourceName,
+      scope: first.scope,
+      title: known?.title ?? first.detail,
+      details: details.slice(0, MAX_HEALTH_DETAILS),
+      moreDetails: Math.max(0, details.length - MAX_HEALTH_DETAILS),
+      recommendation: known?.recommendation ?? 'Open it for details.',
+      observedAt: first.observedAt,
+      coverage: first.coverage,
+      target: first.target,
+      facts: [...new Set(group.map(({ severity, detail }) => shortHash(severity, detail)))]
+    }
+  })
+}
+
+const onResource = (ref: ResourceRef): Pick<Observation, 'resource' | 'target'> => ({
+  resource: ref,
+  target: { kind: 'resource', ref }
+})
+
+interface Checked {
+  stateOf: (name: HealthSourceName) => HealthSourceState
+  checkedAt: (name: HealthSourceName) => string | null
+}
+
+function skillObservations({ skills, lint }: HealthInput, checked: Checked): Observation[] {
+  const byId = new Map(skills.map((skill) => [skill.id, skill]))
+  return lint.flatMap((row) => {
+    const skill = byId.get(row.skill_id)
+    if (skill === undefined) return []
+    const ref = skillRef(skill)
+    return [
+      {
+        ruleId: row.rule_id,
+        severity: row.severity,
+        subject: [ref.kind, ref.key],
+        detail: row.message,
+        ...onResource(ref),
+        resourceName: skill.name,
+        scope: skillScope(skill),
+        observedAt: row.detected_at,
+        coverage: checked.stateOf('skills')
+      }
+    ]
+  })
+}
+
+function unusedSkillObservations(input: HealthInput, checked: Checked): Observation[] {
+  if (!input.staleJudged) return []
+  return input.skills
+    .filter(({ stale }) => stale)
+    .map((skill) => ({
+      ruleId: 'unused-skills',
+      severity: 'info',
+      subject: [],
+      detail: skill.name,
+      resource: null,
+      resourceName: null,
+      scope: EVERYWHERE,
+      observedAt: checked.checkedAt('unused-skills'),
+      coverage: checked.stateOf('unused-skills'),
+      target: { kind: 'section', section: 'skills' }
+    }))
+}
+
+function cutDescriptionObservations({ skills, context }: HealthInput): Observation[] {
+  if (context === null) return []
+  const cut = new Set(context.strippedSkillIds)
+  return skills
+    .filter(({ id }) => cut.has(id))
+    .map((skill) => ({
+      ruleId: 'skill-descriptions-cut',
+      severity: 'info',
+      subject: [],
+      detail: skill.name,
+      resource: null,
+      resourceName: null,
+      scope: EVERYWHERE,
+      observedAt: context.measuredAt,
+      coverage: 'checked',
+      target: { kind: 'section', section: 'skills' }
+    }))
+}
+
+function mcpObservations({ mcp }: HealthInput, checked: Checked): Observation[] {
+  return mcp.flatMap((server) =>
+    server.findings.map((finding): Observation => {
+      const ref = mcpServerRef(server)
+      return {
+        ruleId: finding.ruleId,
+        severity: finding.severity,
+        // Every server in a collision reports it, and it is one problem.
+        subject:
+          finding.ruleId === 'mcp-prefix-collision'
+            ? [server.prefix]
+            : [ref.kind, ref.key, finding.scope, finding.projectPath],
+        detail: finding.message,
+        ...onResource(ref),
+        resourceName: server.name,
+        scope: { ...EVERYWHERE, level: finding.scope ?? 'user', projectPath: finding.projectPath },
+        observedAt: checked.checkedAt('mcp'),
+        coverage: checked.stateOf('mcp')
+      }
+    })
+  )
+}
+
+function pluginObservations(
+  { plugins, catalogUpdatedAt }: HealthInput,
+  checked: Checked
+): Observation[] {
+  return plugins.flatMap((plugin) =>
+    plugin.installs.flatMap((install): Observation[] => {
+      const available = install.available_version ?? plugin.available_version
+      if (
+        install.disabled_reason !== null ||
+        install.project_missing ||
+        !isUpdateAvailable(install.installed_version, available, install.git_commit_sha)
+      )
+        return []
+      const ref = pluginRef(plugin)
+      const place = install.project_path === null ? '' : ` in ${install.project_path}`
+      return [
+        {
+          ruleId: 'plugin-update',
+          severity: 'info',
+          subject: [ref.kind, ref.key],
+          detail: `${install.installed_version} → ${available}${place}`,
+          ...onResource(ref),
+          resourceName: plugin.name,
+          scope: { ...EVERYWHERE, plugin: pluginKey(plugin.name, plugin.marketplace) },
+          observedAt: catalogUpdatedAt.get(plugin.marketplace) ?? null,
+          coverage: checked.stateOf('plugins')
+        }
+      ]
+    })
+  )
+}
+
+function scanObservations({ scan, unavailableFolder }: HealthInput): Observation[] {
+  const observe = (
+    ruleId: RuleId,
+    severity: HealthSeverity,
+    detail: string,
+    observedAt: string | null,
+    coverage: HealthSourceState
+  ): Observation => ({
+    ruleId,
+    severity,
+    subject: [],
+    detail,
+    resource: null,
+    resourceName: null,
+    scope: EVERYWHERE,
+    observedAt,
+    coverage,
+    target: { kind: 'settings', pane: 'claude-code' }
+  })
+  // Every other scan problem would follow from this one.
+  if (unavailableFolder !== null)
+    return [observe('claude-folder-unavailable', 'error', unavailableFolder, null, 'not-checked')]
+  return scan.flatMap(({ source, finishedAt }) => {
+    const issues = source.issues ?? []
+    const reported = issues.map(({ code, path, target }) =>
+      observe(
+        ISSUE_RULES[code].rule,
+        ISSUE_RULES[code].severity,
+        target === undefined ? path : `${path} → ${target}`,
+        finishedAt,
+        'partial'
+      )
+    )
+    // An archive step is partial because the source it copies was, which is reported itself.
+    const isConsequence = source.name.startsWith('archive') && source.status === 'partial'
+    if (source.status === 'complete' || issues.length > 0 || isConsequence) return reported
+    return [
+      observe(
+        'scan-incomplete',
+        'warning',
+        SCAN_SOURCE_LABELS[source.name] ?? source.name,
+        finishedAt,
+        'partial'
+      )
+    ]
+  })
+}
+
+// A project folder that was deleted is known to be gone, so nothing in it was missed.
+const wasReadFully = ({ source }: ScanSourceRecord): boolean =>
+  source.status === 'complete' ||
+  (source.status === 'partial' &&
+    source.issues !== undefined &&
+    source.issues.length > 0 &&
+    source.issues.every(({ code }) => code === 'project_missing'))
+
+function whatWasChecked(input: HealthInput): Checked & { sources: HealthSource[] } {
+  const records = new Map(input.scan.map((record) => [record.source.name, record]))
+  const scansOf = (name: HealthSourceName): ScanSourceRecord[] =>
+    (name === 'unused-skills' ? [HISTORY_SCAN] : SOURCE_SCANS[name]).flatMap(
+      (scan) => records.get(scan) ?? []
+    )
+  const stateOf = (name: HealthSourceName): HealthSourceState => {
+    if (input.unavailableFolder !== null) return 'not-checked'
+    const workerStopped = records.has(WORKER)
+    if (name === 'unused-skills') {
+      if (!input.staleJudged) return 'not-checked'
+      return workerStopped ? 'partial' : 'checked'
+    }
+    const scans = scansOf(name)
+    if (
+      scans.length < SOURCE_SCANS[name].length ||
+      scans.every(({ source }) => source.status === 'failed')
+    )
+      return 'not-checked'
+    return scans.every(wasReadFully) && !workerStopped ? 'checked' : 'partial'
+  }
+  // The oldest of its scans: a source is only as fresh as that one.
+  const checkedAt = (name: HealthSourceName): string | null =>
+    scansOf(name)
+      .map(({ finishedAt }) => finishedAt)
+      .sort()[0] ?? null
+  const names: HealthSourceName[] = ['skills', 'plugins', 'mcp', 'unused-skills']
+  return {
+    stateOf,
+    checkedAt,
+    sources: names.map((name) => ({
+      name,
+      state: stateOf(name),
+      checkedAt: checkedAt(name)
+    }))
+  }
+}
+
+function inOrder(first: ObservedFinding, second: ObservedFinding): number {
+  const ruleRank = ({ ruleId }: ObservedFinding): number => {
+    const rank = RULE_ORDER.indexOf(ruleId)
+    return rank === -1 ? RULE_ORDER.length : rank
+  }
+  return (
+    SEVERITY_ORDER.indexOf(first.severity) - SEVERITY_ORDER.indexOf(second.severity) ||
+    ruleRank(first) - ruleRank(second) ||
+    (first.resourceName ?? '').localeCompare(second.resourceName ?? '') ||
+    (first.id < second.id ? -1 : 1)
+  )
+}
+
+function isRuleSettled(ruleId: string, input: HealthInput, { stateOf }: Checked): boolean {
+  if (ruleId === 'skill-descriptions-cut') return input.context !== null
+  if (ruleId === 'unused-skills') return stateOf('unused-skills') === 'checked'
+  if (ruleId === 'plugin-update') return stateOf('plugins') === 'checked'
+  if (ruleId.startsWith('mcp-')) return stateOf('mcp') === 'checked'
+  if (ruleId.startsWith('scan-') || ruleId === 'claude-folder-unavailable') {
+    // The records hold each scan's latest result, so one that is missing hasn't run yet.
+    const reported = new Set(input.scan.map(({ source }) => source.name))
+    return (
+      input.unavailableFolder === null &&
+      [...Object.values(SOURCE_SCANS).flat(), HISTORY_SCAN].every((name) => reported.has(name))
+    )
+  }
+  return stateOf('skills') === 'checked'
+}
+
+// Pure: everything here was already read or worked out elsewhere (docs/health.md).
+export function buildHealth(input: HealthInput): {
+  findings: ObservedFinding[]
+  omittedFindings: number
+  sources: HealthSource[]
+  // Whether a finding of this rule that isn't listed is really gone, or was only not looked for.
+  isSettled: (ruleId: string) => boolean
+} {
+  const checked = whatWasChecked(input)
+  const findings = toFindings([
+    ...scanObservations(input),
+    ...skillObservations(input, checked),
+    ...mcpObservations(input, checked),
+    ...pluginObservations(input, checked),
+    ...cutDescriptionObservations(input),
+    ...unusedSkillObservations(input, checked)
+  ]).sort(inOrder)
+  return {
+    findings: findings.slice(0, MAX_FINDINGS),
+    omittedFindings: Math.max(0, findings.length - MAX_FINDINGS),
+    sources: checked.sources,
+    isSettled: (ruleId) =>
+      !input.scanRunning && findings.length <= MAX_FINDINGS && isRuleSettled(ruleId, input, checked)
+  }
+}

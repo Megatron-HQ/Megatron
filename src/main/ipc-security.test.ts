@@ -267,6 +267,26 @@ describe('renderer trust boundary', () => {
     expect(() => security.validateIpcArguments(channel, args)).toThrow()
   })
   it.each([
+    [IPC_CHANNELS.getHealth, []],
+    [IPC_CHANNELS.dismissHealthFinding, ['unused-skills:0123456789abcdef', null]],
+    [IPC_CHANNELS.dismissHealthFinding, ['unused-skills:0123456789abcdef', 7]],
+    [IPC_CHANNELS.restoreHealthFinding, ['unused-skills:0123456789abcdef']]
+  ])('accepts health requests for %s', (channel, args) => {
+    expect(() => security.validateIpcArguments(channel, args)).not.toThrow()
+  })
+  it.each([
+    [IPC_CHANNELS.getHealth, [1]],
+    [IPC_CHANNELS.dismissHealthFinding, ['unused-skills:0123456789abcdef']],
+    [IPC_CHANNELS.dismissHealthFinding, ['unused-skills:0123456789abcdef', 8]],
+    [IPC_CHANNELS.dismissHealthFinding, ['unused-skills:0123456789abcdef', '7']],
+    [IPC_CHANNELS.dismissHealthFinding, ['C:\\Users\\me', null]],
+    [IPC_CHANNELS.dismissHealthFinding, [['unused-skills:0123456789abcdef'], null]],
+    [IPC_CHANNELS.restoreHealthFinding, []],
+    [IPC_CHANNELS.restoreHealthFinding, [`unused-skills:${'0'.repeat(17)}`]]
+  ])('rejects malformed health requests for %s', (channel, args) => {
+    expect(() => security.validateIpcArguments(channel, args)).toThrow()
+  })
+  it.each([
     [IPC_CHANNELS.narrowAllowedPath, ['/Users/me/Desktop']],
     [IPC_CHANNELS.getHomePath, []],
     [IPC_CHANNELS.pickAndAddFolders, []],

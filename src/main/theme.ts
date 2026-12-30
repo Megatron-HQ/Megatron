@@ -1,6 +1,7 @@
 import type Store from 'electron-store'
 import type { UsageProjectLocation } from '../shared/usage-projects'
 import { listAllowedPaths } from './folder-grants'
+import type { StoredDismissal } from './health/dismissals'
 import {
   APP_SECTIONS,
   type AllowedPathRow,
@@ -18,6 +19,8 @@ export type ThemeStore = Store<{
   grantedFolders?: AllowedPathRow[]
   // Folders the user hid from Megatron; see hidden-projects.ts.
   hiddenProjects?: string[]
+  // By usage archive file name, so per Claude Code folder; see health/dismissals.ts.
+  healthDismissals?: Record<string, StoredDismissal[]>
   autoUpdateCheck?: boolean
   onboardingDone?: boolean
   // The user read once what the MCP connection check starts (docs/mcp-servers.md, Live check).

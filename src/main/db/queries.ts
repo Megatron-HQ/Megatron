@@ -270,6 +270,15 @@ export function getLintFindingsForSkill(db: Database.Database, skillId: number):
     .all(skillId) as LintFindingRow[]
 }
 
+export function listLintFindings(db: Database.Database): LintFindingRow[] {
+  return db
+    .prepare(
+      `SELECT id, skill_id, rule_id, severity, message, detail, file_path, line_number, detected_at
+       FROM lint_findings ORDER BY id ASC`
+    )
+    .all() as LintFindingRow[]
+}
+
 export function replaceAllLintFindings(
   db: Database.Database,
   findings: (InsertLintFindingInput & { skill_id: number })[],

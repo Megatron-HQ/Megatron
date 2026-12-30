@@ -61,12 +61,15 @@ import { probeClaudeCli } from './claude-probe'
 import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
 import { usageProjectCatalog, usageSessionPaths, readClaudeAppChats } from './usage-projects'
+import type { HealthSnoozeDays } from '../shared/health'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
 import { createProjectIdentity } from './project-identity'
 import { createScanSession, type ScanUrgency } from './scan-session'
 import { disableChromiumHttpCache } from './chromium-cache'
 import { changeAllowedPaths, listAllowedPaths, normalizeAllowedPaths } from './folder-grants'
 import { isExistingDirectory } from './folder-existence'
+import { readCatalogDates } from './health/catalog-dates'
+import { createHealthService } from './health/service'
 import { hideProject, readHiddenProjects, showProject, unhideForPicks } from './hidden-projects'
 import { createUpdater, type Updates } from './updater'
 import { readSwapResult, scheduleSwap, selfUpdateBlocker, stageUpdate } from './mac-self-update'
@@ -132,7 +135,7 @@ import {
 import { createInventoryWatcher, inventoryWatchRoots } from './inventory-watcher'
 import { findNewestRecordedRequest } from './ingest/recorded-request'
 import { latestContextBaseline, mcpDefinitionTokens, measureContextBaseline } from './context-usage'
-import { composeContextBudget } from './skill-listing-budget'
+import { composeContextBudget, measuredSkillListing } from './skill-listing-budget'
 import {
   getMcpServerDetail,
   findMcpDeclaration,
@@ -491,6 +494,32 @@ const usageHistory = createUsageHistory({
   },
   changed: () => void scanAndNotify('announce', true),
   reportProblem: problems.report
+})
+
+const health = createHealthService({
+  store: themeStore,
+  folder: () => basename(usageArchivePath()),
+  now: () => new Date(),
+  read: async () => {
+    // Taken before the read: a scan that ends meanwhile must not vouch for older rows.
+    const scan = scanRecord.sources()
+    const scanRunning = scanSession.current() !== null
+    const rows = await readUsage({
+      read: 'health',
+      identity: projectIdentity.snapshot(),
+      usageTrusted: usageDataTrusted(usageSourceStatus)
+    })
+    return {
+      ...rows,
+      plugins: listPlugins(getDb()),
+      catalogUpdatedAt: readCatalogDates(),
+      scan,
+      scanRunning: scanRunning || scanSession.current() !== null,
+      unavailableFolder: claudeFolder.paused() ? claudeFolder.root.directory : null,
+      // The last /context run only: asking for health never starts one.
+      context: measuredSkillListing(latestContextBaseline(), rows.skills)
+    }
+  }
 })
 
 async function scanAndNotify(
@@ -970,6 +999,13 @@ app.whenReady().then(() => {
       void shell.openExternal(safeUrl)
     })
   })
+
+  secureIpc.handle(IPC_CHANNELS.getHealth, () => health.get())
+  secureIpc.handle(
+    IPC_CHANNELS.dismissHealthFinding,
+    (_event, id: string, snoozeDays: HealthSnoozeDays | null) => health.dismiss(id, snoozeDays)
+  )
+  secureIpc.handle(IPC_CHANNELS.restoreHealthFinding, (_event, id: string) => health.restore(id))
 
   secureIpc.handle(IPC_CHANNELS.listPlugins, () => listPlugins(getDb()))
 

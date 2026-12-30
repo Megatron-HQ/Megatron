@@ -401,6 +401,34 @@ export function listMcpServers(
   }
 }
 
+export interface McpServerFindings {
+  id: string
+  name: string
+  prefix: string
+  findings: McpLintFinding[]
+}
+
+export function listMcpFindings(
+  db: Database.Database,
+  lookupCommand?: (program: string) => CommandLookup
+): McpServerFindings[] {
+  const snapshot = readSnapshot(db)
+  return [...snapshot.identities.values()]
+    .map((identity) => ({
+      id: identity.id,
+      name: identity.name,
+      prefix: identity.prefix,
+      findings: findingsFor(
+        identity,
+        declarationDetails(db, identity, snapshot),
+        snapshot,
+        lookupCommand
+      )
+    }))
+    .filter(({ findings }) => findings.length > 0)
+    .sort(byName)
+}
+
 // Claude Code's rule for one name in one project: local, else an approved project server, else the
 // user one. A declaration it skips (a config problem) never wins.
 function winnerIn(project: string, sameName: DeclarationRow[]): DeclarationRow | null {
