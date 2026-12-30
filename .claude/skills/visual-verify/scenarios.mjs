@@ -3434,6 +3434,8 @@ export const scenarios = [
       await openUsagePanel(window, 'Models')
       // A model with one turn reads "1 turn": matching only "turns" stops the walk a segment early.
       const turns = window.getByRole('img', { name: TURNS_SEGMENT_LABEL })
+      // count() doesn't wait, so on its own it reads 0 before the panel loads.
+      await turns.first().waitFor()
       const count = await turns.count()
       await turns.first().focus()
       for (let i = 1; i < count; i++) await window.keyboard.press('Tab')
