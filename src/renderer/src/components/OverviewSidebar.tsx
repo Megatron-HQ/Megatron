@@ -43,7 +43,7 @@ export function OverviewSidebar({
     target: HealthFilter,
     Icon: typeof List,
     label: React.ReactNode,
-    count: number,
+    count: number | null,
     selected: boolean
   ): React.JSX.Element {
     return (
@@ -58,16 +58,18 @@ export function OverviewSidebar({
       >
         <Icon aria-hidden="true" className="size-4 shrink-0" />
         <span className="flex min-w-0">{label}</span>
-        <span
-          className={cn(
-            'ml-auto shrink-0 rounded px-1.5 py-0.2 font-mono text-[12px] tabular-nums',
-            selected
-              ? 'bg-accent-lime-foreground/15 text-accent-lime-foreground'
-              : 'bg-muted text-muted-foreground'
-          )}
-        >
-          {count}
-        </span>
+        {count !== null && (
+          <span
+            className={cn(
+              'ml-auto shrink-0 rounded px-1.5 py-0.2 font-mono text-[12px] tabular-nums',
+              selected
+                ? 'bg-accent-lime-foreground/15 text-accent-lime-foreground'
+                : 'bg-muted text-muted-foreground'
+            )}
+          >
+            {count}
+          </span>
+        )}
       </button>
     )
   }
@@ -89,7 +91,15 @@ export function OverviewSidebar({
               transition={transition}
             />
           )}
-          {row('all', { kind: 'all' }, List, 'Needs attention', counts.all, active.kind === 'all')}
+          {row(
+            'all',
+            { kind: 'all' },
+            List,
+            'Needs attention',
+            // Until the report arrives, a 0 would claim that nothing does.
+            data ? counts.all : null,
+            active.kind === 'all'
+          )}
           {counts.types.map(({ type, count }) =>
             row(
               type,

@@ -1713,7 +1713,9 @@ export const scenarios = [
       await window.waitForFunction(() => document.documentElement.classList.contains('dark'))
       await window.keyboard.press('Meta+k')
       await window.getByPlaceholder(/search skills/i).waitFor()
+      // The last skill: only the "Go to" row comes after the skills.
       await window.keyboard.press('End')
+      await window.keyboard.press('ArrowUp')
     }
   },
   {
