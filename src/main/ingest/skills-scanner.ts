@@ -303,9 +303,10 @@ export function scanSkills(
       continue
     }
     const enablement = readPluginEnablement(root.projectRoot, userSettingsPath)
+    if (enablement.issues.length > 0) partial = true
+    for (const issue of enablement.issues) issues.set(`${issue.code}\0${issue.path}`, issue)
     if (!enablement.known) {
       markUnavailable()
-      for (const issue of enablement.issues) issues.set(`${issue.code}\0${issue.path}`, issue)
       continue
     }
 

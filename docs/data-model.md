@@ -37,6 +37,13 @@ Verified against real `~/.claude`:
 - Plugin enablement (`enabledPlugins`) and `skillOverrides` resolve `local > project > user`: user is
   `~/.claude/settings.json`, project is the repo's committed `.claude/settings.json`, local is that
   developer's `.claude/settings.local.json`.
+- Since Claude Code 2.1.211, `settings.local.json` lives at the repository root, and for a worktree at
+  its main checkout's root. It stays in the folder the session starts in on Windows, outside a
+  repository, and when the root is the home folder or belongs to another user. A file left in the
+  starting folder is still read, below the root's. `settings.json` always comes from the starting
+  folder. From [settings](https://code.claude.com/docs/en/settings.md) (2026-12-30), not yet seen on
+  a real Mac. A main checkout that isn't granted leaves the project's own files deciding, and the
+  Scan asks for that folder; a repository above a granted subfolder can't be seen at all.
 - `history.jsonl` is capped by Claude Code's `cleanupPeriodDays` prune (~30 days by default).
 
 ## Index invariants

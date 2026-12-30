@@ -298,3 +298,68 @@ describe('user settings under a CLAUDE_CONFIG_DIR folder', () => {
     expect(readPluginEnablement().disabled).toEqual(new Set(['demo@market']))
   })
 })
+
+describe('settings kept at the repository root', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  beforeEach(() => Object.defineProperty(process, 'platform', { value: 'darwin' }))
+  afterEach(() => Object.defineProperty(process, 'platform', platform))
+
+  function repositoryWithApp(): { repository: string; app: string } {
+    const repository = join(tmpDir, 'repository')
+    const app = join(repository, 'app')
+    mkdirSync(join(repository, '.git'), { recursive: true })
+    mkdirSync(app)
+    writeUserSettings({})
+    return { repository, app }
+  }
+
+  it('decide a subfolder’s plugins and skills over a file left in the subfolder', () => {
+    const { repository, app } = repositoryWithApp()
+    writeProjectSettings(app, 'settings.local.json', {
+      enabledPlugins: { 'moved@m': true, 'left@m': false },
+      skillOverrides: { moved: 'on', left: 'off' }
+    })
+    writeProjectSettings(repository, 'settings.local.json', {
+      enabledPlugins: { 'moved@m': false },
+      skillOverrides: { moved: 'off' }
+    })
+
+    expect(readPluginEnablement(app, userSettingsPath)).toEqual({
+      disabled: new Set(['moved@m', 'left@m']),
+      known: true,
+      issues: []
+    })
+    expect(readSkillOverrides(app, userSettingsPath)).toEqual(
+      new Map([
+        ['moved', 'off'],
+        ['left', 'off']
+      ])
+    )
+  })
+
+  it('do not include the shared settings of the root, which Claude Code reads only there', () => {
+    const { repository, app } = repositoryWithApp()
+    writeProjectSettings(repository, 'settings.json', { enabledPlugins: { 'shared@m': false } })
+    expect(readPluginEnablement(app, userSettingsPath).disabled).toEqual(new Set())
+  })
+
+  it('ask for a main checkout that is not granted, and keep what the project says', () => {
+    const main = join(tmpDir, 'main')
+    const worktree = join(tmpDir, 'granted', 'feature')
+    const admin = join(main, '.git', 'worktrees', 'feature')
+    mkdirSync(admin, { recursive: true })
+    mkdirSync(worktree, { recursive: true })
+    writeFileSync(join(worktree, '.git'), `gitdir: ${admin}\n`)
+    writeUserSettings({})
+    writeProjectSettings(worktree, 'settings.json', { enabledPlugins: { 'shared@m': false } })
+    revokePath(tmpDir)
+    grantPath(userSettingsPath)
+    grantPath(join(tmpDir, 'granted'))
+
+    expect(readPluginEnablement(worktree, userSettingsPath)).toEqual({
+      disabled: new Set(['shared@m']),
+      known: true,
+      issues: [{ code: 'permission_required', path: main }]
+    })
+  })
+})
