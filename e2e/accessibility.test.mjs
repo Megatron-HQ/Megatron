@@ -7,6 +7,7 @@ import { button, openFolderSettings, openRow, openSection, row, text } from './s
 import { writeTrackedSession, writePromptsInProjects } from './usage-fixture.mjs'
 
 const SMALLEST_WINDOW = { width: 860, height: 500 }
+const PREVIEW_TIMEOUT_MS = 2000
 const PROJECTS = Array.from({ length: 8 }, (_, index) => `invented-${index + 1}`)
 
 const useSmallestWindow = ({ app }) =>
@@ -29,6 +30,11 @@ const focusedDescription = (window) =>
     () =>
       document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent
   )
+
+const ignoreTimeout = (error) => {
+  if (error.name !== 'TimeoutError') throw error
+  return false
+}
 
 const DEMO = { name: 'demo', version: '1.0.0', scope: 'user' }
 const SECTIONS = ['Skills', 'Plugins', 'MCP servers', 'Usage']
@@ -409,10 +415,17 @@ e2eTest('leaves focus alone while the pointer previews a sidebar', {}, async (se
   await session.grantProject()
   await openSection(window, 'Skills')
   await window.keyboard.press('ControlOrMeta+b')
-  // Collapsing under the pointer blocks a preview until the pointer has left the rail.
-  await window.getByRole('heading', { name: /^All Skills/ }).hover()
   await window.evaluate(() => document.activeElement.blur())
-  await button(window.getByLabel('Main navigation'), 'Plugins').hover()
-  await window.getByRole('navigation', { name: 'Plugin filters' }).waitFor()
+  // The computer's real pointer can report its own position at any moment, which ends the hover
+  // before the preview's delay is over, so an interrupted hover starts again.
+  await waitUntil(async () => {
+    // Collapsing under the pointer blocks a preview until the pointer has left the rail.
+    await window.getByRole('heading', { name: /^All Skills/ }).hover()
+    await button(window.getByLabel('Main navigation'), 'Plugins').hover()
+    return window
+      .getByRole('navigation', { name: 'Plugin filters' })
+      .waitFor({ timeout: PREVIEW_TIMEOUT_MS })
+      .then(() => true, ignoreTimeout)
+  }, 'the Plugins sidebar preview')
   assert.equal(await window.evaluate(() => document.activeElement === document.body), true)
 })
