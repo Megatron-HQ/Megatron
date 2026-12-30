@@ -15,6 +15,9 @@ const MAX_TEXT = 300
 // patterns below take quadratic time on text built to be slow.
 const MAX_READ = 2_000
 const MAX_NAME = 200
+// Quotes and `--flag=--flag=` are read by nested calls. Real commands nest two or three deep, and
+// text built to nest a thousand deep overflows the stack, so anything deeper is hidden.
+const MAX_NESTING = 8
 const URL_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^\s"'`]*)/gi
 // A quoted run stays in one word; an unclosed quote takes the rest of the text with it.
 const WORDS = /\s+|(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+|["'][\s\S]*/g
@@ -56,13 +59,16 @@ function redactUrls(word: string): string {
   })
 }
 
-function redactQuoted(quoted: string): string {
+function redactQuoted(quoted: string, nesting: number): string {
   const mark = quoted[0]
   const inner = quoted.slice(1, quoted.length > 1 && quoted.endsWith(mark) ? -1 : undefined)
-  return labelsCredential(inner) || redactText(inner).redacted ? mark + HIDDEN + mark : quoted
+  return labelsCredential(inner) || redactNested(inner, nesting + 1).redacted
+    ? mark + HIDDEN + mark
+    : quoted
 }
 
-function redactWord(word: string): string {
+function redactWord(word: string, nesting: number): string {
+  if (nesting >= MAX_NESTING) return HIDDEN
   const assignment = /^(--?[\w-]+|[A-Za-z_]\w*)=([\s\S]+)$/.exec(word)
   if (assignment) {
     const [, name, value] = assignment
@@ -70,9 +76,9 @@ function redactWord(word: string): string {
     const holdsUserPassword = name === '--user' && value.includes(':')
     if (!name.startsWith('-') || namesCredential(name) || holdsUserPassword)
       return `${name}=${HIDDEN}`
-    return `${name}=${redactWord(value)}`
+    return `${name}=${redactWord(value, nesting + 1)}`
   }
-  const shown = redactUrls(word.replace(QUOTED, redactQuoted))
+  const shown = redactUrls(word.replace(QUOTED, (quoted) => redactQuoted(quoted, nesting)))
   return labelsCredential(shown) || holdsToken(shown) ? HIDDEN : shown
 }
 
@@ -84,6 +90,10 @@ function announcesSecret(word: string, programs: string[]): boolean {
 }
 
 export function redactText(text: string): RedactedText {
+  return redactNested(text, 0)
+}
+
+function redactNested(text: string, nesting: number): RedactedText {
   const programs: string[] = []
   let hideNext = false
   let previous = ''
@@ -100,7 +110,7 @@ export function redactText(text: string): RedactedText {
     if ((hideNext || isUserPassword) && !isPlaceholder(word) && word !== '=') result += HIDDEN
     else if (isShortFlagPassword) result += `-p${HIDDEN}`
     else if (isGluedUserPassword) result += `-u${HIDDEN}`
-    else result += redactWord(word)
+    else result += redactWord(word, nesting)
     // Checked on a hidden word too: `--no-auth --token x` must still hide x.
     // `$env:TOKEN = x` keeps waiting past the equals sign.
     hideNext = (hideNext && word === '=') || announcesSecret(word, programs)
