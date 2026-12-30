@@ -47,7 +47,10 @@ const NODE_GYP_TAR_ADVISORIES = [
   'GHSA-343g-5v7x-x325',
   'GHSA-5vw7-xqq4-x9hg',
   'GHSA-5mp5-f8vr-fwgg',
-  'GHSA-qm2x-gh7j-rqqf'
+  'GHSA-qm2x-gh7j-rqqf',
+  'GHSA-8282-h5g3-523j',
+  'GHSA-844h-fxvq-x544',
+  'GHSA-p4w4-63wp-74wq'
 ]
 
 // `npm audit` has no way to accept a single advisory, so a fix-less advisory in dev tooling would
