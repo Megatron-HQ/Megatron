@@ -1282,3 +1282,32 @@ describe('defaultSkillRoots', () => {
     })
   })
 })
+
+describe('a worktree whose main checkout is not granted', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  beforeEach(() => Object.defineProperty(process, 'platform', { value: 'darwin' }))
+  afterEach(() => Object.defineProperty(process, 'platform', platform))
+
+  it('keeps its skills and asks for the folder that may switch some off', () => {
+    const main = join(tmpDir, 'main')
+    const worktree = join(tmpDir, 'granted', 'feature')
+    const admin = join(main, '.git', 'worktrees', 'feature')
+    mkdirSync(admin, { recursive: true })
+    writeSkillDir(join(worktree, '.claude', 'skills'), 'kept', '---\nname: kept\n---\nBody')
+    writeFileSync(join(worktree, '.git'), `gitdir: ${admin}\n`)
+    resetGrantedPaths()
+    grantPath(worktree)
+    const settings = join(worktree, 'user-settings.json')
+
+    const result = scanSkills(db, undefined, settings)
+
+    expect(allSkills().map((row) => row.name)).toContain('kept')
+    expect(result).toMatchObject({
+      status: 'partial',
+      issues: [{ code: 'permission_required', path: main }]
+    })
+
+    grantPath(main)
+    expect(scanSkills(db, undefined, settings)).toMatchObject({ status: 'complete' })
+  })
+})
