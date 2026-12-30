@@ -87,6 +87,22 @@ describe('text built to be slow', () => {
   )
 })
 
+// Each level is a nested call, and a Mac runs out of stack where Windows does not.
+describe('text nested to be deep', () => {
+  it('reads the nesting real commands have', () => {
+    const command = `bash -c "ssh host 'echo \\"hi\\"'"`
+    expect(redactText(command)).toEqual({ text: command, redacted: false })
+    expect(redactText('--define=--name=value').redacted).toBe(false)
+  })
+
+  it.each([
+    ['quotes', '"\\'.repeat(20)],
+    ['flags', `${'--a='.repeat(20)}b`]
+  ])('hides %s nested past any real command instead of following them', (_name, text) => {
+    expect(redactText(text).redacted).toBe(true)
+  })
+})
+
 describe('redactRule', () => {
   it('keeps the tool name and redacts only what is in the parentheses', () => {
     expect(redactRule(`Bash(deploy --token ${TOKEN})`)).toEqual({
