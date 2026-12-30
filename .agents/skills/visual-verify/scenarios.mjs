@@ -12,7 +12,7 @@
 // Every scenario carries a `screen` — one of the names in SKILL.md's "Scope
 // the run" table (skill-inventory, skill-detail, skill-file-viewer, sidebar,
 // command-palette, context-budget-dialog, settings-dialog, plugin-inventory,
-// plugin-detail, mcp-inventory, mcp-detail, usage, onboarding, quit-dialog), tagged by what the screenshot is actually testing. It's what
+// plugin-detail, mcp-inventory, mcp-detail, overview, usage, onboarding, quit-dialog), tagged by what the screenshot is actually testing. It's what
 // `npm run verify:visual -- --only <screen>` filters on. The two interaction
 // guards (sidebar-filter-closes-open-detail, command-palette-skill-from-plugins-
 // section) list both screens they span. A new scenario MUST have one.
@@ -440,6 +440,61 @@ async function skipWithoutGroupedImageRun(window) {
 
 /** @type {Scenario[]} */
 export const scenarios = [
+  ...['light', 'dark'].flatMap((theme) => [
+    {
+      name: `overview-findings-${theme}`,
+      screen: 'overview',
+      async run(window, app) {
+        await openOverview(window, app, 'health-findings', theme)
+        await window.getByRole('button', { name: /^Warning: Refers to files/ }).click()
+      }
+    },
+    {
+      name: `overview-hidden-${theme}`,
+      screen: 'overview',
+      async run(window, app) {
+        await openOverview(window, app, 'health-findings', theme)
+        await window
+          .getByLabel('Overview filters')
+          .getByRole('button', { name: /^Hidden/ })
+          .click()
+        await window.getByRole('button', { name: /^Suggestion: Folders Megatron/ }).click()
+      }
+    },
+    {
+      name: `overview-clear-${theme}`,
+      screen: 'overview',
+      run: (window, app) => openOverview(window, app, 'health-clear', theme)
+    },
+    {
+      name: `overview-incomplete-${theme}`,
+      screen: 'overview',
+      run: (window, app) => openOverview(window, app, 'health-incomplete', theme)
+    }
+  ]),
+  {
+    name: 'overview-collapsed',
+    screen: 'overview',
+    async run(window, app) {
+      await openOverview(window, app, 'health-findings', 'light')
+      await window.getByRole('button', { name: /^Suggestion: Skills not used/ }).click()
+      await collapseSidebar(window)
+    }
+  },
+  {
+    name: 'overview-loading',
+    screen: 'overview',
+    run: (window, app) => openOverview(window, app, 'pending', 'light')
+  },
+  {
+    // The queries retry three times before the page gives up.
+    name: 'overview-load-error',
+    screen: 'overview',
+    async run(window, app) {
+      await openOverview(window, app, 'error', 'light')
+      await window.getByText('Could not load the overview.').waitFor()
+    }
+  },
   {
     name: 'skill-activity-first-page',
     screen: 'skill-detail',
@@ -1658,7 +1713,9 @@ export const scenarios = [
       await window.waitForFunction(() => document.documentElement.classList.contains('dark'))
       await window.keyboard.press('Meta+k')
       await window.getByPlaceholder(/search skills/i).waitFor()
+      // The last skill: only the "Go to" row comes after the skills.
       await window.keyboard.press('End')
+      await window.keyboard.press('ArrowUp')
     }
   },
   {
@@ -3377,6 +3434,8 @@ export const scenarios = [
       await openUsagePanel(window, 'Models')
       // A model with one turn reads "1 turn": matching only "turns" stops the walk a segment early.
       const turns = window.getByRole('img', { name: TURNS_SEGMENT_LABEL })
+      // count() doesn't wait, so on its own it reads 0 before the panel loads.
+      await turns.first().waitFor()
       const count = await turns.count()
       await turns.first().focus()
       for (let i = 1; i < count; i++) await window.keyboard.press('Tab')
@@ -4186,6 +4245,21 @@ async function pasteMcpServer(dialog, config) {
 async function openMcpSection(window) {
   await window.getByRole('button', { name: 'MCP servers', exact: true }).click()
   await window.getByRole('heading', { name: /^All MCP servers · \d+$/ }).waitFor()
+}
+
+async function openOverview(window, app, mode, theme) {
+  await app.evaluate(
+    (_, selected) => globalThis.megatronVisualFixtures.set('health:get', selected),
+    mode
+  )
+  await window.evaluate((value) => window.api.setTheme(value), theme)
+  await window.reload()
+  await window
+    .getByLabel('Main navigation')
+    .getByRole('button', { name: 'Overview', exact: true })
+    .click()
+  await window.getByRole('heading', { name: 'Overview', level: 2 }).waitFor()
+  await window.waitForTimeout(MOTION_SETTLE_MS)
 }
 
 async function openUsageMcpPanel(window) {

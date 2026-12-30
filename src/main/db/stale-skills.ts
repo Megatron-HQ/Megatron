@@ -32,22 +32,23 @@ export function recordPluginSkillSightings(
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+// Null when the history can't say: too short, with gaps, or missing transcripts.
 export function findStaleSkillIds(
   index: Database.Database,
   archive: Database.Database,
   skills: SkillRow[],
   identity: ProjectIdentity
-): Set<number> {
+): Set<number> | null {
   const stale = new Set<number>()
   const ranges = archive
     .prepare('SELECT start_at, end_at FROM history_coverage ORDER BY start_at')
     .all() as { start_at: string; end_at: string }[]
-  if (ranges.length === 0) return stale
+  if (ranges.length === 0) return null
   // Anchored to the last prompt observation, not the wall clock, so an app left open for days
   // between scans never ages a skill past what the data itself has seen.
   const asOf = new Date(Math.max(...ranges.map((range) => Date.parse(range.end_at))))
   const windowStart = new Date(asOf.getTime() - STALE_WINDOW_DAYS * DAY_MS)
-  if (historyCoverage(windowStart, asOf, ranges, asOf) !== 'available') return stale
+  if (historyCoverage(windowStart, asOf, ranges, asOf) !== 'available') return null
   // Transcripts are the only invocation source and Claude Code prunes them, so a typed prompt
   // whose session has no transcript means invocations may be missing, unless the prompt falls in
   // a transcript coverage range: a complete scan then saw that session's transcript and archived
@@ -68,7 +69,7 @@ export function findStaleSkillIds(
   const invocationsMayBeMissing = windowPrompts.some(
     (row) => transcript.get(row.session_id) === undefined && !transcriptsObserved(row.typed_at)
   )
-  if (invocationsMayBeMissing) return stale
+  if (invocationsMayBeMissing) return null
   const createdAt = new Map(
     (index.prepare('SELECT id, created_at FROM skills').all() as SkillBirth[]).map((row) => [
       row.id,

@@ -1,0 +1,42 @@
+# Health
+
+Owns how Megatron turns what it already knows into one list of things that need attention.
+
+Implementation: `src/main/health/` (`findings.ts` builds the list, `dismissals.ts` stores what the
+user hid, `service.ts` joins them); the page is `views/OverviewView.tsx`, with its wording and filters
+in `lib/health-view.ts` (`DESIGN.md` owns the look); the database part is the `health` read in
+`src/main/usage-reads.ts`; types in `src/shared/health.ts`.
+
+## Locked decisions
+
+| Area            | Decision                                                                                                                                                  | Why                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Sources         | Only what a Scan, the plugin catalog on disk or an earlier `/context` run already found. Asking for health never scans, runs `claude` or uses the network | Opening a page must cost nothing, and the MCP check and `/context` stay behind their own buttons |
+| No score        | Findings and coverage, never a number or grade                                                                                                            | A score needs weights nobody can justify, and it moves when coverage does                        |
+| All clear       | Allowed only when every source is `checked`. Otherwise say what was not checked                                                                           | "Nothing found" after a scan that couldn't read half the folders is a false claim                |
+| Grouping        | One finding per rule and resource, with the details inside it. Unused skills and cut descriptions are one finding each                                    | Eight rows for one rule on four skills hide the rest of the list                                 |
+| `/context`      | Never measured is not a problem, and doesn't block the all clear. The report carries its date                                                             | It costs a run that only the user may start                                                      |
+| Plugin updates  | Dated by the marketplace's `lastUpdated` in `known_marketplaces.json`, read when asked                                                                    | The catalog can be weeks old. A column in the index would make every user rescan for it          |
+| Hidden findings | In `preferences.json` (`healthDismissals`), per Claude Code folder, as hashes only                                                                        | They must survive an index rebuild, and the file must not gain paths, names or messages          |
+
+## Hiding and coming back
+
+A finding's id is its rule and a hash of its subject. Its facts are hashes of each problem inside
+it, with the severity.
+
+- Acknowledging or snoozing remembers the facts **last sent to the window**, so a problem that
+  appeared since is never hidden unseen.
+- A finding stays hidden while every current fact is remembered. Fixing one of several problems
+  doesn't bring it back; a new one does.
+- A remembered fact is dropped once a finished scan that fully read the source no longer finds it, so
+  a problem that returns later is shown. A partial, failed or running scan proves nothing and drops
+  nothing.
+
+## Coverage
+
+- A deleted project folder is a finding, but doesn't make its source partial: there is nothing left
+  to read.
+- Unused skills are `not-checked` when the prompt history is too short, has gaps or lacks
+  transcripts. An empty list would read as "all used".
+- When the whole Claude Code folder is unavailable, that one finding replaces every other scan
+  finding: they all have the same cause.

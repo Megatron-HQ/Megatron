@@ -14,7 +14,8 @@ function populatedClient(): QueryClient {
     'skill-history',
     'usage-skill-invocations',
     'mcp-servers',
-    'mcp-detail'
+    'mcp-detail',
+    'health'
   ]) {
     client.setQueryData([key], { available: true })
   }
@@ -39,6 +40,7 @@ describe('scan query refresh scope', () => {
     expect(client.getQueryState(['projects'])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['plugins'])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['skill-files'])?.isInvalidated).toBe(true)
+    expect(client.getQueryState(['health'])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['usage'])?.isInvalidated).toBe(false)
     expect(client.getQueryState(['skill-history'])?.isInvalidated).toBe(false)
     expect(client.getQueryState(['usage-skill-invocations'])?.isInvalidated).toBe(false)

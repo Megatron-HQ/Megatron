@@ -144,7 +144,7 @@ function seen(plugin: string, skill: string, at: string): void {
 function staleSkills(links: WorktreeLink[] = []): string[] {
   const identity = readProjectIdentity({ locations: [], claudeCodeFolders: [] }, links)
   const skills = listSkills(index, identity)
-  const ids = findStaleSkillIds(index, archive, skills, identity)
+  const ids = findStaleSkillIds(index, archive, skills, identity) ?? new Set()
   return skills
     .filter((skill) => ids.has(skill.id))
     .map((skill) => `${skill.source_type}/${skill.name}`)
@@ -223,6 +223,24 @@ describe('usageDataTrusted', () => {
 })
 
 describe('findStaleSkillIds', () => {
+  it('tells "none are unused" from "can\'t say"', () => {
+    const judge = (): Set<number> | null =>
+      findStaleSkillIds(
+        index,
+        archive,
+        [],
+        readProjectIdentity({ locations: [], claudeCodeFolders: [] })
+      )
+    expect(judge()).toBeNull()
+    cover('2026-11-01T00:00:00.000Z', AS_OF)
+    expect(judge()).toBeNull()
+    archive.exec('DELETE FROM history_coverage')
+    activeHistory()
+    expect(judge()).toEqual(new Set())
+    prompt('/repo', DURING, { transcript: false })
+    expect(judge()).toBeNull()
+  })
+
   it('flags a skill that existed before the window and never ran inside it', () => {
     activeHistory()
     addSkill({ name: 'old-skill' })

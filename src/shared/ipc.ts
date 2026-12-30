@@ -57,6 +57,9 @@ export const IPC_CHANNELS = {
   usageUnlinkProject: 'usage:projects:unlink',
   usageSkillInvocations: 'usage:skillInvocations',
   usageMcp: 'usage:mcp',
+  getHealth: 'health:get',
+  dismissHealthFinding: 'health:dismiss',
+  restoreHealthFinding: 'health:restore',
   usageContextBaseline: 'usage:contextBaseline',
   getInitialResidentTaxConfirmed: 'usage:getInitialResidentTaxConfirmed',
   confirmResidentTax: 'usage:confirmResidentTax',
@@ -759,7 +762,7 @@ export interface McpServerDetail {
   definitionTokens: { tokens: number; measuredAt: string } | null
 }
 
-export const APP_SECTIONS = ['skills', 'plugins', 'mcp', 'usage'] as const
+export const APP_SECTIONS = ['overview', 'skills', 'plugins', 'mcp', 'usage'] as const
 export type AppSection = (typeof APP_SECTIONS)[number]
 
 export const SETTINGS_PANES = ['general', 'claude-code', 'updates', 'about'] as const

@@ -87,15 +87,43 @@ test('blocks the glob advisory again if another installation or consumer appears
   }
 })
 
-test('accepts listed tar advisories for the node-gyp dependency only', () => {
-  assert.deepEqual(blockingAdvisories(report({ tar: nodeGypTar })), [])
+const unseen = (severity) => advisory('tar', severity, 'GHSA-eeee-eeee-eeee')
+
+test("accepts any tar advisory while node-gyp's copy is the only one affected", () => {
+  for (const severity of ['moderate', 'high', 'critical'])
+    assert.deepEqual(
+      blockingAdvisories(report({ tar: { ...nodeGypTar, via: [unseen(severity)] } })),
+      []
+    )
 })
 
-test('blocks the tar advisory if another installation or consumer appears', () => {
+test('blocks every tar advisory if another installation or consumer appears', () => {
+  const via = [...nodeGypTar.via, unseen('moderate')]
   for (const tar of [
-    { ...nodeGypTar, nodes: [...nodeGypTar.nodes, 'node_modules/tar'] },
-    { ...nodeGypTar, effects: ['node-gyp', 'app-builder-lib'] }
-  ]) {
-    assert.match(blockingAdvisories(report({ tar })).join('\n'), /GHSA-9239-v992-p74f/)
-  }
+    { ...nodeGypTar, via, nodes: [...nodeGypTar.nodes, 'node_modules/tar'] },
+    { ...nodeGypTar, via, nodes: ['node_modules/tar'] },
+    { ...nodeGypTar, via, effects: ['node-gyp', 'app-builder-lib'] }
+  ])
+    assert.equal(blockingAdvisories(report({ tar })).length, 2)
+})
+
+test('blocks advisories for node-gyp itself and for its other dependencies', () => {
+  const found = blockingAdvisories(
+    report({
+      tar: nodeGypTar,
+      'node-gyp': {
+        via: ['tar', advisory('node-gyp', 'moderate', 'GHSA-ffff-ffff-ffff')],
+        nodes: ['node_modules/node-gyp'],
+        effects: []
+      },
+      undici: {
+        via: [advisory('undici', 'moderate', 'GHSA-bbbb-bbbb-bbbb')],
+        nodes: ['node_modules/node-gyp/node_modules/undici'],
+        effects: ['node-gyp']
+      }
+    })
+  )
+  assert.equal(found.length, 2)
+  assert.match(found.join('\n'), /GHSA-ffff-ffff-ffff/)
+  assert.match(found.join('\n'), /GHSA-bbbb-bbbb-bbbb/)
 })
