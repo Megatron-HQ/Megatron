@@ -366,3 +366,48 @@ if (process.platform === 'darwin')
       await exited()
     }
   )
+
+e2eTest(
+  'inspects settings without passing on a secret, storing one, or leaving the granted folders',
+  {},
+  async (session) => {
+    const { window, fixture } = session
+    const secret = 'SENTINEL-settings-secret'
+    const settings = join(fixture.project, '.claude', 'settings.json')
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        ...readJson(settings),
+        model: 'opus',
+        apiKeyHelper: `echo ${secret}`,
+        env: { API_TOKEN: secret },
+        permissions: { allow: [`Bash(deploy --token ${secret})`] }
+      })
+    )
+    const before = [folderContents(fixture.config), folderContents(fixture.project)]
+    const inspect = (path) => window.evaluate((folder) => window.api.inspectConfig(folder), path)
+
+    const refused = { ok: false, reason: 'needs-access' }
+    assert.deepEqual(await inspect(fixture.project), refused)
+
+    await session.grantProject()
+    const inspection = await inspect(fixture.project)
+    assert.equal(inspection.ok, true)
+    const model = inspection.report.settings.find(({ key }) => key === 'model')
+    assert.deepEqual(model.result, { state: 'in-effect', from: [settings] })
+    assert.equal(inspection.report.permissions[0].rule, 'Bash(deploy --token …)')
+    assert.ok(!JSON.stringify(inspection).includes(secret))
+
+    assert.deepEqual(await inspect(resolve(fixture.project, '..')), refused)
+    assert.equal((await inspect(null)).ok, true)
+
+    await window.evaluate((path) => window.api.revokeAllowedPath(path), fixture.project)
+    await session.scansSettled()
+    assert.deepEqual(await inspect(fixture.project), refused)
+
+    await session.quit()
+    assert.deepEqual([folderContents(fixture.config), folderContents(fixture.project)], before)
+    for (const [path, contents] of Object.entries(folderContents(fixture.profile)))
+      assert.ok(!contents.includes(secret), `${path} holds the secret`)
+  }
+)

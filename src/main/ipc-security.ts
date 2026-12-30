@@ -176,6 +176,10 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     case IPC_CHANNELS.checkMcpSignIn:
       valid = args.length === 1 && isMcpLoginRef(value)
       break
+    // Null: the user's own settings. A path: one granted folder, refused in main if it isn't.
+    case IPC_CHANNELS.inspectConfig:
+      valid = args.length === 1 && (value === null || (text(value) && isAbsolute(value)))
+      break
     case IPC_CHANNELS.resetMcpProjectChoices:
     case IPC_CHANNELS.hideProject:
     case IPC_CHANNELS.showProject:

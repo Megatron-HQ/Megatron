@@ -149,6 +149,8 @@ describe('renderer trust boundary', () => {
       [{ serverId: 'configured:api', scope: 'local', projectPath: ABS }]
     ],
     [IPC_CHANNELS.resetMcpProjectChoices, [ABS]],
+    [IPC_CHANNELS.inspectConfig, [null]],
+    [IPC_CHANNELS.inspectConfig, [ABS]],
     [IPC_CHANNELS.addMcpServer, [{ name: 'github', scope: 'user', projectPath: null }]],
     [
       IPC_CHANNELS.loginMcpServer,
@@ -199,6 +201,11 @@ describe('renderer trust boundary', () => {
       IPC_CHANNELS.logoutMcpServer,
       [{ serverId: 'configured:a', scope: 'local', projectPath: 'rel' }]
     ],
+    [IPC_CHANNELS.inspectConfig, []],
+    [IPC_CHANNELS.inspectConfig, ['relative/repo']],
+    [IPC_CHANNELS.inspectConfig, [`${ABS}\0`]],
+    [IPC_CHANNELS.inspectConfig, [42]],
+    [IPC_CHANNELS.inspectConfig, [ABS, ABS]],
     [IPC_CHANNELS.resetMcpProjectChoices, []],
     [IPC_CHANNELS.resetMcpProjectChoices, ['relative/repo']],
     [IPC_CHANNELS.resetMcpProjectChoices, [`${ABS}\0`]],

@@ -142,6 +142,27 @@ To add a type, such as agents or hooks:
 4. Add its variant to `NavigationTarget`, its case to `navigationTargetFor`, and its page to
    `openTarget` in `App.tsx`. The type check catches a missing case in the first, not the second.
 
+## Settings inspector
+
+`src/main/config/` answers which Claude Code setting is in effect for a project and which file it
+came from. It reads the settings files when asked and stores nothing: they change at any moment, and
+their contents can hold credentials.
+
+- **An answer it can't back is `unknown`, with the reason.** That covers a key missing from
+  `settings-catalog.ts`, a file that could change the answer and couldn't be read, and objects set in
+  several files where Claude Code doesn't document how they combine.
+- **Claude Code's rules come from its documentation** (settings, settings-reference and permissions
+  pages, 2026-12-30), not from observing it. Update the catalog and its date together.
+- **Not seen, so the UI must say so:** managed settings (#53), `--settings` and other flags, shell
+  variables, `~/.claude.json`, and whether the folder is trusted. A local file tracked by git also
+  waits for trust; the inspector doesn't check for that.
+- **Permission overlaps are facts about the text of two rules**, never a verdict that a rule is
+  unsafe. Claude Code checks deny, then ask, then allow, across all files, and a more specific rule
+  gains nothing. Only shell patterns are compared closely enough to say one overrules another.
+- **Nothing leaves the main process unredacted.** Environment values, commands, hooks and marketplace
+  entries are never sent, only that they are set. Other text goes through `redact.ts`, which hides a
+  word when in doubt. An unlisted key shows its name only.
+
 ## Usage project identity
 
 Usage keeps a persistent registry of Project Locations in private `preferences.json`
