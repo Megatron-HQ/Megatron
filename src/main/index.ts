@@ -68,7 +68,12 @@ import { createScanSession, type ScanUrgency } from './scan-session'
 import { disableChromiumHttpCache } from './chromium-cache'
 import { changeAllowedPaths, listAllowedPaths, normalizeAllowedPaths } from './folder-grants'
 import { isExistingDirectory } from './folder-existence'
-import { inspectConfig } from './config/config-inspector'
+import {
+  copyableConfigText,
+  inspectConfig,
+  revealableConfigSource
+} from './config/config-inspector'
+import type { ConfigCopyTarget } from '../shared/config-inspector'
 import { readCatalogDates } from './health/catalog-dates'
 import { createHealthService } from './health/service'
 import { hideProject, readHiddenProjects, showProject, unhideForPicks } from './hidden-projects'
@@ -1004,6 +1009,22 @@ app.whenReady().then(() => {
   // Reads only `.claude/settings.json` and `settings.local.json` of a granted folder.
   secureIpc.handle(IPC_CHANNELS.inspectConfig, (_event, projectPath: string | null) =>
     inspectConfig(projectPath)
+  )
+  secureIpc.handle(
+    IPC_CHANNELS.revealConfigSource,
+    (_event, projectPath: string | null, path: string) => {
+      const target = revealableConfigSource(projectPath, path)
+      if (target !== null) shell.showItemInFolder(target)
+      return target !== null
+    }
+  )
+  secureIpc.handle(
+    IPC_CHANNELS.copyConfigText,
+    (_event, projectPath: string | null, target: ConfigCopyTarget) => {
+      const copyable = copyableConfigText(projectPath, target)
+      if (copyable !== null) clipboard.writeText(copyable)
+      return copyable !== null
+    }
   )
 
   secureIpc.handle(IPC_CHANNELS.getHealth, () => health.get())

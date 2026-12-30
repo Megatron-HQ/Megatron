@@ -12,7 +12,7 @@ import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ConfigReport, ConfigSetting } from '../../shared/config-inspector'
 import { grantPath, resetGrantedPaths, revokePath } from '../permissions'
-import { inspectConfig } from './config-inspector'
+import { copyableConfigText, inspectConfig, revealableConfigSource } from './config-inspector'
 
 let root: string
 let project: string
@@ -286,6 +286,61 @@ describe('which files it reads', () => {
     expect([listing(), readFileSync(userFile, 'utf8'), readFileSync(projectFile, 'utf8')]).toEqual(
       before
     )
+  })
+})
+
+describe('revealableConfigSource', () => {
+  it('allows only a file this project’s settings come from, while it exists', () => {
+    write(userFile, {})
+    write(projectFile, '{ broken')
+    expect(revealableConfigSource(project, projectFile, userFile)).toBe(projectFile)
+    expect(revealableConfigSource(project, userFile, userFile)).toBe(userFile)
+    expect(revealableConfigSource(null, userFile, userFile)).toBe(userFile)
+
+    expect(revealableConfigSource(project, localFile, userFile)).toBeNull()
+    expect(revealableConfigSource(null, projectFile, userFile)).toBeNull()
+    write(join(project, 'package.json'), {})
+    expect(revealableConfigSource(project, join(project, 'package.json'), userFile)).toBeNull()
+    revokePath(root)
+    expect(revealableConfigSource(project, projectFile, userFile)).toBeNull()
+    expect(revealableConfigSource(null, userFile, userFile)).toBeNull()
+  })
+})
+
+describe('copyableConfigText', () => {
+  const copySetting = (key: string, path = projectFile): string | null =>
+    copyableConfigText(project, { kind: 'setting', key, path }, userFile)
+  const copyRule = (rule: string): string | null =>
+    copyableConfigText(project, { kind: 'rule', list: 'allow', rule, path: projectFile }, userFile)
+
+  it('gives a value as its file sets it, one list entry to a line', () => {
+    write(userFile, { model: 'haiku' })
+    write(projectFile, { model: 'opus', claudeMdExcludes: ['drafts/**', 'vendor/**'] })
+    expect(copySetting('model')).toBe('opus')
+    expect(copySetting('model', userFile)).toBe('haiku')
+    expect(copySetting('claudeMdExcludes')).toBe('drafts/**\nvendor/**')
+  })
+
+  it('never gives a credential, in a value or in a rule', () => {
+    const secret = 'sk-ant-SENTINELSENTINELSENTINEL'
+    write(projectFile, {
+      env: { API_TOKEN: secret },
+      permissions: { allow: [`Bash(deploy --token ${secret})`, 'Bash(npm *)'] }
+    })
+    expect(copySetting('env.API_TOKEN')).toBeNull()
+    expect(copyRule('Bash(npm *)')).toBe('Bash(npm *)')
+    expect(copyRule(`Bash(deploy --token ${secret})`)).toBeNull()
+    const shown = inspect(project).permissions.find((row) => row.redacted)!.rule
+    expect(shown).not.toContain(secret)
+    expect(copyRule(shown)).toBe(shown)
+  })
+
+  it('gives nothing the project no longer has', () => {
+    write(projectFile, { model: 'opus' })
+    expect(copySetting('theme')).toBeNull()
+    expect(copySetting('model', localFile)).toBeNull()
+    revokePath(root)
+    expect(copySetting('model')).toBeNull()
   })
 })
 

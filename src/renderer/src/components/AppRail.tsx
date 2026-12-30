@@ -6,7 +6,8 @@ import {
   LayoutDashboard,
   PanelLeftOpen,
   Plug,
-  Settings
+  Settings,
+  SlidersHorizontal
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import appIcon from '../../../../build/icon-source/icon.svg'
@@ -22,6 +23,7 @@ const SECTIONS: { section: AppSection; label: string; Icon: typeof Blocks }[] = 
   { section: 'skills', label: 'Skills', Icon: BrainCircuit },
   { section: 'plugins', label: 'Plugins', Icon: Blocks },
   { section: 'mcp', label: 'MCP servers', Icon: Plug },
+  { section: 'configuration', label: 'Configuration', Icon: SlidersHorizontal },
   { section: 'usage', label: 'Usage', Icon: BarChart3 }
 ]
 

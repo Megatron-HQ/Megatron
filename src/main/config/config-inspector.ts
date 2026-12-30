@@ -1,5 +1,6 @@
 import { join } from 'path'
 import type {
+  ConfigCopyTarget,
   ConfigInspection,
   ConfigReport,
   ConfigSetting,
@@ -294,4 +295,50 @@ export function inspectConfig(
     permissions: permissionRows(rules.slice(0, MAX_ROWS))
   }
   return { ok: true, report }
+}
+
+// The window names a path, so main opens only a file the project's settings really come from.
+export function revealableConfigSource(
+  projectPath: string | null,
+  path: string,
+  userSettingsPath: string = claudeConfig().settings
+): string | null {
+  const inspection = inspectConfig(projectPath, userSettingsPath)
+  if (!inspection.ok) return null
+  const source = inspection.report.sources.find((candidate) => candidate.path === path)
+  return source && source.status !== 'missing' && isPathAllowed(path) ? path : null
+}
+
+function copyableDisplay(display: SettingDisplay | undefined): string | null {
+  switch (display?.kind) {
+    case 'value':
+      return display.text
+    case 'list':
+      return display.items.join('\n')
+    case 'names':
+      return display.names.join('\n')
+    default:
+      return null
+  }
+}
+
+// Reads the report again instead of taking text from the window, so only redacted text from the
+// project's own settings can reach the clipboard.
+export function copyableConfigText(
+  projectPath: string | null,
+  target: ConfigCopyTarget,
+  userSettingsPath: string = claudeConfig().settings
+): string | null {
+  const inspection = inspectConfig(projectPath, userSettingsPath)
+  if (!inspection.ok) return null
+  const { settings, permissions } = inspection.report
+  if (target.kind === 'rule')
+    return (
+      permissions.find(
+        ({ list, path, rule }) =>
+          list === target.list && path === target.path && rule === target.rule
+      )?.rule ?? null
+    )
+  const definitions = settings.find(({ key }) => key === target.key)?.definitions
+  return copyableDisplay(definitions?.find(({ path }) => path === target.path)?.display)
 }

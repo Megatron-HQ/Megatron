@@ -101,3 +101,8 @@ export interface ConfigReport {
 
 export type ConfigInspection =
   { ok: true; report: ConfigReport } | { ok: false; reason: 'needs-access' | 'missing' }
+
+// Names what to copy, never the text itself: main looks it up, already redacted.
+export type ConfigCopyTarget =
+  | { kind: 'setting'; key: string; path: string }
+  | { kind: 'rule'; list: PermissionList; rule: string; path: string }

@@ -12,7 +12,7 @@
 // Every scenario carries a `screen` — one of the names in SKILL.md's "Scope
 // the run" table (skill-inventory, skill-detail, skill-file-viewer, sidebar,
 // command-palette, context-budget-dialog, settings-dialog, plugin-inventory,
-// plugin-detail, mcp-inventory, mcp-detail, overview, usage, onboarding, quit-dialog), tagged by what the screenshot is actually testing. It's what
+// plugin-detail, mcp-inventory, mcp-detail, overview, configuration, usage, onboarding, quit-dialog), tagged by what the screenshot is actually testing. It's what
 // `npm run verify:visual -- --only <screen>` filters on. The two interaction
 // guards (sidebar-filter-closes-open-detail, command-palette-skill-from-plugins-
 // section) list both screens they span. A new scenario MUST have one.
@@ -493,6 +493,81 @@ export const scenarios = [
     async run(window, app) {
       await openOverview(window, app, 'error', 'light')
       await window.getByText('Could not load the overview.').waitFor()
+    }
+  },
+  ...['light', 'dark'].flatMap((theme) => [
+    {
+      name: `configuration-settings-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-populated', { theme })
+        await window.getByRole('button', { name: /^claudeMdExcludes/ }).click()
+        await window.getByRole('button', { name: /^model/ }).click()
+      }
+    },
+    {
+      name: `configuration-permissions-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-populated', { theme })
+        await openPermissionRules(window)
+        await window.getByRole('button', { name: /^Bash\(git push origin main\)/ }).click()
+        await window.getByRole('button', { name: /^PowerShell/ }).click()
+      }
+    },
+    {
+      name: `configuration-broken-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-broken', { theme })
+        await window.getByRole('button', { name: /^model/ }).click()
+      }
+    }
+  ]),
+  {
+    name: 'configuration-compare',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-populated')
+      await window.getByRole('button', { name: 'Compare', exact: true }).click()
+      await window.getByText('Different file').first().waitFor({ state: 'attached' })
+    }
+  },
+  {
+    name: 'configuration-every-project',
+    screen: 'configuration',
+    run: (window, app) => openConfiguration(window, app, 'config-populated', { project: null })
+  },
+  {
+    name: 'configuration-collapsed',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-populated')
+      await collapseSidebar(window)
+    }
+  },
+  {
+    name: 'configuration-empty',
+    screen: 'configuration',
+    run: (window, app) => openConfiguration(window, app, 'config-empty')
+  },
+  {
+    name: 'configuration-needs-access',
+    screen: 'configuration',
+    run: (window, app) => openConfiguration(window, app, 'config-needs-access')
+  },
+  {
+    name: 'configuration-loading',
+    screen: 'configuration',
+    run: (window, app) => openConfiguration(window, app, 'pending', { project: null })
+  },
+  {
+    // The query retries three times before the page gives up.
+    name: 'configuration-load-error',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'error', { project: null })
+      await window.getByText('Could not read the settings.').waitFor()
     }
   },
   {
@@ -4260,6 +4335,39 @@ async function openOverview(window, app, mode, theme) {
     .click()
   await window.getByRole('heading', { name: 'Overview', level: 2 }).waitFor()
   await window.waitForTimeout(MOTION_SETTLE_MS)
+}
+
+async function openConfiguration(
+  window,
+  app,
+  mode,
+  { theme = 'light', project = 'team-app' } = {}
+) {
+  await app.evaluate((_, selected) => {
+    globalThis.megatronVisualFixtures.set('config:inspect', selected)
+    globalThis.megatronVisualFixtures.set('projects:list', 'config-projects')
+  }, mode)
+  await window.evaluate((value) => window.api.setTheme(value), theme)
+  await window.reload()
+  await window
+    .getByLabel('Main navigation')
+    .getByRole('button', { name: 'Configuration', exact: true })
+    .click()
+  if (project)
+    await window
+      .getByRole('group', { name: 'Show settings for' })
+      .getByRole('button', { name: project, exact: true })
+      .click()
+  await window.getByRole('heading', { name: /^Settings/, level: 2 }).waitFor()
+  await window.waitForTimeout(MOTION_SETTLE_MS)
+}
+
+async function openPermissionRules(window) {
+  await window
+    .getByLabel('Configuration panels')
+    .getByRole('button', { name: 'Permissions' })
+    .click()
+  await window.getByRole('heading', { name: /^Permissions/, level: 2 }).waitFor()
 }
 
 async function openUsageMcpPanel(window) {

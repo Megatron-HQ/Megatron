@@ -15,7 +15,8 @@ function populatedClient(): QueryClient {
     'usage-skill-invocations',
     'mcp-servers',
     'mcp-detail',
-    'health'
+    'health',
+    'config'
   ]) {
     client.setQueryData([key], { available: true })
   }

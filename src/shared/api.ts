@@ -1,5 +1,5 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from './usage-archive'
-import type { ConfigInspection } from './config-inspector'
+import type { ConfigCopyTarget, ConfigInspection } from './config-inspector'
 import type { HealthReport, HealthSnoozeDays } from './health'
 import type { SupportReportSave } from './support-report'
 import type { UsageProjectCatalog } from './usage-projects'
@@ -94,6 +94,10 @@ export interface Api {
   getUsageMcp: () => Promise<McpUsageStats>
   // Null for the user's own settings; otherwise a folder Megatron has access to.
   inspectConfig: (projectPath: string | null) => Promise<ConfigInspection>
+  // False when the file is no longer one of that project's settings files.
+  revealConfigSource: (projectPath: string | null, path: string) => Promise<boolean>
+  // False when the setting or rule is no longer there, or its value is hidden.
+  copyConfigText: (projectPath: string | null, target: ConfigCopyTarget) => Promise<boolean>
   getHealth: () => Promise<HealthReport>
   // Hides what the last report showed, for good (null) or for some days.
   dismissHealthFinding: (id: string, snoozeDays: HealthSnoozeDays | null) => Promise<void>
