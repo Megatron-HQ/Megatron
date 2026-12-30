@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "See what needs attention",
+    "highlights": [
+      {
+        "title": "One page for every problem",
+        "body": "Overview lists skill and MCP server warnings, unused skills, plugin updates and folders Megatron couldn’t read. Open one to fix it, or hide it for later.",
+        "action": {
+          "kind": "section",
+          "section": "overview"
+        }
+      }
+    ]
+  },
   "0.8.0": {
     "title": "Cost history and easier reports",
     "highlights": [

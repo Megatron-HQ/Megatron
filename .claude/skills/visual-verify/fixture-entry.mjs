@@ -4,6 +4,7 @@ import { dirname, join } from 'path'
 import { projectTreeFixture } from './project-tree-fixture.mjs'
 import { usageHistoryFixture } from './usage-history-fixture.mjs'
 import { contextBaselineFixture } from './context-baseline-fixture.mjs'
+import { healthFixture } from './health-fixture.mjs'
 import { MCP_ACTION_CHANNELS, mcpActionResult, mcpActionsFixture } from './mcp-actions-fixture.mjs'
 
 const registeredHandlers = new Map()
@@ -222,6 +223,7 @@ globalThis.megatronVisualFixtures = {
       }
       // Before `original`: the real handler would spawn the Claude Code CLI.
       if (mode.startsWith('context-baseline')) return contextBaselineFixture(mode)
+      if (mode.startsWith('health-')) return healthFixture(mode)
       // Before `original`: the real handlers would open the native folder picker, or match the
       // fixture's folder against main's own records, refuse it, and start a scan.
       if (

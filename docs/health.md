@@ -3,7 +3,8 @@
 Owns how Megatron turns what it already knows into one list of things that need attention.
 
 Implementation: `src/main/health/` (`findings.ts` builds the list, `dismissals.ts` stores what the
-user hid, `service.ts` joins them); the database part is the `health` read in
+user hid, `service.ts` joins them); the page is `views/OverviewView.tsx`, with its wording and filters
+in `lib/health-view.ts` (`DESIGN.md` owns the look); the database part is the `health` read in
 `src/main/usage-reads.ts`; types in `src/shared/health.ts`.
 
 ## Locked decisions

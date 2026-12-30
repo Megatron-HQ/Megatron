@@ -1,4 +1,4 @@
-import { Blocks, Power } from 'lucide-react'
+import { Blocks, LayoutDashboard, Power } from 'lucide-react'
 import { EntityGlyph } from '@/components/EntityGlyph'
 import { SOURCE_ICON, SYNCED_ICON } from '@/lib/source-icon'
 import { getSkillDisplayName, getSourceDisplayName } from '@/lib/source-name'
@@ -151,6 +151,17 @@ export function CommandPalette({
               </CommandItem>
             )
           })}
+        </CommandGroup>
+        <CommandGroup heading="Go to">
+          <CommandItem
+            value="Overview needs attention health"
+            onSelect={() => openAndClose({ kind: 'section', section: 'overview' })}
+          >
+            <span className="flex w-7 shrink-0 justify-center">
+              <LayoutDashboard className="size-4!" />
+            </span>
+            <span>Overview</span>
+          </CommandItem>
         </CommandGroup>
       </CommandList>
     </CommandDialog>

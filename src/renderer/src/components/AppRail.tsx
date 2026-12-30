@@ -1,5 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { BarChart3, Blocks, BrainCircuit, PanelLeftOpen, Plug, Settings } from 'lucide-react'
+import {
+  BarChart3,
+  Blocks,
+  BrainCircuit,
+  LayoutDashboard,
+  PanelLeftOpen,
+  Plug,
+  Settings
+} from 'lucide-react'
 import { motion } from 'motion/react'
 import appIcon from '../../../../build/icon-source/icon.svg'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -10,6 +18,7 @@ import type { AppSection } from '../../../shared/ipc'
 
 // Keep the section marks consistent with source badges and the Usage panel list.
 const SECTIONS: { section: AppSection; label: string; Icon: typeof Blocks }[] = [
+  { section: 'overview', label: 'Overview', Icon: LayoutDashboard },
   { section: 'skills', label: 'Skills', Icon: BrainCircuit },
   { section: 'plugins', label: 'Plugins', Icon: Blocks },
   { section: 'mcp', label: 'MCP servers', Icon: Plug },
