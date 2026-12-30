@@ -2,19 +2,7 @@ import { TextLink } from '@/components/TextLink'
 import type { ScanIssue, ScanSummary } from '../../../shared/ipc'
 import { MISSING_PROJECT_SCAN_MESSAGE } from '../../../shared/missing-project'
 import { isMissingProjectOnlyScan } from '../../../shared/scan-banner'
-
-const SOURCE_LABELS: Record<string, string> = {
-  scanSkills: 'Skills',
-  scanPluginRegistry: 'Plugins',
-  scanClaudeSkillUsage: 'Claude Code skill counter',
-  scanTranscripts: 'Transcripts',
-  scanPromptHistory: 'Prompt history',
-  archiveTokens: 'Token history',
-  archivePrompts: 'Contribution history',
-  archivePluginSkills: 'Plugin skill history',
-  runLinter: 'Skill checks',
-  scanWorker: 'Scan worker'
-}
+import { SCAN_SOURCE_LABELS } from '../../../shared/scan-sources'
 
 const ISSUE_MESSAGES: Record<ScanIssue['code'], string> = {
   permission_required: 'Folder access is required. Grant this folder or a parent folder.',
@@ -86,7 +74,7 @@ export function ScanIssueDetails({
         {affectedSources.map((source) => (
           <li key={source.name}>
             <p className="font-medium text-foreground">
-              {SOURCE_LABELS[source.name] ?? source.name}
+              {SCAN_SOURCE_LABELS[source.name] ?? source.name}
             </p>
             {source.issues?.length ? (
               <ul className="mt-1 space-y-2">

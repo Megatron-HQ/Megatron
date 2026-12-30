@@ -1,0 +1,453 @@
+import { describe, expect, it } from 'vitest'
+import { HEALTH_FINDING_ID } from '../../shared/health'
+import type {
+  InventorySkillRow,
+  LintFindingRow,
+  McpLintFinding,
+  PluginInstall,
+  PluginRow,
+  ScanSourceSummary
+} from '../../shared/ipc'
+import { buildHealth, type HealthInput, type ObservedFinding } from './findings'
+
+const SCANNED_AT = '2026-12-30T10:00:00.000Z'
+const SOURCES = [
+  'scanSkills',
+  'runLinter',
+  'scanPluginRegistry',
+  'scanMcpDeclarations',
+  'archivePrompts'
+]
+
+function skill(id: number, name: string, over: Partial<InventorySkillRow> = {}): InventorySkillRow {
+  return {
+    id,
+    name,
+    source_type: 'global',
+    source_path: `C:\\Users\\a\\.claude\\skills\\${name}`,
+    plugin_name: null,
+    project_root: null,
+    disabled_reason: null,
+    shadowed_by_skill_id: null,
+    stale: false,
+    ...over
+  } as InventorySkillRow
+}
+function lint(skillId: number, ruleId: string, over: Partial<LintFindingRow> = {}): LintFindingRow {
+  return {
+    id: skillId * 100,
+    skill_id: skillId,
+    rule_id: ruleId,
+    severity: 'warning',
+    message: `${ruleId} on ${skillId}`,
+    detail: null,
+    file_path: 'SKILL.md',
+    line_number: 1,
+    detected_at: SCANNED_AT,
+    ...over
+  }
+}
+function install(over: Partial<PluginInstall> = {}): PluginInstall {
+  return {
+    scope: 'user',
+    project_path: null,
+    installed_version: '1.0.0',
+    available_version: '1.2.0',
+    git_commit_sha: null,
+    disabled_reason: null,
+    project_missing: false,
+    enablement_known: true,
+    ...over
+  } as PluginInstall
+}
+const plugin = (name: string, installs: PluginInstall[]): PluginRow =>
+  ({ name, marketplace: 'market', available_version: '1.2.0', installs }) as PluginRow
+const mcpFinding = (over: Partial<McpLintFinding> = {}): McpLintFinding => ({
+  ruleId: 'mcp-command-not-found',
+  severity: 'info',
+  message: 'The user config runs uvx',
+  scope: 'user',
+  projectPath: null,
+  ...over
+})
+const server = (
+  name: string,
+  findings: McpLintFinding[],
+  prefix = name
+): HealthInput['mcp'][0] => ({
+  id: `configured:${name}`,
+  name,
+  prefix,
+  findings
+})
+const record = (over: Partial<ScanSourceSummary> & { name: string }): HealthInput['scan'][0] => ({
+  source: { status: 'complete', ...over },
+  finishedAt: SCANNED_AT
+})
+const scanWith = (...changed: ReturnType<typeof record>[]): HealthInput['scan'] => [
+  ...SOURCES.filter((name) => !changed.some(({ source }) => source.name === name)).map((name) =>
+    record({ name })
+  ),
+  ...changed
+]
+function input(over: Partial<HealthInput> = {}): HealthInput {
+  return {
+    skills: [],
+    lint: [],
+    staleJudged: true,
+    mcp: [],
+    plugins: [],
+    catalogUpdatedAt: new Map(),
+    scan: scanWith(),
+    unavailableFolder: null,
+    scanRunning: false,
+    context: null,
+    ...over
+  }
+}
+const found = (over: Partial<HealthInput>): ObservedFinding[] => buildHealth(input(over)).findings
+const rules = (over: Partial<HealthInput>): string[] => found(over).map(({ ruleId }) => ruleId)
+const stateOf = (over: Partial<HealthInput>, name: string): string | undefined =>
+  buildHealth(input(over)).sources.find((source) => source.name === name)?.state
+
+describe('findings', () => {
+  it('gives one finding for each of the four problems of issue #118', () => {
+    const findings = found({
+      skills: [
+        skill(1, 'broken'),
+        skill(2, 'shadowed', { source_type: 'project', project_root: 'C:\\repo' })
+      ],
+      lint: [lint(1, 'yaml-frontmatter', { severity: 'error' }), lint(2, 'name-collision')],
+      mcp: [server('docs', [mcpFinding()])],
+      plugins: [plugin('tool', [install()])],
+      catalogUpdatedAt: new Map([['market', '2026-12-29T08:00:00.000Z']])
+    })
+    expect(findings.map(({ ruleId, severity }) => [ruleId, severity])).toEqual([
+      ['yaml-frontmatter', 'error'],
+      ['name-collision', 'warning'],
+      ['mcp-command-not-found', 'info'],
+      ['plugin-update', 'info']
+    ])
+    expect(findings[0].target).toEqual({
+      kind: 'resource',
+      ref: { kind: 'skill', key: 'global:c:/users/a/.claude/skills/broken' }
+    })
+    expect(findings[1].scope).toEqual({ level: 'project', projectPath: 'C:\\repo', plugin: null })
+    expect(findings[2].resource).toEqual({ kind: 'mcp', key: 'configured:docs' })
+    // The catalog's age, not the scan's: Megatron never asks the network for versions.
+    expect(findings[3]).toMatchObject({
+      resource: { kind: 'plugin', key: 'tool@market' },
+      observedAt: '2026-12-29T08:00:00.000Z'
+    })
+  })
+
+  it('keeps ids when a rebuild gives the same rows new ids in another order', () => {
+    const ids = (first: number, second: number): string[] =>
+      found({
+        skills: [skill(first, 'a'), skill(second, 'b')].sort((x, y) => x.id - y.id),
+        lint: [lint(first, 'broken-file-paths'), lint(second, 'broken-file-paths')]
+      }).map(({ id }) => id)
+    expect(ids(1, 2)).toEqual(ids(9, 4))
+    expect(new Set(ids(1, 2)).size).toBe(2)
+    for (const id of ids(1, 2)) expect(id).toMatch(HEALTH_FINDING_ID)
+  })
+
+  it('groups one rule on one skill, listing each fact once', () => {
+    const [finding, ...others] = found({
+      skills: [skill(1, 'a')],
+      lint: [
+        lint(1, 'broken-file-paths', { message: 'x.md is missing' }),
+        lint(1, 'broken-file-paths', { message: 'y.md is missing', line_number: 9 }),
+        lint(1, 'broken-file-paths', { message: 'x.md is missing', line_number: 12 })
+      ]
+    })
+    expect(others).toEqual([])
+    expect(finding.details).toEqual(['x.md is missing', 'y.md is missing'])
+    expect(finding.facts).toHaveLength(2)
+  })
+
+  it('has the same facts after a line moves, and another fact after a new problem', () => {
+    const facts = (...rows: Partial<LintFindingRow>[]): string[] =>
+      found({
+        skills: [skill(1, 'a')],
+        lint: rows.map((row) => lint(1, 'broken-file-paths', row))
+      })[0].facts
+    const before = facts({ message: 'x', line_number: 1 })
+    expect(facts({ message: 'x', line_number: 40 })).toEqual(before)
+    expect(facts({ message: 'x' }, { message: 'y' })).toEqual([...before, expect.any(String)])
+    expect(facts({ message: 'x', severity: 'error' })).not.toEqual(before)
+  })
+
+  it('shows at most 20 details and counts the rest, but remembers every fact', () => {
+    const [finding] = found({
+      skills: [skill(1, 'a')],
+      lint: Array.from({ length: 25 }, (_, n) =>
+        lint(1, 'broken-file-paths', { message: `file ${n}` })
+      )
+    })
+    expect(finding.details).toHaveLength(20)
+    expect(finding.moreDetails).toBe(5)
+    expect(finding.facts).toHaveLength(25)
+  })
+
+  it('keeps one MCP rule apart per place it is declared', () => {
+    const findings = found({
+      mcp: [
+        server('docs', [
+          mcpFinding(),
+          mcpFinding({ scope: 'local', projectPath: 'C:\\repo', message: 'The local config' })
+        ])
+      ]
+    })
+    expect(new Set(findings.map(({ id }) => id)).size).toBe(2)
+    expect(findings.map(({ scope }) => scope.projectPath).sort()).toEqual(['C:\\repo', null])
+  })
+
+  it('reports two servers sharing a prefix once', () => {
+    const collision = (message: string): McpLintFinding =>
+      mcpFinding({
+        ruleId: 'mcp-prefix-collision',
+        severity: 'warning',
+        message,
+        scope: null
+      })
+    const findings = found({
+      mcp: [
+        server('my server', [collision('shares with my_server')], 'my_server'),
+        server('my_server', [collision('shares with my server')], 'my_server')
+      ]
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].details).toHaveLength(2)
+  })
+
+  it('reports unused skills together, only when there was enough history to judge', () => {
+    const skills = [skill(1, 'a', { stale: true }), skill(2, 'b', { stale: true }), skill(3, 'c')]
+    const findings = found({ skills })
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({
+      ruleId: 'unused-skills',
+      severity: 'info',
+      resource: null,
+      details: ['a', 'b'],
+      target: { kind: 'section', section: 'skills' }
+    })
+    expect(found({ skills, staleJudged: false })).toEqual([])
+    expect(found({ skills: [skill(3, 'c')] })).toEqual([])
+  })
+
+  it('offers an update only for an install that is on, still there, and older', () => {
+    const updates = (...installs: PluginInstall[]): string[] =>
+      rules({ plugins: [plugin('tool', installs)] })
+    expect(updates(install({ installed_version: '1.2.0' }))).toEqual([])
+    expect(updates(install({ disabled_reason: 'plugin' }))).toEqual([])
+    expect(updates(install({ project_missing: true }))).toEqual([])
+    expect(updates(install({ installed_version: '1.2.0' }), install())).toEqual(['plugin-update'])
+  })
+
+  it('mentions descriptions Claude Code left out, and stays silent when nothing was measured', () => {
+    const skills = [skill(1, 'a'), skill(2, 'b')]
+    expect(found({ skills, context: null })).toEqual([])
+    expect(found({ skills, context: { measuredAt: SCANNED_AT, strippedSkillIds: [] } })).toEqual([])
+    expect(
+      found({ skills, context: { measuredAt: SCANNED_AT, strippedSkillIds: [2] } })
+    ).toMatchObject([{ ruleId: 'skill-descriptions-cut', severity: 'info', details: ['b'] }])
+  })
+
+  it('puts errors first, then warnings, then the rest', () => {
+    expect(
+      found({
+        skills: [skill(1, 'a', { stale: true }), skill(2, 'b')],
+        lint: [lint(1, 'missing-mcp-server'), lint(2, 'missing-description', { severity: 'error' })]
+      }).map(({ severity }) => severity)
+    ).toEqual(['error', 'warning', 'info'])
+  })
+
+  it('returns at most 1000 findings, keeping the most severe', () => {
+    const count = 1002
+    const result = buildHealth(
+      input({
+        skills: Array.from({ length: count }, (_, n) => skill(n + 1, `skill-${n}`)),
+        lint: Array.from({ length: count }, (_, n) =>
+          lint(n + 1, 'missing-description', { severity: n === count - 1 ? 'error' : 'warning' })
+        )
+      })
+    )
+    expect(result.findings).toHaveLength(1000)
+    expect(result.omittedFindings).toBe(2)
+    expect(result.findings[0].severity).toBe('error')
+  })
+
+  it('ignores a lint row whose skill is gone', () => {
+    expect(found({ lint: [lint(7, 'broken-file-paths')] })).toEqual([])
+  })
+})
+
+describe('scan problems', () => {
+  it('reports folders that need access once, whichever sources met them', () => {
+    const issues = (...paths: string[]): ScanSourceSummary['issues'] =>
+      paths.map((path) => ({ code: 'permission_required', path }))
+    const findings = found({
+      scan: scanWith(
+        record({ name: 'scanSkills', status: 'partial', issues: issues('C:\\one', 'C:\\two') }),
+        record({ name: 'scanMcpDeclarations', status: 'partial', issues: issues('C:\\one') })
+      )
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({
+      ruleId: 'scan-needs-access',
+      details: ['C:\\one', 'C:\\two'],
+      target: { kind: 'settings', pane: 'claude-code' }
+    })
+  })
+
+  it('names where an unapproved link leads', () => {
+    expect(
+      found({
+        scan: scanWith(
+          record({
+            name: 'scanSkills',
+            status: 'partial',
+            issues: [{ code: 'link_unapproved', path: 'C:\\s\\a', target: 'D:\\shared' }]
+          })
+        )
+      })[0].details
+    ).toEqual(['C:\\s\\a → D:\\shared'])
+  })
+
+  it('names a source that failed, but not the history kept because of it', () => {
+    const findings = found({
+      scan: scanWith(
+        record({ name: 'scanTranscripts', status: 'failed', failureReason: 'timeout' }),
+        record({ name: 'archiveTokens', status: 'partial' })
+      )
+    })
+    expect(findings).toMatchObject([
+      { ruleId: 'scan-incomplete', severity: 'warning', details: ['Transcripts'] }
+    ])
+  })
+
+  it('leads with the Claude Code folder itself while it cannot be read', () => {
+    const over = { unavailableFolder: 'E:\\claude', skills: [skill(1, 'a')] }
+    expect(found(over)[0]).toMatchObject({
+      ruleId: 'claude-folder-unavailable',
+      severity: 'error',
+      details: ['E:\\claude']
+    })
+    for (const name of ['skills', 'plugins', 'mcp', 'unused-skills'])
+      expect(stateOf(over, name)).toBe('not-checked')
+  })
+})
+
+describe('what was checked', () => {
+  it('says so only for a source this launch read completely', () => {
+    expect(buildHealth(input()).sources).toEqual([
+      { name: 'skills', state: 'checked', checkedAt: SCANNED_AT },
+      { name: 'plugins', state: 'checked', checkedAt: SCANNED_AT },
+      { name: 'mcp', state: 'checked', checkedAt: SCANNED_AT },
+      { name: 'unused-skills', state: 'checked', checkedAt: SCANNED_AT }
+    ])
+    expect(stateOf({ scan: [] }, 'skills')).toBe('not-checked')
+    expect(stateOf({ staleJudged: false }, 'unused-skills')).toBe('not-checked')
+  })
+
+  it('needs both the skill files and their checks', () => {
+    const linter = (status: ScanSourceSummary['status']): Partial<HealthInput> => ({
+      scan: scanWith(record({ name: 'runLinter', status }))
+    })
+    expect(stateOf(linter('partial'), 'skills')).toBe('partial')
+    expect(stateOf(linter('failed'), 'skills')).toBe('partial')
+    expect(
+      stateOf(
+        {
+          scan: scanWith(
+            record({ name: 'runLinter', status: 'failed' }),
+            record({ name: 'scanSkills', status: 'failed' })
+          )
+        },
+        'skills'
+      )
+    ).toBe('not-checked')
+  })
+
+  it('counts a deleted project folder as an answer, not a gap', () => {
+    const over = {
+      scan: scanWith(
+        record({
+          name: 'scanPluginRegistry',
+          status: 'partial',
+          issues: [{ code: 'project_missing', path: 'C:\\gone' }]
+        })
+      )
+    }
+    expect(stateOf(over, 'plugins')).toBe('checked')
+    expect(found(over)).toMatchObject([{ ruleId: 'scan-project-missing', severity: 'info' }])
+  })
+
+  it('trusts no source after the scan worker stopped partway', () => {
+    const over = {
+      scan: scanWith(
+        record({ name: 'scanWorker', status: 'failed', failureReason: 'worker_crash' })
+      )
+    }
+    expect(stateOf(over, 'skills')).toBe('partial')
+    expect(rules(over)).toEqual(['scan-incomplete'])
+  })
+
+  it('marks a finding with how well its source was read', () => {
+    const [finding] = found({
+      skills: [skill(1, 'a')],
+      lint: [lint(1, 'broken-file-paths')],
+      scan: scanWith(record({ name: 'scanSkills', status: 'partial' }))
+    }).filter(({ ruleId }) => ruleId === 'broken-file-paths')
+    expect(finding).toMatchObject({ coverage: 'partial', observedAt: SCANNED_AT })
+  })
+})
+
+describe('whether a missing finding is really gone', () => {
+  const settled = (over: Partial<HealthInput>, ruleId: string): boolean =>
+    buildHealth(input(over)).isSettled(ruleId)
+  const partialSkills = {
+    scan: scanWith(
+      record({
+        name: 'scanSkills',
+        status: 'partial',
+        issues: [{ code: 'scan_limit', path: '/x' }]
+      })
+    )
+  }
+
+  it('is decided by the source that would have found it', () => {
+    for (const rule of ['broken-file-paths', 'mcp-shadowed', 'plugin-update', 'unused-skills'])
+      expect(settled({}, rule)).toBe(true)
+    expect(settled(partialSkills, 'broken-file-paths')).toBe(false)
+    expect(settled(partialSkills, 'mcp-shadowed')).toBe(true)
+    expect(settled({ staleJudged: false }, 'unused-skills')).toBe(false)
+    expect(settled({ staleJudged: false }, 'broken-file-paths')).toBe(true)
+  })
+
+  it('is unknown for /context until it is measured', () => {
+    expect(settled({}, 'skill-descriptions-cut')).toBe(false)
+    const context = { measuredAt: SCANNED_AT, strippedSkillIds: [] }
+    expect(settled({ context }, 'skill-descriptions-cut')).toBe(true)
+  })
+
+  it('is unknown for a scan problem until every scan of this launch has reported', () => {
+    expect(settled({}, 'scan-incomplete')).toBe(true)
+    expect(settled({ scan: [record({ name: 'scanSkills' })] }, 'scan-incomplete')).toBe(false)
+    expect(settled({ unavailableFolder: '/x' }, 'scan-incomplete')).toBe(false)
+  })
+
+  it('is unknown while a scan is replacing the rows', () => {
+    expect(settled({ scanRunning: true }, 'broken-file-paths')).toBe(false)
+  })
+
+  it('is unknown while findings are left out', () => {
+    const many = Array.from({ length: 1001 }, (_, n) => n + 1)
+    const over = {
+      skills: many.map((n) => skill(n, `s${n}`)),
+      lint: many.map((n) => lint(n, 'broken-file-paths'))
+    }
+    expect(settled(over, 'missing-description')).toBe(false)
+  })
+})

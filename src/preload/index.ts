@@ -1,6 +1,7 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from '../shared/usage-archive'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/api'
+import type { HealthReport, HealthSnoozeDays } from '../shared/health'
 import type { SupportReportSave } from '../shared/support-report'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from '../shared/whats-new'
@@ -126,6 +127,11 @@ const api = {
   getUsageSkillInvocations: (input: SkillInvocationSliceInput): Promise<SkillInvocationRecord[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.usageSkillInvocations, input),
   getUsageMcp: (): Promise<McpUsageStats> => ipcRenderer.invoke(IPC_CHANNELS.usageMcp),
+  getHealth: (): Promise<HealthReport> => ipcRenderer.invoke(IPC_CHANNELS.getHealth),
+  dismissHealthFinding: (id: string, snoozeDays: HealthSnoozeDays | null): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.dismissHealthFinding, id, snoozeDays),
+  restoreHealthFinding: (id: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.restoreHealthFinding, id),
   getContextBaseline: (): Promise<ContextBaselineResult> =>
     ipcRenderer.invoke(IPC_CHANNELS.usageContextBaseline),
   getInitialResidentTaxConfirmed: (): boolean =>

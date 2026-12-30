@@ -1,4 +1,10 @@
-import type { ContextBudget, ContextBudgetEstimate, ContextUsage, SkillRow } from '../shared/ipc'
+import type {
+  ContextBudget,
+  ContextBudgetEstimate,
+  ContextUsage,
+  MeasuredSkillListing,
+  SkillRow
+} from '../shared/ipc'
 import { readSkillListing, type SkillListingRow } from './context-usage'
 
 export type BudgetSkill = Pick<
@@ -74,22 +80,26 @@ function strippedSkillIds(rows: SkillListingRow[], skills: BudgetSkill[]): numbe
   })
 }
 
+export function measuredSkillListing(
+  baseline: { usage: ContextUsage; measuredAt: string } | null,
+  skills: BudgetSkill[]
+): MeasuredSkillListing | null {
+  const listing = baseline === null ? null : readSkillListing(baseline.usage)
+  if (baseline === null || listing === null) return null
+  return {
+    totalTokens: listing.totalTokens,
+    builtInTokens: listing.rows
+      .filter((row) => row.builtIn)
+      .reduce((sum, row) => sum + row.tokens, 0),
+    strippedSkillIds: strippedSkillIds(listing.rows, skills),
+    measuredAt: baseline.measuredAt
+  }
+}
+
 export function composeContextBudget(
   estimate: ContextBudgetEstimate,
   baseline: { usage: ContextUsage; measuredAt: string } | null,
   skills: BudgetSkill[]
 ): ContextBudget {
-  const listing = baseline === null ? null : readSkillListing(baseline.usage)
-  if (baseline === null || listing === null) return { ...estimate, measured: null }
-  return {
-    ...estimate,
-    measured: {
-      totalTokens: listing.totalTokens,
-      builtInTokens: listing.rows
-        .filter((row) => row.builtIn)
-        .reduce((sum, row) => sum + row.tokens, 0),
-      strippedSkillIds: strippedSkillIds(listing.rows, skills),
-      measuredAt: baseline.measuredAt
-    }
-  }
+  return { ...estimate, measured: measuredSkillListing(baseline, skills) }
 }

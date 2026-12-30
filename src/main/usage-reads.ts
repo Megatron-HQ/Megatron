@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { isDeepStrictEqual } from 'util'
-import type { InventorySkillRow, McpServerList } from '../shared/ipc'
+import type { InventorySkillRow, LintFindingRow, McpServerList } from '../shared/ipc'
 import {
   readProjectIdentity,
   type ProjectIdentity,
@@ -8,9 +8,9 @@ import {
 } from '../shared/project-identity'
 import { createCommandLookup, type CommandLookup } from './command-lookup'
 import { attachUsageArchive, usageHistorySince } from './db/known-calls'
-import { listMcpServers } from './db/mcp-queries'
+import { listMcpFindings, listMcpServers, type McpServerFindings } from './db/mcp-queries'
 import { getMcpUsageStats } from './db/mcp-usage'
-import { getContextBudget, listSkills } from './db/queries'
+import { getContextBudget, listLintFindings, listSkills } from './db/queries'
 import { findStaleSkillIds } from './db/stale-skills'
 import { executableStatusSync } from './permissions'
 import { getProjectUsageCalendar, getProjectUsageDay, getUsageOverviewData } from './usage-projects'
@@ -24,6 +24,16 @@ interface UsageReadShapes {
       skills: InventorySkillRow[]
       budget: ReturnType<typeof getContextBudget>
       usesSince: string | null
+    }
+  }
+  // The part of health the databases hold (health/findings.ts); main adds the rest.
+  health: {
+    request: { identity: ProjectIdentitySnapshot; usageTrusted: boolean }
+    result: {
+      skills: InventorySkillRow[]
+      staleJudged: boolean
+      lint: LintFindingRow[]
+      mcp: McpServerFindings[]
     }
   }
   overview: {
@@ -82,22 +92,36 @@ export function createUsageAnswers(
   databases: () => UsageDatabases
 ): <Name extends ReadName>(request: UsageReadRequest<Name>, now?: Date) => UsageReadResult<Name> {
   const identityOf = createIdentityReader()
+  const inventorySkills = (
+    { index, archive }: UsageDatabases,
+    request: UsageReadShapes['skills']['request']
+  ): { skills: InventorySkillRow[]; staleJudged: boolean } => {
+    // One identity for both sides, so invocations and opportunity agree on every Worktree.
+    const identity = identityOf(request.identity)
+    const skills = listSkills(index, identity)
+    const stale = request.usageTrusted
+      ? findStaleSkillIds(index, archive(), skills, identity)
+      : null
+    return {
+      skills: skills.map((skill) => ({ ...skill, stale: stale?.has(skill.id) ?? false })),
+      staleJudged: stale !== null
+    }
+  }
   const answer = (request: UsageReadRequest, now: Date): UsageReadResult<ReadName> => {
     const { index, archive } = databases()
     switch (request.read) {
-      case 'skills': {
-        // One identity for both sides, so invocations and opportunity agree on every Worktree.
-        const identity = identityOf(request.identity)
-        const skills = listSkills(index, identity)
-        const stale = request.usageTrusted
-          ? findStaleSkillIds(index, archive(), skills, identity)
-          : new Set<number>()
+      case 'skills':
         return {
-          skills: skills.map((skill) => ({ ...skill, stale: stale.has(skill.id) })),
+          skills: inventorySkills({ index, archive }, request).skills,
           budget: getContextBudget(index),
           usesSince: usageHistorySince(index)
         }
-      }
+      case 'health':
+        return {
+          ...inventorySkills({ index, archive }, request),
+          lint: listLintFindings(index),
+          mcp: listMcpFindings(index, mcpCommandLookup())
+        }
       case 'overview':
         return getUsageOverviewData(index, archive(), identityOf(request.identity), now)
       case 'calendar':
