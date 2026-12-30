@@ -56,8 +56,9 @@ full rebuild there was timed on its own, on an invented archive with about as ma
 #169.
 
 The slow requests run in a worker (`usage-read-worker.ts`, #169), so their time is how long a panel
-waits, not how long the window freezes. With 120,000 archived sessions every one of them left the main
-process free: it was never blocked for more than 38 ms, while the overview itself took 5 to 6 s.
+waits, not how long the window freezes. With 120,000 archived sessions, a main
+thread that only waited for the worker was never blocked for more than 54 ms, while the overview
+itself took 5 to 26 s, depending on what else the computer was doing.
 
 | Measured                      | Key                                | 100 sessions | 1,000 sessions | 10,000 sessions   |
 | ----------------------------- | ---------------------------------- | ------------ | -------------- | ----------------- |
