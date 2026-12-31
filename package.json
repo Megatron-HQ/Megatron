@@ -1,6 +1,6 @@
 {
   "name": "megatron",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Inventories, lints, and tracks usage of Claude Code skills.",
   "main": "./out/main/index.js",
   "type": "module",
@@ -97,7 +97,10 @@
     "esbuild@0.28.2": true
   },
   "overrides": {
-    "@electron/asar": "$@electron/asar",
+    "@electron/asar": {
+      ".": "$@electron/asar",
+      "glob": "15.0.20"
+    },
     "@electron/get": "5.1.0",
     "app-builder-lib": {
       "semver": "^7.8.6",

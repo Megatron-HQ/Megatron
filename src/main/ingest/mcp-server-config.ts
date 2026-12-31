@@ -37,7 +37,7 @@ const TRANSPORT_BY_TYPE: Record<string, McpTransport> = {
 
 // `${VAR}` and `${VAR:-default}`, the two expansions Claude Code applies to MCP config values.
 const VARIABLE_REFERENCE = /\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/g
-const CREDENTIAL_NAME =
+export const CREDENTIAL_NAME =
   /token|secret|passw(?:or)?d|api[-_]?key|access[-_]?key|private[-_]?key|credential|auth|cookie|session/i
 const CREDENTIAL_FLAG = /^--?(?:api[-_]?key|token|secret|password|passwd|access[-_]?key|auth|key)$/i
 const CREDENTIAL_FLAG_WITH_VALUE =
@@ -94,7 +94,7 @@ function withoutReferences(value: string): string {
   return value.replace(VARIABLE_REFERENCE, '')
 }
 
-function looksLikeToken(value: string): boolean {
+export function looksLikeToken(value: string): boolean {
   const text = withoutReferences(value).trim()
   if (KNOWN_TOKEN.test(text)) return true
   return RANDOM_LOOKING.test(text) && /[a-z]/.test(text) && /[A-Z]/.test(text) && /\d/.test(text)

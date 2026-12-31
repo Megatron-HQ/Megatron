@@ -7,6 +7,7 @@ import {
   readAllowedFile
 } from '../permissions'
 import type { ScanIssue } from '../../shared/ipc'
+import { locateLocalSettings, type LocalSettings } from './local-settings'
 import { scanIssueForRead } from './read-status'
 
 export type JsonReadStatus = 'ok' | 'missing' | 'unavailable' | 'invalid'
@@ -48,6 +49,8 @@ export interface PluginEnablement {
   // false when any required settings snapshot is unavailable or malformed. The partial
   // disabled set must not replace a previously known installation state.
   known: boolean
+  // Can hold a repository root that needs access while `known` is true: the project's own files
+  // still answer, as they did before Claude Code kept local settings at the root.
   issues: ScanIssue[]
 }
 
@@ -90,10 +93,8 @@ export function readPluginEnablement(
   projectRoot?: string,
   userSettingsPath: string = claudeConfig().settings
 ): PluginEnablement {
-  const paths = [
-    userSettingsPath,
-    ...(projectRoot === undefined ? [] : projectScopeSettingsPaths(projectRoot))
-  ]
+  const project = projectRoot === undefined ? null : projectScopeSettings(projectRoot)
+  const paths = [userSettingsPath, ...(project?.paths ?? [])]
   const snapshots = paths.map(readJson)
   const issues: ScanIssue[] = []
   let projectIssue: ScanIssue | undefined
@@ -117,6 +118,8 @@ export function readPluginEnablement(
     )
   }
   const known = issues.length === 0
+  if (project?.ungrantedRoot && !projectIssue)
+    issues.push({ code: 'permission_required', path: project.ungrantedRoot })
   const merged = new Map<string, boolean>()
   for (const snapshot of snapshots) {
     for (const [key, enabled] of readEnabledPluginsFrom(snapshot)) merged.set(key, enabled)
@@ -128,11 +131,9 @@ export function readPluginEnablement(
   return { disabled, known, issues }
 }
 
-function projectScopeSettingsPaths(projectRoot: string): string[] {
-  return [
-    join(projectRoot, '.claude', 'settings.json'),
-    join(projectRoot, '.claude', 'settings.local.json')
-  ]
+function projectScopeSettings(projectRoot: string): LocalSettings {
+  const local = locateLocalSettings(projectRoot)
+  return { ...local, paths: [join(projectRoot, '.claude', 'settings.json'), ...local.paths] }
 }
 
 function readSkillOverridesFrom(settingsPath: string): Map<string, string> {
@@ -161,7 +162,7 @@ export function readSkillOverrides(
   const merged = readSkillOverridesFrom(userSettingsPath)
   if (!projectRoot) return merged
 
-  for (const scopePath of projectScopeSettingsPaths(projectRoot)) {
+  for (const scopePath of projectScopeSettings(projectRoot).paths) {
     for (const [name, value] of readSkillOverridesFrom(scopePath)) {
       merged.set(name, value)
     }

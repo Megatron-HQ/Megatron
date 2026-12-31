@@ -37,6 +37,13 @@ Verified against real `~/.claude`:
 - Plugin enablement (`enabledPlugins`) and `skillOverrides` resolve `local > project > user`: user is
   `~/.claude/settings.json`, project is the repo's committed `.claude/settings.json`, local is that
   developer's `.claude/settings.local.json`.
+- Since Claude Code 2.1.211, `settings.local.json` lives at the repository root, and for a worktree at
+  its main checkout's root. It stays in the folder the session starts in on Windows, outside a
+  repository, and when the root is the home folder or belongs to another user. A file left in the
+  starting folder is still read, below the root's. `settings.json` always comes from the starting
+  folder. From [settings](https://code.claude.com/docs/en/settings.md) (2026-12-30), not yet seen on
+  a real Mac. A main checkout that isn't granted leaves the project's own files deciding, and the
+  Scan asks for that folder; a repository above a granted subfolder can't be seen at all.
 - `history.jsonl` is capped by Claude Code's `cleanupPeriodDays` prune (~30 days by default).
 
 ## Index invariants
@@ -134,6 +141,30 @@ To add a type, such as agents or hooks:
    `ResourceFinding`.
 4. Add its variant to `NavigationTarget`, its case to `navigationTargetFor`, and its page to
    `openTarget` in `App.tsx`. The type check catches a missing case in the first, not the second.
+
+## Settings inspector
+
+`src/main/config/` answers which Claude Code setting is in effect for a project and which file it
+came from. It reads the settings files when asked and stores nothing: they change at any moment, and
+their contents can hold credentials.
+
+- **An answer it can't back is `unknown`, with the reason.** That covers a key missing from
+  `settings-catalog.ts`, a file that could change the answer and couldn't be read, and objects set in
+  several files where Claude Code doesn't document how they combine.
+- **Claude Code's rules come from its documentation** (settings, settings-reference and permissions
+  pages, 2026-12-30), not from observing it. Update the catalog and its date together.
+- **Not seen, so the UI must say so:** managed settings (#53), `--settings` and other flags, shell
+  variables, `~/.claude.json`, and whether the folder is trusted. A local file tracked by git also
+  waits for trust; the inspector doesn't check for that.
+- **Permission overlaps are facts about the text of two rules**, never a verdict that a rule is
+  unsafe. Claude Code checks deny, then ask, then allow, across all files, and a more specific rule
+  gains nothing. Only shell patterns are compared closely enough to say one overrules another.
+- **Nothing leaves the main process unredacted.** Environment values, commands, hooks and marketplace
+  entries are never sent, only that they are set. Other text goes through `redact.ts`, which hides a
+  word when in doubt. An unlisted key shows its name only.
+- **The window never supplies the text or file to act on.** Copy and Reveal file name a setting, rule
+  or path, and the main process looks it up in a fresh report, so only redacted text reaches the
+  clipboard and only that project's own settings files can be shown.
 
 ## Usage project identity
 

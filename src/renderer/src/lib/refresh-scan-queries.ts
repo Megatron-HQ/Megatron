@@ -13,7 +13,8 @@ const SCAN_QUERY_KEYS = [
   // MCP rows hold call counts too, so they refresh after every scan, not only full ones.
   'mcp-servers',
   'mcp-detail',
-  'health'
+  'health',
+  'config'
 ]
 const USAGE_QUERY_KEYS = ['usage', 'skill-history', 'usage-skill-invocations']
 const INVENTORY_SOURCE_NAMES = new Set([

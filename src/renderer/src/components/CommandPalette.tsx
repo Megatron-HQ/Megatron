@@ -1,4 +1,4 @@
-import { Blocks, LayoutDashboard, Power } from 'lucide-react'
+import { Blocks, LayoutDashboard, Power, SlidersHorizontal } from 'lucide-react'
 import { EntityGlyph } from '@/components/EntityGlyph'
 import { SOURCE_ICON, SYNCED_ICON } from '@/lib/source-icon'
 import { getSkillDisplayName, getSourceDisplayName } from '@/lib/source-name'
@@ -161,6 +161,15 @@ export function CommandPalette({
               <LayoutDashboard className="size-4!" />
             </span>
             <span>Overview</span>
+          </CommandItem>
+          <CommandItem
+            value="Configuration settings permissions rules"
+            onSelect={() => openAndClose({ kind: 'section', section: 'configuration' })}
+          >
+            <span className="flex w-7 shrink-0 justify-center">
+              <SlidersHorizontal className="size-4!" />
+            </span>
+            <span>Configuration</span>
           </CommandItem>
         </CommandGroup>
       </CommandList>

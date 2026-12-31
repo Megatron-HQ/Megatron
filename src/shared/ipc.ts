@@ -57,6 +57,9 @@ export const IPC_CHANNELS = {
   usageUnlinkProject: 'usage:projects:unlink',
   usageSkillInvocations: 'usage:skillInvocations',
   usageMcp: 'usage:mcp',
+  inspectConfig: 'config:inspect',
+  revealConfigSource: 'config:revealSource',
+  copyConfigText: 'config:copyText',
   getHealth: 'health:get',
   dismissHealthFinding: 'health:dismiss',
   restoreHealthFinding: 'health:restore',
@@ -762,7 +765,14 @@ export interface McpServerDetail {
   definitionTokens: { tokens: number; measuredAt: string } | null
 }
 
-export const APP_SECTIONS = ['overview', 'skills', 'plugins', 'mcp', 'usage'] as const
+export const APP_SECTIONS = [
+  'overview',
+  'skills',
+  'plugins',
+  'mcp',
+  'configuration',
+  'usage'
+] as const
 export type AppSection = (typeof APP_SECTIONS)[number]
 
 export const SETTINGS_PANES = ['general', 'claude-code', 'updates', 'about'] as const

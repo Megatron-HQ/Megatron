@@ -115,12 +115,12 @@ function readText(path: string): { status: 'ok' | 'missing' | 'unavailable'; tex
     : { status: read.status === 'missing' ? 'missing' : 'unavailable', text: '' }
 }
 
-function readCheckoutGitdir(checkout: string): string | null {
+export function readCheckoutGitdir(checkout: string): string | null {
   const { text } = readText(join(checkout, '.git'))
   return text.startsWith('gitdir:') ? parseGitdir(text, checkout) : null
 }
 
-function readCommonDir(gitdir: string): string | null {
+export function readCommonDir(gitdir: string): string | null {
   const read = readText(join(gitdir, 'commondir'))
   // Without a readable admin dir, its path is the evidence Git leaves available to us.
   const commonDir =

@@ -369,6 +369,50 @@ describe('project approval', () => {
   })
 })
 
+describe('approval kept at the repository root', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  beforeEach(() => Object.defineProperty(process, 'platform', { value: 'darwin' }))
+  afterEach(() => Object.defineProperty(process, 'platform', platform))
+
+  it('approves and rejects a subfolder’s servers, and turns connectors off there', () => {
+    const app = join(granted, 'app')
+    mkdirSync(join(granted, '.git'))
+    write(claudeJson, { projects: { [app]: {} } })
+    write(join(app, '.mcp.json'), {
+      mcpServers: { yes: { command: 'x' }, no: { command: 'x' }, left: { command: 'x' } }
+    })
+    write(join(app, '.claude', 'settings.local.json'), { enabledMcpjsonServers: ['left'] })
+    write(join(granted, '.claude', 'settings.local.json'), {
+      enabledMcpjsonServers: ['yes'],
+      disabledMcpjsonServers: ['no'],
+      disableClaudeAiConnectors: true
+    })
+
+    expect(scanMcpDeclarations(db)).toEqual({ status: 'complete' })
+
+    expect(declarations().map(({ name, approval }) => [name, approval])).toEqual([
+      ['left', 'approved'],
+      ['no', 'rejected'],
+      ['yes', 'approved']
+    ])
+    expect(projectState().find((row) => row.project_path === app)?.connectors_disabled).toBe(1)
+  })
+
+  it('asks for a main checkout that is not granted, since it may hold the approval', () => {
+    const admin = join(ungranted, '.git', 'worktrees', 'feature')
+    mkdirSync(admin, { recursive: true })
+    write(join(granted, '.git'), `gitdir: ${admin}\n`)
+    write(claudeJson, { projects: { [granted]: {} } })
+    expect(scanMcpDeclarations(db)).toEqual({ status: 'complete' })
+
+    write(join(granted, '.mcp.json'), { mcpServers: { api: { command: 'x' } } })
+    expect(scanMcpDeclarations(db)).toEqual({
+      status: 'partial',
+      issues: [{ code: 'permission_required', path: ungranted }]
+    })
+  })
+})
+
 describe('per-project toggles', () => {
   it('stores the /mcp on and off lists as Claude Code wrote them', () => {
     write(claudeJson, {

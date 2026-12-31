@@ -8,6 +8,7 @@ import {
   normalizeProjectPath
 } from '../../shared/project-path'
 import { isRecord, readJson, type JsonRead } from './claude-settings'
+import { locateLocalSettings } from './local-settings'
 import { mcpEndpointKey, summarizeMcpServer } from './mcp-server-config'
 import { scanIssueForRead } from './read-status'
 
@@ -93,14 +94,14 @@ function approvalLists(
   group: ProjectGroup,
   userSettings: Record<string, unknown>,
   projectSettings: Record<string, unknown>,
-  localSettings: Record<string, unknown>,
+  localSettings: Record<string, unknown>[],
   trusted: boolean
 ): ApprovalLists {
   const lists: ApprovalLists = { enabled: new Set(), disabled: new Set(), enableAll: false }
   for (const entry of group.entries) addApprovals(lists, entry, true)
   addApprovals(lists, userSettings, true)
   addApprovals(lists, projectSettings, trusted)
-  addApprovals(lists, localSettings, true)
+  for (const settings of localSettings) addApprovals(lists, settings, true)
   return lists
 }
 
@@ -165,12 +166,18 @@ function scanProject(
     }
 
   const projectSettings = settingsValue(readJson(join(group.path, '.claude', 'settings.json')))
-  const localSettings = settingsValue(readJson(join(group.path, '.claude', 'settings.local.json')))
+  const local = locateLocalSettings(group.path)
+  const localSettings = local.paths.map((path) => settingsValue(readJson(path)))
   const mcpJsonPath = join(group.path, '.mcp.json')
   const { state, read } = readMcpJson(group.path)
   const issue = read && scanIssueForRead(mcpJsonPath, read)
   if (issue) issues.set(`${issue.code}\0${issue.path}`, issue)
   if (state === 'read' && read) {
+    if (local.ungrantedRoot)
+      issues.set(`permission_required\0${local.ungrantedRoot}`, {
+        code: 'permission_required',
+        path: local.ungrantedRoot
+      })
     const lists = approvalLists(
       group,
       userSettings,
@@ -197,7 +204,7 @@ function scanProject(
   const connectorsDisabled =
     userSettings.disableClaudeAiConnectors === true ||
     projectSettings.disableClaudeAiConnectors === true ||
-    localSettings.disableClaudeAiConnectors === true
+    localSettings.some((settings) => settings.disableClaudeAiConnectors === true)
   return { declarations, state, connectorsDisabled, toggles }
 }
 
