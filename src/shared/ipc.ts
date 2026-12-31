@@ -24,6 +24,7 @@ export const IPC_CHANNELS = {
   updatePlugin: 'plugins:update',
   pluginUpdateProgress: 'plugins:updateProgress',
   uninstallPlugin: 'plugins:uninstall',
+  listAgents: 'agents:list',
   listMcpServers: 'mcp:list',
   getMcpServerDetail: 'mcp:detail',
   revealMcpSource: 'mcp:revealSource',
@@ -498,6 +499,33 @@ export interface PluginRow {
   disabled_reason: string | null
   skill_count: number
   installs: PluginInstall[]
+}
+
+// `unknown`: Megatron stopped at its own limit, so it can't say what Claude Code does with the file.
+export type AgentStatus = 'loaded' | 'skipped' | 'unknown'
+export type AgentProblem =
+  'missing-description' | 'invalid-name' | 'settings-unreadable' | 'over-limit'
+
+// One agent definition file. How Claude Code reads it: docs/agents.md.
+export interface AgentRow {
+  scope: 'user' | 'project' | 'plugin'
+  project_path: string | null
+  plugin: string | null // name@marketplace
+  // Without the plugin prefix. A plugin's agent keeps its `:` subfolder segments.
+  name: string
+  description: string | null
+  source_path: string
+  status: AgentStatus
+  problem: AgentProblem | null
+  model: string | null
+  // Null when not declared: the agent then has every tool. Credentials are hidden.
+  tools: string[] | null
+  disallowed_tools: string[] | null
+  skills: string[] | null
+  permission_mode: string | null
+  memory: string | null
+  // The name of every setting in the file. Values without a column of their own are never kept.
+  fields: string[]
 }
 
 export type PluginComponentKind = 'agent' | 'command' | 'mcp' | 'hook' | 'lsp'

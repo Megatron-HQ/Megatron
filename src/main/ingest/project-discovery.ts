@@ -102,9 +102,16 @@ export function createMissingProjectCheck(
   }
 }
 
+// A folder's own .claude/agents, and the project it belongs to.
+export interface AgentRoot {
+  dir: string
+  projectRoot: string
+}
+
 export interface ProjectDiscovery {
   projects: ProjectFolder[]
   skillRoots: SkillRoot[]
+  agentRoots: AgentRoot[]
   incomplete: boolean
   // Every worktree link seen this pass, from either side; see CONTEXT.md "Worktree".
   worktrees: WorktreeLink[]
@@ -169,6 +176,7 @@ export function discoverProjects(
 ): ProjectDiscovery {
   const projects = new Map<string, ProjectFolder>()
   const roots = new Map<string, SkillRoot>()
+  const agentRoots: AgentRoot[] = []
   const visited = new Set<string>()
   const gitRepositories = new Set<string>()
   const nestedGitRepositories = new Set<string>()
@@ -297,6 +305,12 @@ export function discoverProjects(
       })
     if (isRepository) addRoot(join(directoryPath, '.claude', 'skills'), canonical)
     if (hasSkills) addRoot(join(directoryPath, '.claude', 'skills'), owningProject ?? grant)
+    // Linked ones too, so the agents scan can say when it may not follow the link.
+    if (claude.entries.includes('agents'))
+      agentRoots.push({
+        dir: join(directoryPath, '.claude', 'agents'),
+        projectRoot: owningProject ?? grant
+      })
     const rules = directoryIgnoreScope(directoryPath, hasGit, names.has('.gitignore'), inherited)
 
     for (const { name, type } of directory.entries) {
@@ -358,7 +372,7 @@ export function discoverProjects(
       kind: 'repository',
       status: projects.get(key)?.status ?? 'available'
     })
-    for (const root of roots.values()) {
+    for (const root of [...roots.values(), ...agentRoots]) {
       if (!root.projectRoot || !isWithinProjectPath(root.dir, checkout)) continue
       if (
         gitRepositories.has(pathKey(root.projectRoot)) &&
@@ -366,7 +380,8 @@ export function discoverProjects(
       )
         continue
       root.projectRoot = checkout
-      claudeContentOwners.add(key)
+      // Agents alone don't make a folder a listed project.
+      if ('sourceType' in root) claudeContentOwners.add(key)
     }
     for (const [projectKey, project] of projects) {
       if (projectKey === key || !isWithinProjectPath(project.path, checkout)) continue
@@ -462,6 +477,7 @@ export function discoverProjects(
   return {
     projects: [...projects.values()],
     skillRoots: [...roots.values()],
+    agentRoots: agentRoots.filter((root) => !isExcluded(root.projectRoot)),
     incomplete,
     worktrees: findings.worktrees,
     // Only a checkout listed as a repository; a stand-in or hidden folder proves nothing.

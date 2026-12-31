@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as permissions from '../permissions'
+import { listAgents } from '../db/agents'
 import { applySchema } from '../db/schema'
 import {
   defaultConfigRoot,
@@ -246,6 +247,73 @@ describe('removed project installs', () => {
         .map((row) => row.scope)
         .sort()
     ).toEqual(['project', 'user'])
+  })
+})
+
+describe('plugin agents', () => {
+  const agentRows = (): unknown[] =>
+    listAgents(db).map(({ scope, plugin, name, model }) => ({ scope, plugin, name, model }))
+
+  it('stores each install’s agents, and drops them with the plugin', () => {
+    const installPath = join(tmpDir, 'cache', 'plugin-a')
+    mkdirSync(join(installPath, 'agents', 'review'), { recursive: true })
+    writeFileSync(
+      join(installPath, 'agents', 'review', 'security.md'),
+      '---\nname: audit\ndescription: ok\nmodel: opus\n---\nBody'
+    )
+    writeInstalledPlugins({
+      version: 2,
+      plugins: { 'plugin-a@market-1': [{ scope: 'user', installPath, version: '1.0.0' }] }
+    })
+
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+
+    expect(agentRows()).toEqual([
+      { scope: 'plugin', plugin: 'plugin-a@market-1', name: 'review:audit', model: 'opus' }
+    ])
+
+    writeInstalledPlugins({ version: 2, plugins: {} })
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+    expect(agentRows()).toEqual([])
+  })
+
+  it('still scans a plugin whose two agent files give one name', () => {
+    const installPath = join(tmpDir, 'cache', 'plugin-a')
+    mkdirSync(join(installPath, 'agents'), { recursive: true })
+    for (const file of ['a.md', 'b.md'])
+      writeFileSync(
+        join(installPath, 'agents', file),
+        '---\nname: same\ndescription: ok\n---\nBody'
+      )
+    writeInstalledPlugins({
+      version: 2,
+      plugins: { 'plugin-a@market-1': [{ scope: 'user', installPath, version: '1.0.0' }] }
+    })
+
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+
+    expect(allRegistry()).toHaveLength(1)
+    expect(agentRows()).toHaveLength(2)
+    expect(allComponents().filter((component) => component.kind === 'agent')).toHaveLength(1)
+  })
+
+  it('stores a file the manifest lists twice once', () => {
+    const installPath = join(tmpDir, 'cache', 'plugin-a')
+    mkdirSync(join(installPath, '.claude-plugin'), { recursive: true })
+    writeFileSync(join(installPath, 'one.md'), '---\nname: one\ndescription: ok\n---\nBody')
+    writeFileSync(
+      join(installPath, '.claude-plugin', 'plugin.json'),
+      JSON.stringify({ name: 'plugin-a', agents: ['./one.md', './one.md'] })
+    )
+    writeInstalledPlugins({
+      version: 2,
+      plugins: { 'plugin-a@market-1': [{ scope: 'user', installPath, version: '1.0.0' }] }
+    })
+
+    scanPluginRegistry(db, pluginsDir, userSettingsPath)
+
+    expect(agentRows()).toHaveLength(1)
   })
 })
 

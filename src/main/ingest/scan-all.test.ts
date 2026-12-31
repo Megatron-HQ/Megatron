@@ -37,12 +37,14 @@ describe('runAllScans', () => {
       'scanPromptHistory',
       'archivePrompts',
       'scanSkills',
+      'scanAgents',
       'scanPluginRegistry',
       'scanMcpDeclarations',
       'runLinter'
     ].map((name) => ({ name, run: () => undefined }))
     expect(selectScanTasks('inventory', tasks).map((task) => task.name)).toEqual([
       'scanSkills',
+      'scanAgents',
       'scanPluginRegistry',
       'scanMcpDeclarations',
       'runLinter'

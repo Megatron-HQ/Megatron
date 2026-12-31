@@ -214,6 +214,11 @@ describe('isPathAllowed under a CLAUDE_CONFIG_DIR folder', () => {
     setClaudeConfig(defaultConfigRoot(homedir()))
   })
 
+  it('allows the folder’s agents, and nothing beside it with a similar name', () => {
+    expect(isPathAllowed(join(work, 'agents', 'deep', 'reviewer.md'))).toBe(true)
+    expect(isPathAllowed(join(work, 'agents-old', 'reviewer.md'))).toBe(false)
+  })
+
   it('allows the folder’s skills, plugins, transcripts, and config files', () => {
     expect(isPathAllowed(join(work, 'skills', 'demo', 'SKILL.md'))).toBe(true)
     expect(isPathAllowed(join(work, 'plugins', 'installed_plugins.json'))).toBe(true)

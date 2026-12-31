@@ -58,6 +58,7 @@ import { createSupportReport } from './support-report-service'
 import { createProblemLog } from './problem-log'
 import { createScanRecord } from './scan-record'
 import { probeClaudeCli } from './claude-probe'
+import { deleteUnreadableAgents, listAgents } from './db/agents'
 import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
 import { usageProjectCatalog, usageSessionPaths, readClaudeAppChats } from './usage-projects'
@@ -871,6 +872,7 @@ app.whenReady().then(() => {
       for (const path of [...remove, ...change.absorbed]) revokePath(path)
       for (const path of change.added) grantPath(selected.get(path)!)
       for (const path of remove) deleteSkillsForProjectRoot(getDb(), path, isPathAllowed)
+      if (remove.length > 0) deleteUnreadableAgents(getDb(), isPathAllowed)
       // Every pick, skipped ones too: picking a hidden folder is asking to see it. Both spellings,
       // since Claude Code may have recorded the folder through a link. Display only, so a failed
       // write must not fail a grant that already happened.
@@ -1051,6 +1053,7 @@ app.whenReady().then(() => {
   )
   secureIpc.handle(IPC_CHANNELS.restoreHealthFinding, (_event, id: string) => health.restore(id))
 
+  secureIpc.handle(IPC_CHANNELS.listAgents, () => listAgents(getDb()))
   secureIpc.handle(IPC_CHANNELS.listPlugins, () => listPlugins(getDb()))
 
   secureIpc.handle(IPC_CHANNELS.getPluginDetail, (_event, name: string, marketplace: string) =>

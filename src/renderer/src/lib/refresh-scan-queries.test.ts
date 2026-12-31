@@ -71,9 +71,13 @@ describe('scan query refresh scope', () => {
     const summary: ScanSummary = {
       outcome: 'complete',
       completedAt: '2026-11-05T00:00:00.000Z',
-      sources: ['scanSkills', 'scanPluginRegistry', 'scanMcpDeclarations', 'runLinter'].map(
-        (name) => ({ name, status: 'complete' })
-      )
+      sources: [
+        'scanSkills',
+        'scanAgents',
+        'scanPluginRegistry',
+        'scanMcpDeclarations',
+        'runLinter'
+      ].map((name) => ({ name, status: 'complete' }))
     }
 
     await refreshScanQueries(client, false, summary)

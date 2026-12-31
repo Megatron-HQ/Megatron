@@ -126,6 +126,29 @@ CREATE TABLE IF NOT EXISTS plugin_components (
   PRIMARY KEY (install_path, kind, name)
 );
 
+-- One agent definition file (docs/agents.md). User and project files come from the agents scan, a
+-- plugin's from the plugin scan. Never the instructions, nor a value without a column here: hooks
+-- and MCP servers can hold credentials.
+CREATE TABLE IF NOT EXISTS agents (
+  scope TEXT NOT NULL CHECK (scope IN ('user', 'project', 'plugin')),
+  source_path TEXT NOT NULL,
+  project_path TEXT,                  -- project agents only
+  install_path TEXT,                  -- plugin agents only, as in plugin_components
+  name TEXT NOT NULL,                 -- without the plugin prefix
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IN ('loaded', 'skipped', 'unknown')),
+  problem TEXT CHECK (problem IN
+    ('missing-description', 'invalid-name', 'settings-unreadable', 'over-limit')),
+  model TEXT,
+  tools TEXT,                         -- JSON list with credentials hidden; NULL when not declared
+  disallowed_tools TEXT,              -- likewise
+  skills TEXT,                        -- likewise
+  permission_mode TEXT,
+  memory TEXT,
+  fields TEXT NOT NULL,               -- JSON list of every setting's name
+  PRIMARY KEY (scope, source_path)
+);
+
 -- One call to an MCP server's tool, read from a transcript (docs/mcp-servers.md, Call data).
 -- Metadata only: never the tool's input or its result.
 CREATE TABLE IF NOT EXISTS mcp_tool_calls (

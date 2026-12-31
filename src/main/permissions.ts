@@ -72,6 +72,7 @@ export function namesConfigFolder(root: ConfigRoot): boolean {
 
 export interface ClaudeConfig extends ConfigRoot {
   skills: string
+  agents: string
   plugins: string
   projects: string
   settings: string
@@ -79,7 +80,7 @@ export interface ClaudeConfig extends ConfigRoot {
 }
 
 let activeConfig: ClaudeConfig
-// Tier 1: the config folder's skills/plugins/projects, plus the few files scanners need fields from
+// Tier 1: the config folder's skills/agents/plugins/projects, plus the few files scanners need fields from
 // (mcpServers, enabledPlugins/skillOverrides, Prompt History). Never the rest of the folder or $HOME.
 let tier1Roots: string[]
 let tier1Files: string[]
@@ -91,12 +92,18 @@ export function setClaudeConfig(root: ConfigRoot): void {
   activeConfig = {
     ...root,
     skills: join(directory, 'skills'),
+    agents: join(directory, 'agents'),
     plugins: join(directory, 'plugins'),
     projects: join(directory, 'projects'),
     settings: join(directory, 'settings.json'),
     history: join(directory, 'history.jsonl')
   }
-  tier1Roots = [activeConfig.skills, activeConfig.plugins, activeConfig.projects]
+  tier1Roots = [
+    activeConfig.skills,
+    activeConfig.agents,
+    activeConfig.plugins,
+    activeConfig.projects
+  ]
   tier1Files = [activeConfig.claudeJson, activeConfig.settings, activeConfig.history]
 }
 

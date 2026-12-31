@@ -8,6 +8,7 @@ import {
   readAllowedDirectoryEntries,
   readAllowedFile
 } from '../permissions'
+import { parsePluginAgentFile, type AgentDefinition } from './agent-parser'
 import { isRecord, readJson, type JsonRead } from './claude-settings'
 import { mcpEndpointKey, summarizeMcpServer, type McpConfigProblem } from './mcp-server-config'
 import { parseFrontmatter } from './skill-parser'
@@ -27,14 +28,18 @@ export interface PluginComponentsRead {
   // MCP server name -> endpoint key, for comparison during this Scan only: it holds the full URL
   // or command line, credentials included, so it stays out of `components`, which get stored.
   mcpEndpoints?: ReadonlyMap<string, string>
+  // What the agents among `components` declare, by the same names.
+  agents?: PluginAgent[]
+}
+
+export interface PluginAgent extends AgentDefinition {
+  sourcePath: string
 }
 
 interface Declaration {
   value: unknown
   origin: string
 }
-
-const AGENT_NAME_MAX_CHARS = 256
 
 class Unavailable extends Error {}
 
@@ -99,43 +104,46 @@ function walkMarkdown(
 }
 
 // [] unless the path is a readable .md file, so every caller can flatMap it.
-function markdownComponent(
-  kind: 'agent' | 'command',
-  path: string | null,
-  segments: string[] = []
-): ResolvedComponent[] {
+function commandComponent(path: string | null, segments: string[] = []): ResolvedComponent[] {
   if (path === null || !isMarkdownFile(path)) return []
   const text = readText(path)
   if (text === null) return []
-  const frontmatter = parseFrontmatter(text, stem(path))
-  // An agent's frontmatter name replaces only its file segment; a command is its file name.
-  const own =
-    kind === 'agent' && frontmatter.name.length <= AGENT_NAME_MAX_CHARS
-      ? frontmatter.name
-      : stem(path)
-  return [
-    { kind, name: [...segments, own].join(':'), detail: frontmatter.description, source_path: path }
-  ]
+  const { description } = parseFrontmatter(text, stem(path))
+  // A command is called by its file name, whatever its frontmatter says.
+  const name = [...segments, stem(path)].join(':')
+  return [{ kind: 'command', name, detail: description, source_path: path }]
 }
 
-function resolveAgents(root: string, declarations: Declaration[]): ResolvedComponent[] {
+function readAgent(path: string | null, segments: string[] = []): PluginAgent[] {
+  if (path === null || !isMarkdownFile(path)) return []
+  const text = readText(path)
+  if (text === null) return []
+  const definition = parsePluginAgentFile(text, stem(path))
+  // An agent's frontmatter name replaces only its file segment.
+  const name = [...segments, definition.name].join(':')
+  return [{ ...definition, name, sourcePath: path }]
+}
+
+function resolveAgents(root: string, declarations: Declaration[]): PluginAgent[] {
   if (declarations.length === 0)
     return walkMarkdown(join(root, 'agents')).flatMap(({ segments, path }) =>
-      markdownComponent('agent', path, segments)
+      readAgent(path, segments)
     )
   // The manifest key takes files only, and a listed file loads without its subfolder names.
   return declarations.flatMap(({ value }) =>
-    toList(value).flatMap((item) => markdownComponent('agent', insideRoot(root, item)))
+    toList(value).flatMap((item) => readAgent(insideRoot(root, item)))
   )
+}
+
+function agentComponent({ name, description, sourcePath }: PluginAgent): ResolvedComponent {
+  return { kind: 'agent', name, detail: description, source_path: sourcePath }
 }
 
 function resolveCommands(root: string, declarations: Declaration[]): ResolvedComponent[] {
   const fromPath = (path: string | null): ResolvedComponent[] =>
     path !== null && allowedStatSync(path)?.isDirectory()
-      ? walkMarkdown(path).flatMap(({ segments, path: file }) =>
-          markdownComponent('command', file, segments)
-        )
-      : markdownComponent('command', path)
+      ? walkMarkdown(path).flatMap(({ segments, path: file }) => commandComponent(file, segments))
+      : commandComponent(path)
   if (declarations.length === 0) return fromPath(join(root, 'commands'))
 
   return declarations.flatMap(({ value, origin }) => {
@@ -147,7 +155,7 @@ function resolveCommands(root: string, declarations: Declaration[]): ResolvedCom
       const description = typeof entry.description === 'string' ? entry.description : null
       if (typeof entry.content === 'string')
         return [{ kind: 'command', name, detail: description, source_path: origin }]
-      return markdownComponent('command', insideRoot(root, entry.source)).map((file) => ({
+      return commandComponent(insideRoot(root, entry.source)).map((file) => ({
         ...file,
         name,
         detail: description ?? file.detail
@@ -363,11 +371,13 @@ export function resolvePluginComponents(
     ]
 
     const mcp = resolveMcp(root, [...own('mcpServers'), ...fromEntry('mcpServers')])
+    const agents = resolveAgents(root, appended('agents'))
     return {
       status: 'ok',
+      agents,
       mcpEndpoints: mcp.endpoints,
       components: [
-        ...resolveAgents(root, appended('agents')),
+        ...agents.map(agentComponent),
         ...resolveCommands(root, appended('commands')),
         ...mcp.components,
         ...resolveHooks(root, hookDeclarations(declarations, entry)),

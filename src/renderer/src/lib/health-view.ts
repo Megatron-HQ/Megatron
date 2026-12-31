@@ -1,7 +1,7 @@
 import type { HealthFinding, HealthReport, HealthSource } from '../../../shared/health'
 import { normalizeProjectPath } from '../../../shared/project-path'
 
-export type HealthType = 'skill' | 'plugin' | 'mcp' | 'hook' | 'source'
+export type HealthType = 'skill' | 'agent' | 'plugin' | 'mcp' | 'hook' | 'source'
 export type HealthFilter =
   | { kind: 'all' }
   | { kind: 'hidden' }
@@ -9,7 +9,7 @@ export type HealthFilter =
   | { kind: 'project'; path: string }
 export type HealthLevel = 'all' | 'problems' | 'suggestions'
 
-const TYPES: HealthType[] = ['skill', 'plugin', 'mcp', 'hook', 'source']
+const TYPES: HealthType[] = ['skill', 'agent', 'plugin', 'mcp', 'hook', 'source']
 const SECTION_TYPE = { skills: 'skill', plugins: 'plugin', mcp: 'mcp' } as const
 
 export function findingType({ resource, target }: HealthFinding): HealthType {
@@ -20,7 +20,12 @@ export function findingType({ resource, target }: HealthFinding): HealthType {
   return 'source'
 }
 
-const RESOURCE_NAMES = { skill: 'Skill', plugin: 'Plugin', mcp: 'MCP server' } as const
+const RESOURCE_NAMES = {
+  skill: 'Skill',
+  agent: 'Agent',
+  plugin: 'Plugin',
+  mcp: 'MCP server'
+} as const
 const SETTINGS_NAMES: Record<HealthFinding['scope']['level'], string> = {
   user: 'User settings',
   project: 'Project settings',

@@ -6,7 +6,8 @@ import {
   FolderSearch,
   List,
   Plug,
-  Webhook
+  Webhook,
+  Workflow
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { ProjectName } from '@/components/ProjectName'
@@ -28,6 +29,7 @@ const NAV_IDLE = 'text-muted-foreground hover:text-accent-foreground'
 
 const TYPES: Record<HealthType, { label: string; Icon: typeof List }> = {
   skill: { label: 'Skills', Icon: BrainCircuit },
+  agent: { label: 'Agents', Icon: Workflow },
   plugin: { label: 'Plugins', Icon: Blocks },
   mcp: { label: 'MCP servers', Icon: Plug },
   hook: { label: 'Hooks', Icon: Webhook },

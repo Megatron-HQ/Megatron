@@ -9,6 +9,7 @@ import type { UsageProjectCatalog } from '../shared/usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from '../shared/whats-new'
 import {
   IPC_CHANNELS,
+  type AgentRow,
   type AllowedPathRow,
   type AppSection,
   type ClaudeFolderChoice,
@@ -78,6 +79,7 @@ const api = {
   revokeAllowedPath: (path: string): Promise<AllowedPathRow[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.revokeAllowedPath, path),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openExternal, url),
+  listAgents: (): Promise<AgentRow[]> => ipcRenderer.invoke(IPC_CHANNELS.listAgents),
   listPlugins: (): Promise<PluginRow[]> => ipcRenderer.invoke(IPC_CHANNELS.listPlugins),
   getPluginDetail: (name: string, marketplace: string): Promise<PluginDetailResult | null> =>
     ipcRenderer.invoke(IPC_CHANNELS.getPluginDetail, name, marketplace),

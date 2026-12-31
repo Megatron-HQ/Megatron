@@ -1,4 +1,5 @@
 import type {
+  AgentRow,
   LintFindingRow,
   LintSeverity,
   McpDeclarationDetail,
@@ -13,7 +14,7 @@ import { normalizeProjectPath } from './project-path'
 // What skills, plugins and MCP servers have in common, and how to add another type:
 // docs/data-model.md, Resource contract.
 
-export type ResourceKind = 'skill' | 'plugin' | 'mcp'
+export type ResourceKind = 'skill' | 'plugin' | 'mcp' | 'agent'
 
 export interface ResourceRef {
   kind: ResourceKind
@@ -74,6 +75,25 @@ export function skillScope(
     projectPath: skill.project_root,
     plugin: skill.plugin_name
   }
+}
+
+// Like a skill's: a plugin's file moves with every update, so its key is the plugin and the name.
+export function agentRef(
+  agent: Pick<AgentRow, 'name' | 'scope' | 'source_path' | 'plugin'>
+): ResourceRef {
+  const identity =
+    agent.scope === 'plugin' && agent.plugin !== null
+      ? `${agent.plugin}:${agent.name}`
+      : folderKey(agent.source_path)
+  return { kind: 'agent', key: `${agent.scope}:${identity}` }
+}
+
+export function agentScope({
+  scope,
+  project_path: projectPath,
+  plugin
+}: Pick<AgentRow, 'scope' | 'project_path' | 'plugin'>): ResourceScope {
+  return { level: scope, projectPath, plugin }
 }
 
 export function mcpDeclarationScope({

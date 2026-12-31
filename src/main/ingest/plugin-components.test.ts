@@ -52,6 +52,30 @@ function names(components: ResolvedComponent[], kind: ResolvedComponent['kind'])
 }
 
 describe('agents', () => {
+  it('returns what each agent file declares, beside its component', () => {
+    write({
+      'agents/review/security.md': md({ name: 'audit', model: 'opus', tools: 'Read, Grep' }),
+      'agents/plain.md': 'Just text'
+    })
+
+    const read = resolvePluginComponents(root, null)
+
+    expect(read.agents).toMatchObject([
+      { name: 'plain', status: 'loaded', model: null },
+      { name: 'review:audit', model: 'opus', tools: ['Read', 'Grep'] }
+    ])
+    expect(read.agents?.map((agent) => agent.sourcePath)).toEqual([
+      join(root, 'agents', 'plain.md'),
+      join(root, 'agents', 'review', 'security.md')
+    ])
+  })
+
+  it('names an agent whose description only Claude Code can repair', () => {
+    write({ 'agents/file.md': md({ name: 'audit', description: 'Use this: often' }) })
+
+    expect(names(resolve(), 'agent')).toEqual(['audit'])
+  })
+
   it('scans agents/ recursively, joining subfolders with colons', () => {
     write({
       'agents/reviewer.md': md({ description: 'Reviews code' }),

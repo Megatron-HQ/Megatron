@@ -19,6 +19,7 @@ const SCAN_QUERY_KEYS = [
 const USAGE_QUERY_KEYS = ['usage', 'skill-history', 'usage-skill-invocations']
 const INVENTORY_SOURCE_NAMES = new Set([
   'scanSkills',
+  'scanAgents',
   'scanPluginRegistry',
   'scanMcpDeclarations',
   'runLinter'

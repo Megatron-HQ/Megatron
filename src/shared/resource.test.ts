@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  agentRef,
+  agentScope,
   mcpDeclarationScope,
   mcpServerRef,
   pluginKey,
@@ -8,6 +10,57 @@ import {
   skillRef,
   skillScope
 } from './resource'
+
+type AgentIdentity = Parameters<typeof agentRef>[0]
+
+function agent(overrides: Partial<AgentIdentity>): AgentIdentity {
+  return {
+    name: 'reviewer',
+    scope: 'user',
+    source_path: '/home/a/.claude/agents/reviewer.md',
+    plugin: null,
+    ...overrides
+  }
+}
+
+describe('agentRef', () => {
+  const keyOf = (overrides: Partial<AgentIdentity>): string => agentRef(agent(overrides)).key
+
+  it('tells one name in two scopes, two files and two same-named repositories apart', () => {
+    const keys = [
+      keyOf({}),
+      keyOf({ source_path: '/home/a/.claude/agents/other.md' }),
+      keyOf({ scope: 'project', source_path: '/work/a/app/.claude/agents/reviewer.md' }),
+      keyOf({ scope: 'project', source_path: '/work/b/app/.claude/agents/reviewer.md' })
+    ]
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('gives one Windows file one key, however it is spelled', () => {
+    expect(keyOf({ source_path: 'C:\\Home\\.claude\\agents\\Reviewer.md' })).toBe(
+      keyOf({ source_path: 'c:/home/.claude/agents/reviewer.md' })
+    )
+  })
+
+  it('keeps a plugin agent’s key across an update, which moves its file', () => {
+    const installed = (version: string): string =>
+      keyOf({
+        scope: 'plugin',
+        plugin: 'tools@market',
+        source_path: `/home/a/.claude/plugins/cache/market/tools/${version}/agents/reviewer.md`
+      })
+    expect(installed('2.0.0')).toBe(installed('1.0.0'))
+    expect(installed('1.0.0')).toContain('tools@market')
+  })
+
+  it('places an agent in the shared scope model', () => {
+    expect(agentScope({ scope: 'project', project_path: '/work/app', plugin: null })).toEqual({
+      level: 'project',
+      projectPath: '/work/app',
+      plugin: null
+    })
+  })
+})
 
 type SkillIdentity = Parameters<typeof skillRef>[0]
 

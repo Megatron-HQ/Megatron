@@ -155,6 +155,7 @@ const SCAN_SOURCES: Known<string> = {
   archivePrompts: true,
   scanSkills: true,
   scanClaudeSkillUsage: true,
+  scanAgents: true,
   scanPluginRegistry: true,
   scanMcpDeclarations: true,
   archivePluginSkills: true,
