@@ -124,24 +124,31 @@ function written(value: unknown): unknown[] {
   }
 }
 
-// A parenthesis inside a quoted argument looks like the end of its rule, which leaves the rest of
-// the command as loose words that no longer show which one is a password. So nothing is kept from
-// the first word that isn't a tool or a whole rule.
+function isWholeRule(item: string): boolean {
+  const hasClosedQuotes = ['"', "'"].every((quote) => item.split(quote).length % 2 === 1)
+  return TOOL_RULE.test(item) && hasClosedQuotes
+}
+
+// A stray parenthesis inside a command looks like the end of its rule, which leaves the rest of the
+// command as loose words that no longer show which one is a password. So when something isn't a tool
+// or a whole rule, nothing is kept from the rule it may have come from.
 function wholeRules(items: string[]): string[] {
-  const broken = items.findIndex((item) => !TOOL_RULE.test(item))
+  const broken = items.findIndex((item) => !isWholeRule(item))
   if (broken < 0) return items
-  const tool = /^([A-Za-z_][\w.:-]*)\(/.exec(items[broken])?.[1]
-  return [...items.slice(0, broken), tool === undefined ? HIDDEN : `${tool}(${HIDDEN})`]
+  const start = items.slice(0, broken + 1).findLastIndex((item) => item.includes('('))
+  if (start < 0) return [...items.slice(0, broken), HIDDEN]
+  const tool = /^([A-Za-z_][\w.:-]*)\(/.exec(items[start])?.[1]
+  return [...items.slice(0, start), tool === undefined ? HIDDEN : `${tool}(${HIDDEN})`]
 }
 
 // Null when nothing is declared. A setting left empty is a list of nothing, which Claude Code takes
 // at its word: `tools:` alone leaves an agent without any tool.
 function toolRules(value: unknown): string[] | null {
   if (value === undefined) return null
+  // Joined first: a YAML list cuts Bash(git log, git diff) at its comma.
+  const declared = written(value).filter((item) => typeof item === 'string')
   return (
-    written(value)
-      .flatMap((item) => (typeof item === 'string' ? wholeRules(splitList(item, /[\s,]/)) : []))
-      .slice(0, MAX_LIST_ITEMS)
+    wholeRules(splitList(declared.join(', '), /[\s,]/))
       // Before shortening: a rule cut in half no longer shows which of its words is a password.
       .map((rule) => redactRule(rule).text.slice(0, MAX_VALUE_CHARS))
   )

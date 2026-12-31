@@ -135,13 +135,29 @@ describe('what an agent file declares', () => {
     'Bash(echo ":)" && deploy --token hunter2)',
     'Bash(echo :) hunter2)',
     'Bash(echo :) TOKEN=hunter2 deploy)',
+    'Bash(echo :) password hunter2 now)',
+    'Bash(curl -H "a) password hunter2 b")',
+    'Bash(curl -H "a) password hunter2',
     'Bash(deploy --token hunter2'
   ])('hides what follows a rule whose parentheses it cannot follow: %s', (rule) => {
     const agent = parseAgentFile(
-      file('name: a', 'description: ok', 'tools:', `  - ${JSON.stringify(rule)}`, '  - Read')
+      file('name: a', 'description: ok', 'tools:', '  - Read', `  - ${JSON.stringify(rule)}`)
     )
-    expect(agent?.tools).toContain('Read')
+    expect(agent?.tools).toEqual(['Read', 'Bash(…)'])
     expect(JSON.stringify(agent)).not.toContain('hunter2')
+  })
+
+  it('puts a rule back together that a YAML list cut at its comma', () => {
+    const agent = parseAgentFile(
+      file(
+        'name: a',
+        'description: ok',
+        'tools: [Read, Bash(git log, git diff), Edit]',
+        'disallowedTools: [Bash(deploy --login admin, hunter2 --token x)]'
+      )
+    )
+    expect(agent?.tools).toEqual(['Read', 'Bash(git log, git diff)', 'Edit'])
+    expect(agent?.disallowedTools).toHaveLength(1)
   })
 
   it('keeps each of many tools written with a comma and a space', () => {
