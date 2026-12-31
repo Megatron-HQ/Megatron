@@ -13,6 +13,7 @@ import type {
   SettingsSource
 } from '../../shared/config-inspector'
 import { normalizeProjectPath } from '../../shared/project-path'
+import type { ReadStatus } from '../../shared/resource'
 import { isRecord, readJson } from '../ingest/claude-settings'
 import { locateLocalSettings } from '../ingest/local-settings'
 import { readStatusOf } from '../ingest/read-status'
@@ -35,7 +36,7 @@ const MAX_SETTINGS_BYTES = 1024 * 1024
 const MAX_ROWS = 2_000
 const PERMISSION_LISTS: readonly PermissionList[] = ['deny', 'ask', 'allow']
 
-interface SourceContent extends SettingsSource {
+export interface SourceContent extends SettingsSource {
   settings: Record<string, unknown>
 }
 
@@ -51,19 +52,27 @@ interface CollectedSetting {
   misshapen: boolean
 }
 
-function readSource(scope: SettingsScope, path: string): SourceContent {
+// Also reads a plugin's hooks file, which has the same shape and limits.
+export function readSettingsObject(path: string): {
+  status: ReadStatus
+  settings: Record<string, unknown>
+} {
   if ((allowedStatSync(path)?.size ?? 0) > MAX_SETTINGS_BYTES)
-    return { scope, path, status: 'over-limit', settings: {} }
+    return { status: 'over-limit', settings: {} }
   const read = readJson(path)
   const status = readStatusOf(path, read)
-  if (status !== 'read') return { scope, path, status, settings: {} }
+  if (status !== 'read') return { status, settings: {} }
   return isRecord(read.value)
-    ? { scope, path, status, settings: read.value }
-    : { scope, path, status: 'invalid', settings: {} }
+    ? { status, settings: read.value }
+    : { status: 'invalid', settings: {} }
+}
+
+function readSource(scope: SettingsScope, path: string): SourceContent {
+  return { scope, path, ...readSettingsObject(path) }
 }
 
 // Highest precedence first.
-function readSources(
+export function readSources(
   projectPath: string | null,
   userSettingsPath: string
 ): { sources: SourceContent[]; ungrantedRoot: string | null } {

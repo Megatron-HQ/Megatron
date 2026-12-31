@@ -1,7 +1,9 @@
-import { useEffect, useId, useState } from 'react'
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Copy, FolderOpen, RotateCw, Search } from 'lucide-react'
+import { RotateCw, Search } from 'lucide-react'
 import { motion } from 'motion/react'
+import { DisclosureRow, FileActions, Message } from '@/components/ConfigurationParts'
+import { HooksPanel } from '@/components/HooksPanel'
 import { ProjectName } from '@/components/ProjectName'
 import { TextLink } from '@/components/TextLink'
 import { Badge } from '@/components/ui/badge'
@@ -25,10 +27,10 @@ import {
 import { SCREEN_TITLE_PROPS } from '@/lib/screen-focus'
 import { useSettle } from '@/lib/transitions'
 import { CONFIG_QUERY_KEY, useConfig } from '@/lib/use-config'
+import { useHooks } from '@/lib/use-hooks'
 import { useProjectLabel } from '@/lib/use-project-label'
 import { cn } from '@/lib/utils'
 import type {
-  ConfigCopyTarget,
   ConfigReport,
   ConfigSetting,
   PermissionList,
@@ -41,7 +43,8 @@ import type {
 const SKELETON_ROWS = 6
 const PANEL_TITLES: Record<ConfigPanel, string> = {
   settings: 'Settings',
-  permissions: 'Permissions'
+  permissions: 'Permissions',
+  hooks: 'Hooks'
 }
 const DEFINITION_STATES: Record<DefinitionState, string> = {
   'in-effect': 'In effect',
@@ -57,9 +60,6 @@ const LIST_TITLES: Record<PermissionList, { title: string; hint: string }> = {
 const PERMISSION_LISTS: readonly PermissionList[] = ['deny', 'ask', 'allow']
 const SETTING_COLUMNS = 'grid-cols-[minmax(0,5fr)_minmax(0,6fr)_7rem]'
 const COMPARED_COLUMNS = 'grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,4fr)_7rem]'
-const ROW_BUTTON =
-  'flex w-full cursor-pointer items-center gap-2 px-4 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
-
 interface ConfigurationViewProps {
   panel: ConfigPanel
   // Null for the user's own settings.
@@ -77,7 +77,10 @@ export function ConfigurationView({
   const queryClient = useQueryClient()
   const resolveProjectLabel = useProjectLabel()
   const [comparing, setComparing] = useState(false)
-  const { data, isPending, isError, isFetching, refetch } = useConfig(project)
+  const isHooks = panel === 'hooks'
+  const config = useConfig(project, !isHooks)
+  const hooks = useHooks(project, isHooks)
+  const { data, isPending, isError, isFetching, refetch } = isHooks ? hooks : config
   const isComparing = comparing && project !== null && panel === 'settings'
   const own = useConfig(null, isComparing)
   const ownReport = own.data?.ok ? own.data.report : null
@@ -145,7 +148,7 @@ export function ConfigurationView({
 
       {isError ? (
         <Message>
-          <p>Could not read the settings.</p>
+          <p>Could not read the {isHooks ? 'hooks' : 'settings'}.</p>
           <TextLink onClick={() => void refetch()}>Retry</TextLink>
         </Message>
       ) : isPending ? (
@@ -158,101 +161,46 @@ export function ConfigurationView({
         <Message>
           {data.reason === 'missing' ? (
             <p>This folder is no longer there.</p>
+          ) : data.reason === 'unavailable' ? (
+            <p>
+              Megatron can’t find your Claude Code folder right now, so it can’t read your{' '}
+              {isHooks ? 'hooks' : 'settings'}.
+            </p>
           ) : (
             <>
-              <p>Megatron needs access to this folder to read its settings.</p>
+              <p>
+                Megatron needs access to this folder to read its {isHooks ? 'hooks' : 'settings'}.
+              </p>
               <TextLink onClick={onManageFolders}>Open Project folders</TextLink>
             </>
           )}
         </Message>
       ) : (
         <motion.div {...settle} className="flex-1 overflow-y-auto">
-          <Sources panel={panel} report={data.report} onManageFolders={onManageFolders} />
-          {panel === 'settings' ? (
-            <SettingsPanel report={data.report} own={isComparing ? ownReport : null} />
-          ) : (
-            <PermissionsPanel report={data.report} />
-          )}
+          {panel === 'hooks'
+            ? hooks.data?.ok && (
+                <HooksPanel report={hooks.data.report} onManageFolders={onManageFolders} />
+              )
+            : config.data?.ok && (
+                <>
+                  <Sources
+                    panel={panel}
+                    report={config.data.report}
+                    onManageFolders={onManageFolders}
+                  />
+                  {panel === 'settings' ? (
+                    <SettingsPanel
+                      report={config.data.report}
+                      own={isComparing ? ownReport : null}
+                    />
+                  ) : (
+                    <PermissionsPanel report={config.data.report} />
+                  )}
+                </>
+              )}
         </motion.div>
       )}
     </div>
-  )
-}
-
-function Message({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <div
-      role="alert"
-      className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-muted-foreground"
-    >
-      {children}
-    </div>
-  )
-}
-
-type FileAction = 'reveal' | 'copy'
-const COPIED_MESSAGE_MS = 2_000
-const ACTION_FAILURES: Record<FileAction, string> = {
-  reveal: 'The file is no longer there.',
-  copy: 'Could not copy. Refresh and try again.'
-}
-
-function FileActions({
-  project,
-  path,
-  copy
-}: {
-  project: string | null
-  path: string
-  // Absent when there is nothing to copy, such as a hidden value.
-  copy?: ConfigCopyTarget
-}): React.JSX.Element {
-  const [failure, setFailure] = useState<FileAction | null>(null)
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), COPIED_MESSAGE_MS)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  async function run(action: FileAction, request: Promise<boolean>): Promise<void> {
-    const succeeded = await request.catch(() => false)
-    setFailure(succeeded ? null : action)
-    setCopied(succeeded && action === 'copy')
-  }
-
-  return (
-    <span className="flex shrink-0 items-center gap-3 text-[11px]">
-      {failure && (
-        <span role="alert" className="text-destructive">
-          {ACTION_FAILURES[failure]}
-        </span>
-      )}
-      {copy && (
-        <>
-          <span role="status" className="text-muted-foreground">
-            {copied && 'Copied.'}
-          </span>
-          <TextLink
-            onClick={() => void run('copy', window.api.copyConfigText(project, copy))}
-            className="gap-1"
-          >
-            <Copy aria-hidden="true" className="size-3" />
-            Copy
-            <span className="sr-only">{copy.kind === 'rule' ? copy.rule : copy.key}</span>
-          </TextLink>
-        </>
-      )}
-      <TextLink
-        onClick={() => void run('reveal', window.api.revealConfigSource(project, path))}
-        title={path}
-        className="gap-1"
-      >
-        <FolderOpen aria-hidden="true" className="size-3" />
-        Reveal file
-        <span className="sr-only">{path}</span>
-      </TextLink>
-    </span>
   )
 }
 
@@ -324,42 +272,6 @@ function Sources({
   )
 }
 
-function DisclosureRow({
-  summary,
-  children
-}: {
-  summary: React.ReactNode
-  children: React.ReactNode
-}): React.JSX.Element {
-  const [expanded, setExpanded] = useState(false)
-  const panelId = useId()
-  return (
-    <li>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={expanded ? panelId : undefined}
-        onClick={() => setExpanded((current) => !current)}
-        className={ROW_BUTTON}
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none',
-            expanded && 'rotate-90'
-          )}
-        />
-        {summary}
-      </button>
-      {expanded && (
-        <div id={panelId} className="flex flex-col gap-3 px-4 pt-1 pb-3 pl-10 text-[13px]">
-          {children}
-        </div>
-      )}
-    </li>
-  )
-}
-
 function ValueText({ display }: { display: SettingDisplay }): React.JSX.Element {
   if (display.kind === 'list' && display.items.length > 1)
     return (
@@ -426,6 +338,7 @@ function SettingsPanel({
             project={report.projectPath}
             columns={columns}
             own={ownSettings ? (ownSettings.get(setting.key) ?? 'not-set') : null}
+            isOwnComplete={own?.complete}
           />
         ))}
       </ul>
@@ -437,17 +350,20 @@ function SettingRow({
   setting,
   project,
   columns,
-  own
+  own,
+  isOwnComplete
 }: {
   setting: ConfigSetting
   project: string | null
   columns: string
   // Null when not comparing.
   own: ConfigSetting | 'not-set' | null
+  isOwnComplete: boolean | undefined
 }): React.JSX.Element {
   const { result, definitions } = setting
   const summary = settingSummary(setting)
-  const comparison = own && compareWithOwn(setting, own === 'not-set' ? undefined : own)
+  const comparison =
+    own && compareWithOwn(setting, own === 'not-set' ? undefined : own, isOwnComplete)
   const ownValue = own && own !== 'not-set' ? effectiveValue(own) : null
   const ownText = comparison && (COMPARISONS[comparison] ?? (ownValue && displayText(ownValue)))
   return (
@@ -620,6 +536,9 @@ function PermissionRow({
           This names no command, so it allows every one that no deny or ask rule matches. Check that
           you meant it.
         </p>
+      )}
+      {row.notes.includes('not-compared') && (
+        <p>There are too many rules here, or too long ones, to compare this with each of them.</p>
       )}
       {row.notes.includes('waits-for-trust') && <p>{SETTING_NOTES['waits-for-trust']}</p>}
       {row.overlaps.length > 0 && (

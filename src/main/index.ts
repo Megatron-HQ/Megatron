@@ -73,8 +73,11 @@ import {
   inspectConfig,
   revealableConfigSource
 } from './config/config-inspector'
+import { inspectHooks, revealableHookSource } from './config/hook-inspector'
+import { listHookOwners } from './config/hook-owners'
 import type { ConfigCopyTarget } from '../shared/config-inspector'
 import { readCatalogDates } from './health/catalog-dates'
+import { readHooksForHealth } from './health/hook-read'
 import { createHealthService } from './health/service'
 import { hideProject, readHiddenProjects, showProject, unhideForPicks } from './hidden-projects'
 import { createUpdater, type Updates } from './updater'
@@ -515,8 +518,14 @@ const health = createHealthService({
       identity: projectIdentity.snapshot(),
       usageTrusted: usageDataTrusted(usageSourceStatus)
     })
+    const projects = grantedProjectFolders()
+      .filter(({ status }) => status === 'available')
+      .map(({ path }) => path)
     return {
       ...rows,
+      hooks: claudeFolder.paused()
+        ? null
+        : await readHooksForHealth(projects, listHookOwners(getDb())),
       plugins: listPlugins(getDb()),
       catalogUpdatedAt: readCatalogDates(),
       scan,
@@ -1006,14 +1015,22 @@ app.whenReady().then(() => {
     })
   })
 
+  // Without the Claude Code folder its files read as missing, which would claim they set nothing.
+  const folderUnavailable = { ok: false, reason: 'unavailable' } as const
   // Reads only `.claude/settings.json` and `settings.local.json` of a granted folder.
   secureIpc.handle(IPC_CHANNELS.inspectConfig, (_event, projectPath: string | null) =>
-    inspectConfig(projectPath)
+    claudeFolder.paused() ? folderUnavailable : inspectConfig(projectPath)
+  )
+  // Also reads the hooks files of installed plugins and the frontmatter of indexed skills.
+  secureIpc.handle(IPC_CHANNELS.inspectHooks, (_event, projectPath: string | null) =>
+    claudeFolder.paused() ? folderUnavailable : inspectHooks(projectPath, listHookOwners(getDb()))
   )
   secureIpc.handle(
     IPC_CHANNELS.revealConfigSource,
     (_event, projectPath: string | null, path: string) => {
-      const target = revealableConfigSource(projectPath, path)
+      const target =
+        revealableConfigSource(projectPath, path) ??
+        revealableHookSource(projectPath, path, listHookOwners(getDb()))
       if (target !== null) shell.showItemInFolder(target)
       return target !== null
     }

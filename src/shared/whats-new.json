@@ -1,4 +1,17 @@
 {
+  "0.11.0": {
+    "title": "See every hook",
+    "highlights": [
+      {
+        "title": "What Claude Code runs by itself",
+        "body": "Configuration lists the hooks from your settings, plugins and skills, and shows which are off. Overview tells you when one needs fixing.",
+        "action": {
+          "kind": "section",
+          "section": "configuration"
+        }
+      }
+    ]
+  },
   "0.10.0": {
     "title": "See which settings apply",
     "highlights": [

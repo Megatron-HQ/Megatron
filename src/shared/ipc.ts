@@ -58,6 +58,7 @@ export const IPC_CHANNELS = {
   usageSkillInvocations: 'usage:skillInvocations',
   usageMcp: 'usage:mcp',
   inspectConfig: 'config:inspect',
+  inspectHooks: 'config:hooks',
   revealConfigSource: 'config:revealSource',
   copyConfigText: 'config:copyText',
   getHealth: 'health:get',

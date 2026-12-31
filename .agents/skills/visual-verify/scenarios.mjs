@@ -513,6 +513,8 @@ export const scenarios = [
         await openPermissionRules(window)
         await window.getByRole('button', { name: /^Bash\(git push origin main\)/ }).click()
         await window.getByRole('button', { name: /^PowerShell/ }).click()
+        await window.getByRole('button', { name: /^Bash\(make/ }).click()
+        await window.getByText('There are too many rules here').scrollIntoViewIfNeeded()
       }
     },
     {
@@ -521,6 +523,24 @@ export const scenarios = [
       async run(window, app) {
         await openConfiguration(window, app, 'config-broken', { theme })
         await window.getByRole('button', { name: /^model/ }).click()
+      }
+    },
+    {
+      name: `configuration-hooks-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-populated', { theme })
+        await openHooks(window)
+        await window.getByRole('button', { name: /^Bash.*guard\.py/ }).click()
+        await window.getByRole('button', { name: /Script missing/ }).click()
+      }
+    },
+    {
+      name: `configuration-hooks-broken-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-broken', { theme })
+        await openHooks(window)
       }
     }
   ]),
@@ -547,6 +567,31 @@ export const scenarios = [
     }
   },
   {
+    name: 'configuration-hooks-one-source',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-populated')
+      await openHooks(window)
+      await window.getByRole('radio', { name: 'Skills' }).click()
+    }
+  },
+  {
+    name: 'configuration-hooks-empty',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-empty')
+      await openHooks(window)
+    }
+  },
+  {
+    name: 'configuration-hooks-needs-access',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-needs-access')
+      await openHooks(window)
+    }
+  },
+  {
     name: 'configuration-empty',
     screen: 'configuration',
     run: (window, app) => openConfiguration(window, app, 'config-empty')
@@ -555,6 +600,11 @@ export const scenarios = [
     name: 'configuration-needs-access',
     screen: 'configuration',
     run: (window, app) => openConfiguration(window, app, 'config-needs-access')
+  },
+  {
+    name: 'configuration-unavailable',
+    screen: 'configuration',
+    run: (window, app) => openConfiguration(window, app, 'config-unavailable', { project: null })
   },
   {
     name: 'configuration-loading',
@@ -4345,6 +4395,7 @@ async function openConfiguration(
 ) {
   await app.evaluate((_, selected) => {
     globalThis.megatronVisualFixtures.set('config:inspect', selected)
+    globalThis.megatronVisualFixtures.set('config:hooks', selected)
     globalThis.megatronVisualFixtures.set('projects:list', 'config-projects')
   }, mode)
   await window.evaluate((value) => window.api.setTheme(value), theme)
@@ -4360,6 +4411,11 @@ async function openConfiguration(
       .click()
   await window.getByRole('heading', { name: /^Settings/, level: 2 }).waitFor()
   await window.waitForTimeout(MOTION_SETTLE_MS)
+}
+
+async function openHooks(window) {
+  await window.getByLabel('Configuration panels').getByRole('button', { name: 'Hooks' }).click()
+  await window.getByRole('heading', { name: /^Hooks/, level: 2 }).waitFor()
 }
 
 async function openPermissionRules(window) {

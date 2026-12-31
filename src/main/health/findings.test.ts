@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HEALTH_FINDING_ID } from '../../shared/health'
+import type { HookRow, HookSource, HookState } from '../../shared/hook-inspector'
 import type {
   InventorySkillRow,
   LintFindingRow,
@@ -90,6 +91,25 @@ const scanWith = (...changed: ReturnType<typeof record>[]): HealthInput['scan'] 
   ),
   ...changed
 ]
+const USER_SETTINGS: HookSource = { kind: 'settings', scope: 'user', path: '/home/a/settings.json' }
+const hook = (over: Partial<HookRow> = {}): HookRow => ({
+  event: 'Stop',
+  matcher: null,
+  condition: null,
+  target: { type: 'command', program: 'check', script: null, hidesMore: false },
+  timeoutSeconds: null,
+  runsInBackground: false,
+  source: USER_SETTINGS,
+  state: 'active',
+  script: null,
+  problems: [{ code: 'missing-field', field: 'command' }],
+  ...over
+})
+const hooksWith = (
+  over: Partial<NonNullable<HealthInput['hooks']>> = {}
+): Partial<HealthInput> => ({
+  hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true, ...over }
+})
 function input(over: Partial<HealthInput> = {}): HealthInput {
   return {
     skills: [],
@@ -102,6 +122,7 @@ function input(over: Partial<HealthInput> = {}): HealthInput {
     unavailableFolder: null,
     scanRunning: false,
     context: null,
+    hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true },
     ...over
   }
 }
@@ -334,8 +355,134 @@ describe('scan problems', () => {
       severity: 'error',
       details: ['E:\\claude']
     })
-    for (const name of ['skills', 'plugins', 'mcp', 'unused-skills'])
+    for (const name of ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'])
       expect(stateOf(over, name)).toBe('not-checked')
+  })
+})
+
+describe('hooks', () => {
+  it('gives one finding per rule and file, and opens the panel that lists them', () => {
+    const findings = found(
+      hooksWith({
+        hooks: [
+          { project: null, hook: hook() },
+          { project: null, hook: hook({ event: 'PreToolUse' }) },
+          {
+            project: 'C:\\repo',
+            hook: hook({
+              source: { kind: 'settings', scope: 'local', path: 'C:\\repo\\settings.local.json' },
+              problems: [{ code: 'if-never-runs', field: null }]
+            })
+          },
+          {
+            project: null,
+            hook: hook({
+              source: { kind: 'plugin', plugin: 'demo@market', path: '/p/hooks.json' },
+              problems: [{ code: 'script-missing', field: null }]
+            })
+          }
+        ]
+      })
+    )
+    expect(
+      findings.map(({ ruleId, severity, details }) => [ruleId, severity, details.length])
+    ).toEqual([
+      ['hook-invalid', 'error', 2],
+      ['hook-never-runs', 'warning', 1],
+      ['hook-script-missing', 'warning', 1]
+    ])
+    expect(findings[0].details[0]).toBe(
+      'Stop: The “command” field is missing. (/home/a/settings.json)'
+    )
+    expect(findings[0].target).toEqual({ kind: 'hooks', project: null })
+    expect(findings[1]).toMatchObject({
+      scope: { level: 'local', projectPath: 'C:\\repo', plugin: null },
+      target: { kind: 'hooks', project: 'C:\\repo' }
+    })
+    expect(findings[2]).toMatchObject({ resourceName: 'demo', scope: { plugin: 'demo@market' } })
+  })
+
+  it('leaves out notes, and mistakes in hooks that are switched off', () => {
+    const notes = (
+      ['unknown-event', 'unknown-type', 'matcher-ignored', 'once-ignored'] as const
+    ).map((code) => ({ project: null, hook: hook({ problems: [{ code, field: null }] }) }))
+    const off = (['hooks-off', 'plugin-off', 'skill-off'] as const).map((state) => ({
+      project: null,
+      hook: hook({ state })
+    }))
+    expect(rules(hooksWith({ hooks: [...notes, ...off] }))).toEqual([])
+  })
+
+  it('keeps the mistakes of two plugins apart when one marketplace file declares both', () => {
+    const declaredBy = (plugin: string): { project: null; hook: HookRow } => ({
+      project: null,
+      hook: hook({ source: { kind: 'plugin', plugin, path: '/m/marketplace.json' } })
+    })
+    const findings = found(hooksWith({ hooks: [declaredBy('a@m'), declaredBy('b@m')] }))
+    expect(findings.map(({ resourceName }) => resourceName)).toEqual(['a', 'b'])
+    expect(new Set(findings.map(({ id }) => id)).size).toBe(2)
+  })
+
+  it('blames a plugin only for a file that is broken, and in use', () => {
+    const unread = (
+      status: 'invalid' | 'needs-access' | 'unreadable',
+      state: HookState = 'active'
+    ): object[] =>
+      found(
+        hooksWith({
+          unread: [
+            {
+              project: null,
+              source: { kind: 'plugin', plugin: 'demo@market', path: '/p/hooks.json' },
+              status,
+              state
+            }
+          ]
+        })
+      )
+    expect(unread('invalid')).toMatchObject([{ ruleId: 'hook-file-unreadable' }])
+    expect(unread('invalid', 'plugin-off')).toEqual([])
+    expect(unread('needs-access')).toMatchObject([
+      { ruleId: 'scan-needs-access', details: ['/p/hooks.json'] }
+    ])
+    expect(unread('unreadable')).toMatchObject([
+      { ruleId: 'scan-unreadable', details: ['/p/hooks.json'] }
+    ])
+  })
+
+  it('reports a settings file it could not read beside the scan’s own, once', () => {
+    const unread = [
+      {
+        project: null,
+        source: USER_SETTINGS,
+        status: 'invalid' as const,
+        state: 'active' as const
+      },
+      {
+        project: null,
+        source: { kind: 'plugin' as const, plugin: 'demo@market', path: '/p/hooks.json' },
+        status: 'invalid' as const,
+        state: 'active' as const
+      }
+    ]
+    const over = {
+      ...hooksWith({ unread, complete: false }),
+      scan: scanWith(
+        record({
+          name: 'scanPluginRegistry',
+          status: 'partial',
+          issues: [{ code: 'settings_invalid', path: USER_SETTINGS.path }]
+        })
+      )
+    }
+    expect(found(over)).toMatchObject([
+      { ruleId: 'hook-file-unreadable', resourceName: 'demo', details: ['/p/hooks.json'] },
+      { ruleId: 'scan-unreadable', details: [USER_SETTINGS.path] }
+    ])
+    expect(stateOf(over, 'hooks')).toBe('partial')
+    expect(stateOf({ hooks: null }, 'hooks')).toBe('not-checked')
+    expect(buildHealth(input(over)).isSettled('hook-invalid')).toBe(false)
+    expect(buildHealth(input()).isSettled('hook-invalid')).toBe(true)
   })
 })
 
@@ -345,6 +492,7 @@ describe('what was checked', () => {
       { name: 'skills', state: 'checked', checkedAt: SCANNED_AT },
       { name: 'plugins', state: 'checked', checkedAt: SCANNED_AT },
       { name: 'mcp', state: 'checked', checkedAt: SCANNED_AT },
+      { name: 'hooks', state: 'checked', checkedAt: SCANNED_AT },
       { name: 'unused-skills', state: 'checked', checkedAt: SCANNED_AT }
     ])
     expect(stateOf({ scan: [] }, 'skills')).toBe('not-checked')

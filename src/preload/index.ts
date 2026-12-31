@@ -2,6 +2,7 @@ import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from '../s
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/api'
 import type { ConfigCopyTarget, ConfigInspection } from '../shared/config-inspector'
+import type { HooksInspection } from '../shared/hook-inspector'
 import type { HealthReport, HealthSnoozeDays } from '../shared/health'
 import type { SupportReportSave } from '../shared/support-report'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
@@ -130,6 +131,8 @@ const api = {
   getUsageMcp: (): Promise<McpUsageStats> => ipcRenderer.invoke(IPC_CHANNELS.usageMcp),
   inspectConfig: (projectPath: string | null): Promise<ConfigInspection> =>
     ipcRenderer.invoke(IPC_CHANNELS.inspectConfig, projectPath),
+  inspectHooks: (projectPath: string | null): Promise<HooksInspection> =>
+    ipcRenderer.invoke(IPC_CHANNELS.inspectHooks, projectPath),
   revealConfigSource: (projectPath: string | null, path: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.revealConfigSource, projectPath, path),
   copyConfigText: (projectPath: string | null, target: ConfigCopyTarget): Promise<boolean> =>
