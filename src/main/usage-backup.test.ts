@@ -72,7 +72,7 @@ describe('writing a backup', () => {
     await back()
     const copy = open()
     expect(readManifest(copy)).toMatchObject({
-      formatVersion: 2,
+      formatVersion: BACKUP_FORMAT_VERSION,
       appVersion: '0.6.6',
       createdAt: '2026-12-24T12:00:00.000Z',
       claudeFolder: '/home/ada/.claude',
@@ -187,7 +187,7 @@ describe('the backup format', () => {
       ])
     )
     expect({ version: BACKUP_FORMAT_VERSION, shape }).toEqual({
-      version: 2,
+      version: 3,
       shape: {
         cost_shares: 5,
         costs: 8,
@@ -200,6 +200,8 @@ describe('the backup format', () => {
         prompts: 5,
         sessions: 6,
         skill_invocations: 8,
+        subagent_coverage: 2,
+        subagent_runs: 7,
         token_shares: 8,
         transcript_coverage: 2,
         turn_facts: 4,

@@ -168,6 +168,18 @@ CREATE TABLE IF NOT EXISTS mcp_tool_calls (
 );
 CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_session_id ON mcp_tool_calls(session_id);
 
+-- One agent Claude Code started, read from its own transcript file (docs/transcript-ingest.md, Agent
+-- runs). Never what it was asked. Which definition ran is worked out when read (agent-activity.ts).
+CREATE TABLE IF NOT EXISTS subagent_runs (
+  agent_id TEXT PRIMARY KEY,          -- subagent filename stem, as in turn_usage.agent_id
+  session_id TEXT NOT NULL REFERENCES sessions_meta(session_id),
+  cwd TEXT,                           -- its own records' cwd: a session can move folders
+  agent_name TEXT NOT NULL,           -- as Claude Code names it: a plugin's carries `<plugin>:`
+  is_built_in INTEGER,                -- NULL when Claude Code didn't record it
+  started_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_subagent_runs_session_id ON subagent_runs(session_id);
+
 -- One MCP server Declaration in local, project, or user scope (docs/mcp-servers.md, Sources).
 -- Plugin Declarations stay in plugin_components. Never a config value: see Stored config there.
 CREATE TABLE IF NOT EXISTS mcp_declarations (
@@ -312,12 +324,12 @@ CREATE TABLE IF NOT EXISTS session_turn (
   PRIMARY KEY (session_id, logical_turn_key)
 ) WITHOUT ROWID;
 
--- The same for skill invocations (source_uuid) and MCP calls (tool_use_id). A key held here with no
--- row of its own is a replay whose owner is gone, so only its session is read again. Nothing stops a
--- skill and an MCP call from having the same key, so each is looked up by its own kind.
+-- The same for skill invocations (source_uuid), MCP calls (tool_use_id) and agent runs (agent_id). A key held here with no
+-- row of its own is a replay whose owner is gone, so only its session is read again. Nothing stops
+-- two kinds from having the same key, so each is looked up by its own kind.
 CREATE TABLE IF NOT EXISTS session_call (
   session_id TEXT NOT NULL REFERENCES sessions_meta(session_id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('skill', 'mcp')),
+  kind TEXT NOT NULL CHECK (kind IN ('skill', 'mcp', 'agent')),
   call_key TEXT NOT NULL,
   PRIMARY KEY (session_id, kind, call_key)
 ) WITHOUT ROWID;

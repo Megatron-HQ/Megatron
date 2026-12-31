@@ -1,10 +1,11 @@
 # Agents
 
 Owns where Megatron finds agent definitions (Claude Code calls them subagents), how it reads one,
-how one is identified, and what is stored about it. Activity and the page that lists them are #129.
+how one is identified, what is stored about it, and which one a recorded run belongs to. The page
+that lists them is #129.
 
 Implementation: `src/main/ingest/agent-parser.ts` (one file), `agents-scanner.ts` (user and project
-folders), `plugin-components.ts` (a plugin's), `src/main/db/agents.ts`.
+folders), `plugin-components.ts` (a plugin's), `src/main/db/agents.ts`, `agent-activity.ts` (runs).
 
 ## Sources
 
@@ -43,6 +44,26 @@ names the agents it loaded, and `--debug-file` says why it left a file out.
 - **A plugin's agent can't use `hooks`, `mcpServers`, `permissionMode` or `initialPrompt`;** Claude Code
   ignores them there (its docs, 2026-12-31).
 - Folders whose name starts with a dot and linked folders are read. `.MD` is not.
+
+## Activity
+
+A transcript records the name an agent ran under, never its file (`docs/transcript-ingest.md`, Agent
+runs). `agent-activity.ts` finds the file each time it is asked, because files are renamed, moved and
+deleted after they ran.
+
+- **Claude Code's word comes first.** A run it recorded as built in is never credited to a file of the
+  same name.
+- **Then its precedence:** the closest project folder around the session's folder (for a worktree, also
+  its main checkout), then the user's. A session can move to another folder, and which of the two
+  its agents came from isn't recorded, so when each gives another file the run is ambiguous. A name with `:` can only be a plugin's.
+- **A file Claude Code loads comes before one it skips,** but a skipped one keeps the runs from when it
+  worked.
+- **Never guessed.** Two files that fit equally, or one plugin name from two marketplaces, read as
+  ambiguous and name both. A run with no file left reads as that, and as
+  unknown when Claude Code didn't record whether the agent was built in.
+- **Accepted:** a file created after a run of the same name gets that run. Nothing recorded tells them
+  apart.
+- **Skills that fork are not agent runs.** They count as uses of the skill.
 
 ## Locked decisions
 

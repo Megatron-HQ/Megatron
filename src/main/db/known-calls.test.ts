@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applySchema } from './schema'
 import { openUsageArchive } from './usage-archive'
 import {
+  agentRunsSince,
   attachUsageArchive,
   hasUsageArchive,
   knownMcpCallsSql,
   knownResponsesSql,
   knownSkillInvocationsSql,
+  knownSubagentRunsSql,
   usageHistorySince
 } from './known-calls'
 
@@ -283,5 +285,74 @@ describe('attaching something that is not an archive', () => {
     writeFileSync(garbage, 'not sqlite at all, just text that is long enough to have a header')
     expect(() => attachUsageArchive(index, garbage)).toThrow()
     expect(hasUsageArchive(index)).toBe(false)
+  })
+})
+
+describe('agent runs', () => {
+  const runs = (): unknown[] =>
+    index.prepare(`SELECT * FROM ${knownSubagentRunsSql(index)} r ORDER BY agent_id`).all()
+
+  function indexRun(id: string, name: string, builtIn: number | null): void {
+    index
+      .prepare(
+        `INSERT INTO subagent_runs (agent_id, session_id, cwd, agent_name, is_built_in, started_at)
+         VALUES (?, 'live', '/repo/app', ?, ?, '2026-11-10T09:00:00.000Z')`
+      )
+      .run(id, name, builtIn)
+  }
+  function archivedRun(id: string, name: string, builtIn: number | null): void {
+    archive
+      .prepare(
+        `INSERT INTO history_subagent_runs (agent_id, session_id, project, agent_name, is_built_in,
+           started_at) VALUES (?, 'pruned', '/old-repo', ?, ?, '2026-09-01T09:00:00.000Z')`
+      )
+      .run(id, name, builtIn)
+  }
+  const live = {
+    session_id: 'live',
+    project: '/repo',
+    cwd: '/repo/app',
+    started_at: '2026-11-10T09:00:00.000Z',
+    transcript_pruned: 0
+  }
+
+  it('come from the index alone without an archive', () => {
+    indexRun('a1', 'reviewer', 0)
+    expect(runs()).toEqual([{ ...live, agent_id: 'a1', agent_name: 'reviewer', is_built_in: 0 }])
+  })
+
+  it('count once each, whether the archive, the index or both hold them', () => {
+    archivedRun('a1', 'tester', 1)
+    archivedRun('a2', 'old-name', 0)
+    indexRun('a2', 'reviewer', null)
+    indexRun('a3', 'Explore', 1)
+    attachUsageArchive(index, archivePath)
+    expect(runs()).toEqual([
+      {
+        agent_id: 'a1',
+        session_id: 'pruned',
+        project: '/old-repo',
+        cwd: null,
+        agent_name: 'tester',
+        is_built_in: 1,
+        started_at: '2026-09-01T09:00:00.000Z',
+        transcript_pruned: 1
+      },
+      { ...live, agent_id: 'a2', agent_name: 'reviewer', is_built_in: 0 },
+      { ...live, agent_id: 'a3', agent_name: 'Explore', is_built_in: 1 }
+    ])
+  })
+
+  it('are complete only since they were first kept, not since skill uses were', () => {
+    archive.exec(`
+      INSERT INTO history_transcript_coverage VALUES
+        ('2026-09-01T00:00:00.000Z', '2026-11-10T00:00:00.000Z')`)
+    attachUsageArchive(index, archivePath)
+    expect(agentRunsSince(index)).toBeNull()
+    archive.exec(`
+      INSERT INTO history_subagent_coverage VALUES
+        ('2026-10-11T00:00:00.000Z', '2026-11-10T00:00:00.000Z')`)
+    expect(agentRunsSince(index)).toBe('2026-10-11T00:00:00.000Z')
+    expect(usageHistorySince(index)).toBe('2026-09-01T00:00:00.000Z')
   })
 })

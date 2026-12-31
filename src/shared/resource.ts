@@ -88,6 +88,12 @@ export function agentRef(
   return { kind: 'agent', key: `${agent.scope}:${identity}` }
 }
 
+// The folder whose `.claude/agents/` holds a project agent, whichever subfolder of it the file is in.
+export function agentProjectFolder({ source_path: path }: Pick<AgentRow, 'source_path'>): string {
+  const normalized = normalizeProjectPath(path)
+  return normalized.slice(0, normalized.lastIndexOf('/.claude/agents/'))
+}
+
 export function agentScope({
   scope,
   project_path: projectPath,

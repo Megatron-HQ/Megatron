@@ -13,11 +13,13 @@ export interface ExpectedState {
   sessions: string[]
   skills: string[] // '<name> <trigger type> <main or agent id>'
   mcp: string[] // '<qualified name> <ok, error, denied or no result> <main or agent id>'
+  agents: string[] // '<agent name> <built-in, custom or unknown> <agent id>'
   turnsByEffort: Record<string, [turns: number, outputTokens: number]>
   costs: Array<{ head: string; usd: number; tokens: TokensByModel; estimate?: true }>
   archive: {
     skills: number
     mcp: number
+    agents: number
     tokens: TokensByModel
     usd: number
     coverage: Array<[start: string, end: string]>
@@ -61,12 +63,14 @@ export function expectState(
     sessions: [],
     skills: [],
     mcp: [],
+    agents: [],
     turnsByEffort: {},
     costs: [],
     ...state,
     archive: {
       skills: 0,
       mcp: 0,
+      agents: 0,
       tokens: {},
       usd: 0,
       coverage: FIRST_SCAN_COVERAGE,

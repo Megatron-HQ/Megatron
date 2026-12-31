@@ -8,6 +8,7 @@ import { applySchema } from '../db/schema'
 import { openUsageArchive } from '../db/usage-archive'
 import { grantPath, resetGrantedPaths } from '../permissions'
 import { PAYLOAD_TEXT, PROMPT_TEXT, type Tokens } from './fixtures/transcripts/build'
+import { agentCases } from './fixtures/transcripts/agent-cases'
 import { callCases } from './fixtures/transcripts/call-cases'
 import {
   modifiedAt,
@@ -120,6 +121,11 @@ function readState(result: ScanTaskResult): ExpectedState {
          WHEN is_denied = 1 THEN 'denied' WHEN is_error = 1 THEN 'error' ELSE 'ok' END
          || ' ' || COALESCE(agent_id, 'main') FROM mcp_tool_calls`
     ),
+    agents: strings(
+      index,
+      `SELECT agent_name || ' ' || CASE is_built_in WHEN 1 THEN 'built-in' WHEN 0 THEN 'custom'
+         ELSE 'unknown' END || ' ' || agent_id FROM subagent_runs`
+    ),
     turnsByEffort: Object.fromEntries(
       (
         index
@@ -139,6 +145,7 @@ function readState(result: ScanTaskResult): ExpectedState {
     archive: {
       skills: count(archive, 'history_skill_invocations'),
       mcp: count(archive, 'history_mcp_calls'),
+      agents: count(archive, 'history_subagent_runs'),
       tokens: byModel(
         archive
           .prepare(
@@ -203,20 +210,23 @@ function expectSkillCostsToAddUp(): void {
 }
 
 describe('transcript compatibility corpus', () => {
-  it.each([...callCases, ...costCases, ...resilienceCases])('$name', (corpusCase) => {
-    corpusCase.steps.forEach((step, number) => {
-      const { expected } = step
-      writeFiles(step.files, number)
-      expect(readState(scan(corpusCase, number))).toEqual(expected)
-      expectSkillCostsToAddUp()
-      expect(contents(archive)).not.toContain(PROMPT_TEXT)
-      expect(contents(archive)).not.toContain(PAYLOAD_TEXT)
-      expect(contents(index)).not.toContain(PAYLOAD_TEXT)
+  it.each([...agentCases, ...callCases, ...costCases, ...resilienceCases])(
+    '$name',
+    (corpusCase) => {
+      corpusCase.steps.forEach((step, number) => {
+        const { expected } = step
+        writeFiles(step.files, number)
+        expect(readState(scan(corpusCase, number))).toEqual(expected)
+        expectSkillCostsToAddUp()
+        expect(contents(archive)).not.toContain(PROMPT_TEXT)
+        expect(contents(archive)).not.toContain(PAYLOAD_TEXT)
+        expect(contents(index)).not.toContain(PAYLOAD_TEXT)
 
-      // The same files again, first from the cache and then as after a parser update.
-      expect(readState(scan(corpusCase, number))).toEqual(expected)
-      index.prepare('UPDATE sessions_meta SET transcript_parser_version = 0').run()
-      expect(readState(scan(corpusCase, number))).toEqual(expected)
-    })
-  })
+        // The same files again, first from the cache and then as after a parser update.
+        expect(readState(scan(corpusCase, number))).toEqual(expected)
+        index.prepare('UPDATE sessions_meta SET transcript_parser_version = 0').run()
+        expect(readState(scan(corpusCase, number))).toEqual(expected)
+      })
+    }
+  )
 })

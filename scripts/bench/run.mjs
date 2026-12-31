@@ -32,6 +32,7 @@ const REMOVE_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDela
 // The app's own modules. The scan worker and the queries must share one build, as in the app.
 const MODULES = [
   'config-root',
+  'db/agent-activity',
   'db/known-calls',
   'db/mcp-queries',
   'db/mcp-usage',

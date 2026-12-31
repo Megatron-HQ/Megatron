@@ -25,6 +25,7 @@ import type {
 } from '../../shared/ipc'
 import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import {
+  agentProjectFolder,
   agentRef,
   agentScope,
   mcpServerRef,
@@ -470,13 +471,6 @@ function missingSkills(
   return listed.filter((name) => !known.has(name))
 }
 
-// The agents folder a file is in, whichever subfolder holds it. The user has only one.
-function agentFolder({ scope, source_path: path }: AgentRow): string {
-  if (scope === 'user') return scope
-  const normalized = normalizeProjectPath(path)
-  return normalized.slice(0, normalized.lastIndexOf('/.claude/agents/'))
-}
-
 function agentObservations(input: HealthInput, checked: Checked): Observation[] {
   // Each version of a plugin has its own folder, and only some may be on.
   const foldersInUse = input.plugins.flatMap(({ installs }) =>
@@ -506,7 +500,10 @@ function agentObservations(input: HealthInput, checked: Checked): Observation[] 
   const sameName = new Map<string, AgentRow[]>()
   for (const agent of agents) {
     if (agent.scope === 'plugin' || agent.status !== 'loaded') continue
-    const key = JSON.stringify([agentFolder(agent), agent.name])
+    const key = JSON.stringify([
+      agent.scope === 'user' ? '' : agentProjectFolder(agent),
+      agent.name
+    ])
     sameName.set(key, [...(sameName.get(key) ?? []), agent])
   }
   const shared = [...sameName].flatMap(([key, group]) =>
