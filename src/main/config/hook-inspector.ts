@@ -10,7 +10,7 @@ import {
   type HooksInspection,
   type HookState
 } from '../../shared/hook-inspector'
-import { normalizeProjectPath } from '../../shared/project-path'
+import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import type { ReadStatus } from '../../shared/resource'
 import { readAgentHooks } from '../ingest/agent-parser'
 import { isRecord, readPluginEnablement, readSkillOverrides } from '../ingest/claude-settings'
@@ -156,17 +156,25 @@ function agentFile({ agent, path }: HookAgentOwner): HookFile[] {
   if (status !== 'read' || read.contents === null) return [hookFile(source, status, undefined)]
   const content = read.contents.toString('utf8')
   const { readable, hooks } = readAgentHooks(content)
-  if (readable) return hooks === undefined ? [] : [hookFile(source, 'read', hooks)]
+  // `hooks:` with nothing after it declares none.
+  if (readable)
+    return hooks === undefined || hooks === null ? [] : [hookFile(source, 'read', hooks)]
   // Settings that can't be read are Overview's finding about the agent, unless hooks are in them.
   return HOOKS_KEY.test(extractFrontmatterBlock(content) ?? '')
     ? [hookFile(source, 'invalid', undefined)]
     : []
 }
 
-// A project's agent is used instead of the user's one with the same name.
+// A project's agent is used instead of the user's one with the same name. One in a package's own
+// folder is too, but only by sessions started there, so the user's still counts for the project.
 function agentsInUse(agents: HookAgentOwner[]): HookAgentOwner[] {
   const replaced = new Set(
-    agents.filter(({ projectPath }) => projectPath !== null).map(({ agent }) => agent)
+    agents
+      .filter(
+        ({ path, projectPath }) =>
+          projectPath !== null && isWithinProjectPath(path, join(projectPath, '.claude', 'agents'))
+      )
+      .map(({ agent }) => agent)
   )
   return agents.filter(({ agent, projectPath }) => projectPath !== null || !replaced.has(agent))
 }

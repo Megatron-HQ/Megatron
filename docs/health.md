@@ -35,7 +35,7 @@ it, with the severity.
 ## Opening a finding
 
 A finding opens the screen that shows its subject. An agent has none until #129, so its button reveals
-the file: the window sends the agent's key, and the main process looks up the path.
+the file. The main process opens only a file the last Scan found an agent in.
 
 ## Coverage
 
@@ -50,6 +50,6 @@ the file: the window sends the agent's key, and the main process looks up the pa
 - Agents need both the agents scan and the plugin scan. A listed skill is called not found only when
   every skill was read, and only as a suggestion: built-in skills and `commands/` files aren't in the
   index. A setting Megatron doesn't know is never a finding (`agents.md`).
-- A plugin's agent is judged only while its plugin is on in at least one place.
+- A plugin's agent is judged only in a copy of the plugin that is on in at least one place.
 - When the whole Claude Code folder is unavailable, that one finding replaces every other scan
   finding: they all have the same cause.

@@ -3,7 +3,6 @@ import { DisclosureRow, FileActions } from '@/components/ConfigurationParts'
 import { SegmentedControl } from '@/components/SegmentedControl'
 import { TextLink } from '@/components/TextLink'
 import { Badge } from '@/components/ui/badge'
-import { SOURCE_STATUS } from '@/lib/config-view'
 import {
   fromSource,
   groupByEvent,
@@ -15,6 +14,7 @@ import {
   sourceName,
   STATE_REASONS,
   targetText,
+  unreadLabel,
   type HookSourceFilter
 } from '@/lib/hooks-view'
 import { cn } from '@/lib/utils'
@@ -100,9 +100,7 @@ export function HooksPanel({
                     {source.path}
                   </span>
                   <span className="ml-auto shrink-0 text-xs text-warning">
-                    {status === 'invalid' && (source.kind === 'skill' || source.kind === 'agent')
-                      ? 'Not valid YAML'
-                      : SOURCE_STATUS[status]}
+                    {unreadLabel({ source, status })}
                   </span>
                   {status === 'needs-access' ? (
                     <TextLink onClick={onManageFolders} className="shrink-0 text-[11px]">

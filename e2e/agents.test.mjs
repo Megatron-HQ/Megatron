@@ -112,8 +112,9 @@ e2eTest(
       return opened.length > 0
     }, 'the agent’s file to be shown')
     assert.deepEqual(opened, [{ name: 'showItemInFolder', target: silent }])
-    // Only an agent the last Scan found.
-    assert.equal(await window.evaluate((key) => window.api.revealAgent(key), silent), false)
+    // Only an agent's file.
+    const other = join(fixture.config, 'settings.json')
+    assert.equal(await window.evaluate((path) => window.api.revealAgent(path), other), false)
 
     const hooksIn = async (project) => {
       const { report } = await window.evaluate((path) => window.api.inspectHooks(path), project)

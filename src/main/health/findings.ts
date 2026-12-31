@@ -23,7 +23,7 @@ import type {
   PluginRow,
   ScanIssue
 } from '../../shared/ipc'
-import { normalizeProjectPath } from '../../shared/project-path'
+import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import {
   agentRef,
   agentScope,
@@ -108,6 +108,10 @@ const RULES = {
   'hook-file-unreadable': {
     title: 'A plugin’s hooks can’t be read',
     recommendation: 'Update or reinstall the plugin.'
+  },
+  'agent-file-unreadable': {
+    title: 'A plugin’s agent loads without its settings',
+    recommendation: 'Its settings block can’t be read. Update or reinstall the plugin.'
   },
   'mcp-prefix-collision': {
     title: 'Servers share a tool name prefix',
@@ -436,11 +440,9 @@ function agentFacts(
     detail
   })
   const isPlugin = scope === 'plugin'
-  const ignored = !isPlugin
-    ? []
-    : problem === 'settings-unreadable'
-      ? [AGENT_PROBLEMS[problem]]
-      : agent.fields.filter((field) => IGNORED_IN_PLUGINS.includes(field))
+  if (isPlugin && problem === 'settings-unreadable')
+    return [{ ruleId: 'agent-file-unreadable', severity: 'warning', detail: agent.source_path }]
+  const ignored = isPlugin ? agent.fields.filter((field) => IGNORED_IN_PLUGINS.includes(field)) : []
   const unknown = [
     ...(isPlugin || mode === null || PERMISSION_MODES.includes(mode)
       ? []
@@ -476,13 +478,15 @@ function agentFolder({ scope, source_path: path }: AgentRow): string {
 }
 
 function agentObservations(input: HealthInput, checked: Checked): Observation[] {
-  const pluginsInUse = new Set(
-    input.plugins
-      .filter(({ installs }) => installs.some((install) => install.disabled_reason === null))
-      .map(({ name, marketplace }) => pluginKey(name, marketplace))
+  // Each version of a plugin has its own folder, and only some may be on.
+  const foldersInUse = input.plugins.flatMap(({ installs }) =>
+    installs
+      .filter((install) => install.disabled_reason === null && !install.project_missing)
+      .map((install) => install.install_path)
   )
   const agents = input.agents.filter(
-    ({ scope, plugin }) => scope !== 'plugin' || (plugin !== null && pluginsInUse.has(plugin))
+    ({ scope, source_path: path }) =>
+      scope !== 'plugin' || foldersInUse.some((folder) => isWithinProjectPath(path, folder))
   )
   const skills = checked.stateOf('skills') === 'checked' ? input.skills : null
   const observe = (
@@ -492,7 +496,8 @@ function agentObservations(input: HealthInput, checked: Checked): Observation[] 
   ): Observation => ({
     ...fact,
     subject,
-    ...onResource(agentRef(agent)),
+    resource: agentRef(agent),
+    target: { kind: 'agent-file', path: agent.source_path },
     resourceName: agent.name,
     scope: agentScope(agent),
     observedAt: checked.checkedAt('agents'),
@@ -562,8 +567,11 @@ function hookOwner(
   }
 }
 
-function hookObservations({ hooks: read }: HealthInput, checked: Checked): Observation[] {
+function hookObservations({ hooks: read, agents }: HealthInput, checked: Checked): Observation[] {
   if (read === null) return []
+  const loadedAgents = new Set(
+    agents.filter(({ status }) => status === 'loaded').map(({ source_path: path }) => path)
+  )
   const observe = (
     ruleId: RuleId,
     severity: HealthSeverity,
@@ -598,6 +606,10 @@ function hookObservations({ hooks: read }: HealthInput, checked: Checked): Obser
     // Reinstalling helps a file that is broken or gone, not one the computer won't open.
     if (source.kind === 'plugin' && status !== 'unreadable')
       return [observe('hook-file-unreadable', 'warning', project, source, source.path)]
+    if (source.kind === 'agent' && status === 'invalid' && loadedAgents.has(source.path)) {
+      const detail = `The “hooks” setting isn’t written the way Claude Code expects. (${source.path})`
+      return [observe('hook-invalid', 'error', project, source, detail)]
+    }
     // Project folders without access are the scan's finding, and broken frontmatter is the skill's
     // or the agent's own.
     if (source.kind === 'skill' || source.kind === 'agent' || status === 'needs-access') return []

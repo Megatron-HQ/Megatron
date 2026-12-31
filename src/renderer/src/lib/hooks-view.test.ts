@@ -6,7 +6,8 @@ import {
   offeredSource,
   sourceKinds,
   sourceName,
-  targetText
+  targetText,
+  unreadLabel
 } from './hooks-view'
 
 const settings = (scope: 'user' | 'project' | 'local'): HookSource => ({
@@ -60,6 +61,12 @@ it('names where a hook comes from', () => {
   expect(sourceName(PLUGIN)).toBe('demo')
   expect(sourceName(SKILL)).toBe('guard')
   expect(sourceName(AGENT)).toBe('review')
+})
+
+it('says JSON only of a file that holds it', () => {
+  expect(unreadLabel({ source: AGENT, status: 'invalid' })).toBe('Not written correctly')
+  expect(unreadLabel({ source: PLUGIN, status: 'invalid' })).toBe('Not valid JSON')
+  expect(unreadLabel({ source: SKILL, status: 'over-limit' })).toBe('Too large to read')
 })
 
 it('says what a hook runs, and that more is hidden', () => {

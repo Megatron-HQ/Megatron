@@ -575,9 +575,7 @@ function App(): React.JSX.Element {
 
   // False when what the finding is about has gone since.
   async function openFinding({ id, target }: HealthFinding): Promise<boolean> {
-    // No screen of its own yet, so its file is shown instead.
-    if (target.kind === 'resource' && target.ref.kind === 'agent')
-      return window.api.revealAgent(target.ref.key)
+    if (target.kind === 'agent-file') return window.api.revealAgent(target.path)
     const destination =
       target.kind === 'resource'
         ? navigationTargetFor(target.ref, { skills, plugins, mcpServers })

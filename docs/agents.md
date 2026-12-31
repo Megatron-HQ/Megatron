@@ -46,7 +46,9 @@ names the agents it loaded, and `--debug-file` says why it left a file out.
 
 ## Locked decisions
 
-- **A folder whose only Claude Code content is agents is a project,** as with skills or settings.
+- **A folder whose only Claude Code content is agents is a project,** but unlike one with skills or
+  settings it doesn't take over the folders inside it: shared agents in a folder of projects must
+  not hide those projects.
 - **An agent's key is its file; a plugin agent's is the plugin and its name.** Two files can give one
   name, and a plugin's file moves with every update (`docs/data-model.md`, Resource contract).
 - **The same name in two scopes is not a problem.** The closest project folder wins, then the user's,

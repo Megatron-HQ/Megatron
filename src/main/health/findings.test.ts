@@ -73,6 +73,7 @@ function agent(name: string, over: Partial<AgentRow> = {}): AgentRow {
 function install(over: Partial<PluginInstall> = {}): PluginInstall {
   return {
     scope: 'user',
+    install_path: '/plugins/demo/1.0.0',
     project_path: null,
     installed_version: '1.0.0',
     available_version: '1.2.0',
@@ -385,7 +386,12 @@ describe('scan problems', () => {
 
 describe('agents', () => {
   const pluginAgent = (over: Partial<AgentRow> = {}): AgentRow =>
-    agent('helper', { scope: 'plugin', plugin: 'demo@market', ...over })
+    agent('helper', {
+      scope: 'plugin',
+      plugin: 'demo@market',
+      source_path: '/plugins/demo/1.0.0/agents/helper.md',
+      ...over
+    })
 
   it('calls an agent Claude Code skips an error, and says why', () => {
     const findings = found({
@@ -406,7 +412,8 @@ describe('agents', () => {
     ])
     expect(findings[1]).toMatchObject({
       details: ['It has no description. (/home/a/.claude/agents/silent.md)'],
-      target: { kind: 'resource', ref: { kind: 'agent' } },
+      resource: { kind: 'agent' },
+      target: { kind: 'agent-file', path: '/home/a/.claude/agents/silent.md' },
       coverage: 'checked'
     })
   })
@@ -473,8 +480,8 @@ describe('agents', () => {
         details: ['hooks', 'permissionMode']
       }
     ])
-    const off = [plugin('demo', [install({ disabled_reason: 'user' as never })])]
-    expect(rules({ agents, plugins: off })).toEqual([])
+    for (const over of [{ disabled_reason: 'user' }, { project_missing: true }])
+      expect(rules({ agents, plugins: [plugin('demo', [install(over)])] })).toEqual([])
     const own = [agent('mine', { fields: ['hooks', 'permissionMode'] })]
     expect(rules({ agents: own })).toEqual([])
   })
@@ -483,7 +490,44 @@ describe('agents', () => {
     const agents = [pluginAgent({ problem: 'settings-unreadable', fields: [] })]
     const plugins = [plugin('demo', [install({ installed_version: '1.2.0' })])]
     expect(found({ agents, plugins })).toMatchObject([
-      { ruleId: 'agent-settings-ignored', details: ['Its settings block can’t be read.'] }
+      { ruleId: 'agent-file-unreadable', severity: 'warning', details: [agents[0].source_path] }
+    ])
+  })
+
+  it('judges only the copy of a plugin’s agent that is in use, and opens that one', () => {
+    const newer = '/plugins/demo/2.0.0/agents/helper.md'
+    const agents = [
+      pluginAgent({ memory: 'old' }),
+      pluginAgent({ memory: 'new', source_path: newer })
+    ]
+    const installs = [
+      install({ disabled_reason: 'user' }),
+      install({ install_path: '/plugins/demo/2.0.0', installed_version: '1.2.0' })
+    ]
+    expect(found({ agents, plugins: [plugin('demo', installs)] })).toMatchObject([
+      { details: ['memory: new'], target: { kind: 'agent-file', path: newer } }
+    ])
+  })
+
+  it('reports hooks an agent writes incorrectly, once the agent itself can be read', () => {
+    const [good, torn] = [
+      agent('good'),
+      agent('torn', { status: 'skipped', problem: 'settings-unreadable' })
+    ]
+    const unread = [good, torn].map(({ name, source_path: path }) => ({
+      project: null,
+      source: { kind: 'agent' as const, agent: name, path },
+      status: 'invalid' as const,
+      state: 'with-agent' as const
+    }))
+    expect(
+      found({ agents: [good, torn], ...hooksWith({ unread, complete: false }) }).map((finding) => [
+        finding.ruleId,
+        finding.resourceName
+      ])
+    ).toEqual([
+      ['agent-skipped', 'torn'],
+      ['hook-invalid', 'good']
     ])
   })
 

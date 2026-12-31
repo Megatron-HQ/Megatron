@@ -1,7 +1,6 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { agentRef } from '../../shared/resource'
-import { agentFilePath, listAgents } from './agents'
+import { isAgentFile } from './agents'
 import { applySchema } from './schema'
 
 let db: Database.Database
@@ -18,9 +17,8 @@ afterEach(() => {
   db.close()
 })
 
-it('finds an agent’s file by its key, and nothing by any other text', () => {
-  const [agent] = listAgents(db)
-  expect(agentFilePath(db, agentRef(agent).key)).toBe(agent.source_path)
-  expect(agentFilePath(db, 'user:/etc/passwd')).toBeNull()
-  expect(agentFilePath(db, agent.source_path)).toBeNull()
+it('knows the files the last Scan found agents in, and no other', () => {
+  expect(isAgentFile(db, '/home/a/.claude/agents/review.md')).toBe(true)
+  expect(isAgentFile(db, '/home/a/.claude/agents')).toBe(false)
+  expect(isAgentFile(db, '/etc/passwd')).toBe(false)
 })

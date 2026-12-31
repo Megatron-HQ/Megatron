@@ -80,7 +80,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.revokeAllowedPath, path),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openExternal, url),
   listAgents: (): Promise<AgentRow[]> => ipcRenderer.invoke(IPC_CHANNELS.listAgents),
-  revealAgent: (key: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.revealAgent, key),
+  revealAgent: (path: string): Promise<boolean> =>
+    ipcRenderer.invoke(IPC_CHANNELS.revealAgent, path),
   listPlugins: (): Promise<PluginRow[]> => ipcRenderer.invoke(IPC_CHANNELS.listPlugins),
   getPluginDetail: (name: string, marketplace: string): Promise<PluginDetailResult | null> =>
     ipcRenderer.invoke(IPC_CHANNELS.getPluginDetail, name, marketplace),

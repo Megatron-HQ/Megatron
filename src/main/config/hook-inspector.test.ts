@@ -64,7 +64,8 @@ function addAgent(
   frontmatter: string,
   more: Partial<HookOwners['agents'][0]> = {}
 ): string {
-  const path = join(root, 'agents', `${name}-${owners.agents.length}.md`)
+  const folder = more.projectPath ? join(more.projectPath, '.claude') : root
+  const path = more.path ?? join(folder, 'agents', `${name}-${owners.agents.length}.md`)
   write(path, `---\nname: ${name}\n${frontmatter}\n---\nBody`)
   owners.agents.push({ agent: name, path, projectPath: null, mayHaveHooks: true, ...more })
   return path
@@ -138,6 +139,16 @@ describe('where hooks come from', () => {
     addAgent('review', 'description: ok', { projectPath: project, mayHaveHooks: false })
     expect(inspect().hooks).toEqual([])
     expect(inspect(null).hooks.map(({ source }) => source.path)).toEqual([own])
+  })
+
+  it('keeps the user’s agent when only a package inside the project replaces it', () => {
+    const own = addAgent('review', SKILL_HOOKS)
+    addAgent('review', 'description: ok', {
+      path: join(project, 'packages', 'web', '.claude', 'agents', 'review.md'),
+      projectPath: project,
+      mayHaveHooks: false
+    })
+    expect(inspect().hooks.map(({ source }) => source.path)).toEqual([own])
   })
 
   it('leaves out plugins and skills that belong to another project', () => {
@@ -276,6 +287,7 @@ describe('an agent whose hooks cannot be read', () => {
   it('is listed, unless it has none', () => {
     const path = addAgent('torn', 'description: "open\nhooks:\n  Stop: x')
     addAgent('note', 'description: "open')
+    addAgent('empty', 'description: ok\nhooks:')
     const { hooks, unread, complete } = inspect()
     expect(hooks).toEqual([])
     expect(unread.map(({ source, status }) => [source.path, status])).toEqual([[path, 'invalid']])

@@ -4,11 +4,12 @@ import {
   type HookProblemCode,
   type HookRow,
   type HookSource,
+  type HookSourceRead,
   type HookState,
   type HookTarget
 } from '../../../shared/hook-inspector'
 import type { SettingsScope } from '../../../shared/config-inspector'
-import { SCOPE_LABELS } from './config-view'
+import { SCOPE_LABELS, SOURCE_STATUS } from './config-view'
 
 // The order a session reaches them, as Claude Code's hooks reference lists them.
 const EVENT_ORDER = `
@@ -88,6 +89,14 @@ export function sourceName(source: HookSource): string {
     case 'agent':
       return source.agent
   }
+}
+
+const FRONTMATTER_KINDS: readonly HookSource['kind'][] = ['skill', 'agent']
+
+export function unreadLabel({ source, status }: Pick<HookSourceRead, 'source' | 'status'>): string {
+  return status === 'invalid' && FRONTMATTER_KINDS.includes(source.kind)
+    ? 'Not written correctly'
+    : SOURCE_STATUS[status]
 }
 
 export function targetText(target: HookTarget): string {

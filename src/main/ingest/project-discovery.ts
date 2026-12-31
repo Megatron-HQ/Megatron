@@ -296,6 +296,8 @@ export function discoverProjects(
     const hasClaudeContent = hasSkills || hasAgents || hasSettings
     const isRepository = hasGit || (owner === undefined && hasClaudeContent)
     const owningProject = isRepository ? canonical : owner
+    // Agents alone make a folder a project, but what is inside it stays its own.
+    const childOwner = hasGit || hasSkills || hasSettings ? owningProject : owner
     if (hasGit) gitRepositories.add(key)
     if (hasGit && owner !== undefined && gitRepositories.has(pathKey(owner)))
       nestedGitRepositories.add(key)
@@ -323,8 +325,7 @@ export function discoverProjects(
       const child = join(directoryPath, name)
       if (type === 'directory') {
         // Git treats a link as a file, so only a real directory is matched against the rules.
-        if (!isIgnoredChild(rules, child))
-          walk(child, depth + 1, owningProject, scope, false, rules)
+        if (!isIgnoredChild(rules, child)) walk(child, depth + 1, childOwner, scope, false, rules)
         continue
       }
       const stats = allowedStatSync(child)
@@ -332,7 +333,7 @@ export function discoverProjects(
         unavailable(child)
         continue
       }
-      if (stats.isDirectory()) walk(child, depth + 1, owningProject, scope, false, rules)
+      if (stats.isDirectory()) walk(child, depth + 1, childOwner, scope, false, rules)
     }
   }
 

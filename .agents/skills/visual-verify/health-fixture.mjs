@@ -34,6 +34,11 @@ const about = (kind, name, projectPath = null) => ({
   target: { kind: 'resource', ref: { kind, key: `fixture-${name}` } }
 })
 
+const aboutAgent = (name, projectPath = null) => ({
+  ...about('agent', name, projectPath),
+  target: { kind: 'agent-file', path: `/fixture/${name}.md` }
+})
+
 const FINDINGS = [
   finding(1, {
     severity: 'error',
@@ -41,6 +46,15 @@ const FINDINGS = [
     title: 'Claude Code can’t read this skill’s settings',
     details: ['Missing or invalid YAML frontmatter'],
     recommendation: 'Fix the block between the --- lines at the top of SKILL.md.'
+  }),
+  finding(8, {
+    severity: 'error',
+    ...aboutAgent('release-checker', PROJECT),
+    title: 'Claude Code skips this agent',
+    details: [
+      `It has no description. (${[PROJECT, '.claude', 'agents', 'release-checker.md'].join(WINDOWS ? '\\' : '/')})`
+    ],
+    recommendation: 'Correct the settings at the top of the agent’s file.'
   }),
   finding(2, {
     ...about(
@@ -55,13 +69,6 @@ const FINDINGS = [
     ],
     recommendation: 'Correct the paths in SKILL.md, or restore the files.',
     coverage: 'partial'
-  }),
-  finding(8, {
-    severity: 'error',
-    ...about('agent', 'release-checker', PROJECT),
-    title: 'Claude Code skips this agent',
-    details: [`It has no description. (${PROJECT}/.claude/agents/release-checker.md)`],
-    recommendation: 'Correct the settings at the top of the agent’s file.'
   }),
   finding(3, {
     ...about('mcp', 'issue-tracker', PROJECT),
@@ -87,7 +94,7 @@ const FINDINGS = [
   }),
   finding(9, {
     severity: 'info',
-    ...about('agent', 'reviewer'),
+    ...aboutAgent('reviewer'),
     title: 'Lists a skill Megatron didn’t find',
     details: ['release-notse'],
     recommendation:

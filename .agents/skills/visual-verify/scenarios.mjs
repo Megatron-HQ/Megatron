@@ -450,6 +450,19 @@ export const scenarios = [
       }
     },
     {
+      name: `overview-agents-${theme}`,
+      screen: 'overview',
+      async run(window, app) {
+        await openOverview(window, app, 'health-findings', theme)
+        await window
+          .getByLabel('Overview filters')
+          .getByRole('button', { name: /^Agents/ })
+          .click()
+        await window.getByRole('button', { name: /^Error: Claude Code skips/ }).click()
+        await window.getByRole('button', { name: /^Suggestion: Lists a skill/ }).click()
+      }
+    },
+    {
       name: `overview-hidden-${theme}`,
       screen: 'overview',
       async run(window, app) {
@@ -573,6 +586,16 @@ export const scenarios = [
       await openConfiguration(window, app, 'config-populated')
       await openHooks(window)
       await window.getByRole('radio', { name: 'Skills' }).click()
+    }
+  },
+  {
+    name: 'configuration-hooks-agents',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-populated')
+      await openHooks(window)
+      await window.getByRole('radio', { name: 'Agents' }).click()
+      await window.getByRole('button', { name: /With its agent/ }).click()
     }
   },
   {

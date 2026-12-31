@@ -424,6 +424,19 @@ describe('project discovery continuity', () => {
     expect(agentRoots).toContainEqual({ dir: join(plain, '.claude', 'agents'), projectRoot: plain })
   })
 
+  it('leaves the folders inside one that holds only agents on their own', () => {
+    const work = join(root, 'work')
+    const site = join(work, 'site')
+    mkdirSync(join(work, '.claude', 'agents'), { recursive: true })
+    mkdirSync(join(site, '.claude'), { recursive: true })
+    writeFileSync(join(site, '.claude', 'settings.json'), '{}')
+    expect(
+      discoverProjects([root])
+        .projects.filter(({ kind }) => kind === 'repository')
+        .map(({ path }) => path)
+    ).toEqual([work, site])
+  })
+
   it('keeps nested Claude packages within their unversioned owning project', () => {
     const repo = join(root, 'plain')
     mkdirSync(join(repo, '.claude'), { recursive: true })

@@ -189,7 +189,8 @@ come from the index; the hooks themselves are read when asked and never stored, 
   `hook-owners.ts` takes the projects from the installs that share its folder.
 - **An agent's hooks count only where Claude Code would use that agent.** A project's agent replaces
   the user's one with the same name, and hooks in a plugin's agent are ignored, so neither the
-  replaced one's nor the plugin's are listed.
+  replaced one's nor the plugin's are listed. An agent in a package's own folder replaces the user's
+  only for sessions started there, so both are listed.
 - **A script is `missing` only if the command certainly runs it:** the program itself, or the first
   file an interpreter is given, with nothing but flags before it. `[ -f x.sh ]` names a file that needn't exist.
 - **An unfamiliar event or handler type is not an error.** The lists in `hook-rules.ts` come from the

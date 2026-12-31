@@ -344,7 +344,7 @@ function FindingRow({
   const openLabel =
     target.kind === 'settings'
       ? 'Open Settings'
-      : resource?.kind === 'agent'
+      : target.kind === 'agent-file'
         ? 'Reveal file'
         : 'Open'
   // A plugin's hook opens the Hooks panel, not the plugin.
