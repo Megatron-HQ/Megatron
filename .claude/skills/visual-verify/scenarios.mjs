@@ -2515,7 +2515,7 @@ export const scenarios = [
     screen: 'command-palette',
     async run(window) {
       await window.keyboard.press('Meta+k')
-      await window.getByPlaceholder(/search skills, plugins/i).fill('ponytail')
+      await window.getByPlaceholder(/search skills, agents/i).fill('ponytail')
       await window
         .getByRole('option', { name: /^ponytail/ })
         .first()
