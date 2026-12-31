@@ -83,6 +83,12 @@ export function openUsageArchive(path: string): Database.Database {
       CREATE INDEX IF NOT EXISTS history_mcp_calls_name
         ON history_mcp_calls(qualified_name, invoked_at);
       CREATE INDEX IF NOT EXISTS history_mcp_calls_time ON history_mcp_calls(invoked_at);
+      -- The name as Claude Code recorded it, never a resolved definition: files are renamed and
+      -- moved, so it is matched when read. Never what the agent was asked.
+      CREATE TABLE IF NOT EXISTS history_subagent_runs (
+        agent_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,
+        agent_name TEXT NOT NULL, is_built_in INTEGER, started_at TEXT NOT NULL
+      );
       -- Time ranges in which every transcript was observed, so a gap reads as unavailable, not 0.
       CREATE TABLE IF NOT EXISTS history_transcript_coverage (
         start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL

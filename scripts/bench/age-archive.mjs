@@ -9,6 +9,7 @@ const ID_COLUMNS = new Set([
   'logical_turn_key',
   'source_uuid',
   'tool_use_id',
+  'agent_id',
   'continued_in_session_id',
   'parent_session_id'
 ])
@@ -18,7 +19,8 @@ const UNCHANGED_COLUMNS = new Set([
   'cwd',
   'model',
   'effort',
-  'agent_id',
+  'agent_name',
+  'is_built_in',
   'active_skill',
   'skill_name',
   'skill_path',

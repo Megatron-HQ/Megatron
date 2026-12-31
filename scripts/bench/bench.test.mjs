@@ -86,7 +86,8 @@ test('the generator counts each response and call once, however many files repea
       counts.mcpCalls
     )
     assert.equal(files.filter((path) => !path.includes('subagents')).length, counts.sessions)
-    assert.ok(files.length > counts.sessions, 'some sessions have subagents')
+    assert.equal(files.length - counts.sessions, counts.agentRuns)
+    assert.ok(counts.agentRuns > 0, 'some sessions have subagents')
     assert.ok(records.some(({ type }) => type === 'continued-in'))
   })
 })
@@ -192,6 +193,7 @@ const result = {
     turns: 1_000,
     skillCalls: 10,
     mcpCalls: 20,
+    agentRuns: 5,
     transcriptsMb: 5,
     archivedSessions: 1_200
   },

@@ -293,8 +293,9 @@ delete it, and nothing syncs off device.
   namespaced skill name, never the version-addressed `source_path`. Complete transcript scans also
   copy one row per Skill Invocation (`source_uuid`) and per MCP tool call (`tool_use_id`): skill or
   raw `qualified_name`, session, the session's cwd (and the call's own), time, trigger type, agent
-  id, and a call's error, refusal and result size (#51). Never `args_text`, `preceding_user_text`,
-  tool input, or result content; MCP attribution is resolved when read, never stored. While the
+  id, and a call's error, refusal and result size (#51). One row per agent run (`agent_id`) holds the
+  agent's name as recorded, whether it is built in, its session, folder and start (#129). Never `args_text`, `preceding_user_text`,
+  tool input, or result content; MCP attribution and the agent file behind a run are resolved when read, never stored. While the
   index holds a row its reading wins; a pruned row keeps what was archived. No prompt or response
   content.
   A failed or partial prompt history is not copied. A partial transcript scan is: the index holds

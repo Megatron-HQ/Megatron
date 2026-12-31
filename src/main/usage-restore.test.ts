@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { combineArchives, replaceArchive } from './db/archive-merge'
 import { openUsageArchive } from './db/usage-archive'
 import { listSafetyCopies } from './usage-archive-files'
-import { MANIFEST_TABLE, readManifest, writeBackup } from './usage-backup'
+import { BACKUP_FORMAT_VERSION, MANIFEST_TABLE, readManifest, writeBackup } from './usage-backup'
 import {
   discardRestoreSource,
   inspectBackup,
@@ -237,7 +237,7 @@ describe('checking a chosen file', () => {
     await backUp()
     edit(chosen, (database) =>
       database.exec(
-        `UPDATE ${MANIFEST_TABLE} SET manifest = json_set(manifest, '$.formatVersion', 3)`
+        `UPDATE ${MANIFEST_TABLE} SET manifest = json_set(manifest, '$.formatVersion', ${BACKUP_FORMAT_VERSION + 1})`
       )
     )
     expect(() => inspect()).toThrow(expect.objectContaining({ code: 'newer_version' }))

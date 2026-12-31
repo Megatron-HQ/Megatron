@@ -1,12 +1,13 @@
 import type Database from 'better-sqlite3'
 
-// The usage archive (usage-history.db) keeps Skill Invocations, MCP calls and responses after Claude
-// Code prunes their transcripts (#51). Main attaches it to its index connection under this name so one
+// The usage archive (usage-history.db) keeps Skill Invocations, MCP calls, agent runs and responses after
+// Claude Code prunes their transcripts (#51). Main attaches it to its index connection under this name so one
 // query can read both; the scan worker and tests that never attach it read the index alone.
 const ARCHIVE_SCHEMA = 'usage_archive'
 const REQUIRED_TABLES = [
   'history_skill_invocations',
   'history_mcp_calls',
+  'history_subagent_runs',
   'history_transcript_coverage',
   'history_sessions',
   'history_models',
@@ -110,6 +111,31 @@ export function knownMcpCallsSql(db: Database.Database): string {
     UNION ALL ${INDEX_CALLS}
     WHERE NOT EXISTS (SELECT 1 FROM ${ARCHIVE_SCHEMA}.history_mcp_calls a
                       WHERE a.tool_use_id = c.tool_use_id))`
+}
+
+const INDEX_RUNS = `
+  SELECT r.agent_id, r.session_id, sm.cwd AS project, r.agent_name, r.is_built_in, r.started_at,
+    0 AS transcript_pruned
+  FROM subagent_runs r JOIN sessions_meta sm ON sm.session_id = r.session_id`
+
+const ARCHIVED_RUNS = `
+  SELECT a.agent_id, COALESCE(r.session_id, a.session_id) AS session_id,
+    COALESCE(sm.cwd, a.project) AS project, COALESCE(r.agent_name, a.agent_name) AS agent_name,
+    COALESCE(r.is_built_in, a.is_built_in) AS is_built_in,
+    COALESCE(r.started_at, a.started_at) AS started_at,
+    CASE WHEN r.agent_id IS NULL THEN 1 ELSE 0 END AS transcript_pruned
+  FROM ${ARCHIVE_SCHEMA}.history_subagent_runs a
+  LEFT JOIN subagent_runs r ON r.agent_id = a.agent_id
+  LEFT JOIN sessions_meta sm ON sm.session_id = r.session_id`
+
+// A parenthesized subquery: every agent run Megatron knows of, once. project is its session's
+// folder; transcript_pruned is 1 when only the archive holds the run.
+export function knownSubagentRunsSql(db: Database.Database): string {
+  if (!hasUsageArchive(db)) return `(${INDEX_RUNS})`
+  return `(${ARCHIVED_RUNS}
+    UNION ALL ${INDEX_RUNS}
+    WHERE NOT EXISTS (SELECT 1 FROM ${ARCHIVE_SCHEMA}.history_subagent_runs a
+                      WHERE a.agent_id = r.agent_id))`
 }
 
 const INDEX_RESPONSES = `

@@ -50,6 +50,10 @@ const INDEPENDENT_TABLES: { table: string; onConflict: string }[] = [
     onConflict: ['is_error', 'is_denied', 'result_chars', 'result_images']
       .map((column) => `${column} = COALESCE(${column}, excluded.${column})`)
       .join()
+  },
+  {
+    table: 'history_subagent_runs',
+    onConflict: 'is_built_in = COALESCE(is_built_in, excluded.is_built_in)'
   }
 ]
 

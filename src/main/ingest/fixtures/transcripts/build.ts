@@ -33,6 +33,7 @@ interface TurnOptions {
   // Records of one response share a message id; each record keeps its own uuid.
   messageId?: string
   attributionSkill?: string
+  attributionAgent?: string
 }
 
 interface CostOptions {
@@ -73,6 +74,20 @@ export function mcpUse(id: string, qualifiedName: string): TranscriptRecord {
   }
 }
 
+// The agent-<id>.meta.json beside a subagent's transcript. A skill that forks has no tool use id.
+export function agentMeta(
+  agentType: string,
+  options: { builtIn?: boolean; toolUseId?: string } = {}
+): TranscriptRecord {
+  return {
+    agentType,
+    ...(options.builtIn === undefined ? {} : { isBuiltIn: options.builtIn }),
+    description: PAYLOAD_TEXT,
+    ...(options.toolUseId === undefined ? {} : { toolUseId: options.toolUseId }),
+    spawnDepth: 1
+  }
+}
+
 export function transcript(
   sessionId: string,
   options: { version: string; sidechain?: boolean }
@@ -106,6 +121,7 @@ export function transcript(
         requestId: `req_${messageId}`,
         effort: 'effort' in turn ? turn.effort : 'high',
         ...(turn.attributionSkill === undefined ? {} : { attributionSkill: turn.attributionSkill }),
+        ...(turn.attributionAgent === undefined ? {} : { attributionAgent: turn.attributionAgent }),
         message: {
           id: messageId,
           type: 'message',

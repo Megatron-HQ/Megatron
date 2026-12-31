@@ -36,6 +36,7 @@ const [
   { composeContextBudget },
   { listMcpServers },
   { getMcpUsageStats },
+  { listAgentActivity },
   { getProjectUsageCalendar, getUsageOverviewData, usageSessionPaths },
   { createProjectIdentity },
   { PROJECT_DISCOVERY_LIMITS, discoverProjects },
@@ -55,6 +56,7 @@ const [
     'skill-listing-budget',
     'mcp-queries',
     'mcp-usage',
+    'agent-activity',
     'usage-projects',
     'project-identity',
     'project-discovery',
@@ -210,6 +212,7 @@ const COUNTED_TABLES = {
   turns: 'turn_usage',
   skillCalls: 'skill_invocations',
   mcpCalls: 'mcp_tool_calls',
+  agentRuns: 'subagent_runs',
   prompts: 'prompt_history'
 }
 
@@ -282,6 +285,7 @@ async function measureQueries(folders, profile, { withDiscovery }) {
     usageOverview: () => getUsageOverviewData(index, archive, identity, NOW),
     usageCalendar: () => getProjectUsageCalendar(archive, NOW.getUTCFullYear(), identity, NOW),
     usageMcp: () => getMcpUsageStats(index, identity, NOW),
+    agentActivity: () => listAgentActivity(index, identity),
     mcpList: () => listMcpServers(index, null, () => 'unknown'),
     pluginsList: () => listPlugins(index),
     projectMatching: () => owner.reconcile()

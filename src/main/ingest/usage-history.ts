@@ -139,6 +139,22 @@ function archiveTranscriptCalls(
     if (Number.isFinite(Date.parse(row.invoked_at))) insertCall.run(row)
   }
 
+  const insertRun = archive.prepare(`INSERT INTO history_subagent_runs
+    (agent_id, session_id, project, agent_name, is_built_in, started_at)
+    VALUES (@agent_id, @session_id, @project, @agent_name, @is_built_in, @started_at)
+    ON CONFLICT DO UPDATE SET session_id = excluded.session_id, project = excluded.project,
+      agent_name = excluded.agent_name, started_at = excluded.started_at,
+      is_built_in = COALESCE(excluded.is_built_in, is_built_in)`)
+  for (const row of index
+    .prepare(
+      `SELECT r.agent_id, r.session_id, sm.cwd AS project, r.agent_name, r.is_built_in, r.started_at
+       FROM subagent_runs r JOIN sessions_meta sm ON sm.session_id = r.session_id`
+    )
+    .iterate() as Iterable<{ started_at: string }>) {
+    onStep()
+    if (Number.isFinite(Date.parse(row.started_at))) insertRun.run(row)
+  }
+
   if (!claimCoverage) return
   recordCoverage(
     archive,

@@ -194,20 +194,24 @@ function writePlugins(config) {
   })
 }
 
+// One session starts at most this many.
+const AGENT_NAMES = ['Explore', 'reviewer', 'plugin-0:tester']
+
 const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 }
 
 // One session's records, in the order Claude Code would write them.
 function createSession(
   { random, text, skills, servers, counts },
-  { id, cwd, startedAt, sidechain }
+  { id, cwd, startedAt, agentName = null }
 ) {
   const records = []
+  const attribution = agentName === null ? {} : { attributionAgent: agentName }
   let time = startedAt
   const record = (type, message, extra = {}) => {
     time += random.integer(1, 40) * SECOND_MS
     const entry = {
       parentUuid: null,
-      isSidechain: sidechain,
+      isSidechain: agentName !== null,
       userType: 'external',
       entrypoint: 'cli',
       cwd,
@@ -284,7 +288,7 @@ function createSession(
             cache_creation_input_tokens: tokens.cacheCreation
           }
         },
-        { requestId: `req_${messageId}`, effort: random.pick(EFFORTS) }
+        { requestId: `req_${messageId}`, effort: random.pick(EFFORTS), ...attribution }
       )
     // Claude Code writes one record per content block; they share the message id and its usage.
     if (random.chance(SHARE.splitResponse))
@@ -366,7 +370,7 @@ function costState(id, usage, startTime) {
 
 function writeSessions({ config, random, shape, places, skills, servers }) {
   const text = createText(random)
-  const counts = { sessions: 0, turns: 0, skillCalls: 0, mcpCalls: 0, prompts: 0 }
+  const counts = { sessions: 0, turns: 0, skillCalls: 0, mcpCalls: 0, agentRuns: 0, prompts: 0 }
   const context = { random, text, skills, servers, counts }
   const transcripts = []
   let bytes = 0
@@ -389,7 +393,7 @@ function writeSessions({ config, random, shape, places, skills, servers }) {
     const startedAt =
       REFERENCE_TIME -
       Math.round(((shape.sessions - index) / shape.sessions) * HISTORY_DAYS * DAY_MS)
-    const session = createSession(context, { id, cwd, startedAt, sidechain: false })
+    const session = createSession(context, { id, cwd, startedAt })
     if (random.chance(SHARE.command)) session.command()
     const turns = Math.min(
       MAX_TURNS,
@@ -398,10 +402,11 @@ function writeSessions({ config, random, shape, places, skills, servers }) {
     session.converse(turns)
 
     const subagents = random.chance(SHARE.subagents)
-      ? Array.from({ length: random.integer(1, 3) }, () => {
-          const agent = createSession(context, { id, cwd, startedAt, sidechain: true })
+      ? Array.from({ length: random.integer(1, 3) }, (_, position) => {
+          const agentName = AGENT_NAMES[position]
+          const agent = createSession(context, { id, cwd, startedAt, agentName })
           agent.converse(random.integer(3, 15))
-          return agent
+          return { ...agent, agentName }
         })
       : []
     // Claude Code's counter covers subagents, and a fork or a continuation starts from its source's.
@@ -428,13 +433,16 @@ function writeSessions({ config, random, shape, places, skills, servers }) {
     const path = join(directory, `${id}.jsonl`)
     const endedAt = Math.max(session.endedAt(), ...subagents.map((agent) => agent.endedAt()))
     write(path, toLines([...records, ...extra]), endedAt)
-    subagents.forEach((agent, position) =>
-      write(
-        join(folder(directory, id, 'subagents'), `agent-${id.slice(0, 8)}-${position}.jsonl`),
-        toLines(agent.records),
-        agent.endedAt()
-      )
-    )
+    subagents.forEach((agent, position) => {
+      const stem = join(folder(directory, id, 'subagents'), `agent-${id.slice(0, 8)}-${position}`)
+      write(`${stem}.jsonl`, toLines(agent.records), agent.endedAt())
+      writeJson(`${stem}.meta.json`, {
+        agentType: agent.agentName,
+        isBuiltIn: agent.agentName === 'Explore',
+        toolUseId: `toolu_${id}-${position}`
+      })
+      counts.agentRuns++
+    })
     for (const { type, isMeta, message, timestamp } of session.records)
       if (type === 'user' && !isMeta && typeof message.content === 'string')
         history.push({

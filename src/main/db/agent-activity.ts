@@ -1,0 +1,147 @@
+import type Database from 'better-sqlite3'
+import type { AgentRow } from '../../shared/ipc'
+import type { ProjectIdentity } from '../../shared/project-identity'
+import { isWithinProjectPath } from '../../shared/project-path'
+import { agentProjectFolder, agentRef } from '../../shared/resource'
+import { listAgents } from './agents'
+import { knownSubagentRunsSql, usageHistorySince } from './known-calls'
+
+// Which definition each agent run belongs to (docs/agents.md, Activity). Worked out when read, from
+// the name Claude Code recorded: a file can be renamed, moved or deleted after it ran.
+
+interface AgentRun {
+  agent_id: string
+  session_id: string
+  project: string
+  agent_name: string
+  is_built_in: 0 | 1 | null
+  started_at: string
+}
+
+type RunOwner =
+  | { kind: 'agent'; key: string }
+  | { kind: 'built-in' | 'no-file' }
+  // More than one agent fits, and nothing recorded says which ran.
+  | { kind: 'ambiguous'; candidates: string[] }
+
+interface AgentTally {
+  runs: number
+  sessions: number
+  lastRunAt: string
+}
+
+export interface AgentActivity extends AgentTally {
+  key: string // agentRef
+}
+
+export interface OtherAgentActivity extends AgentTally {
+  kind: 'built-in' | 'no-file' | 'ambiguous'
+  name: string
+  candidates: string[] // agentRef keys, for 'ambiguous' only
+}
+
+export interface AgentActivityList {
+  // Since when every run is counted; earlier known runs are included too.
+  runsSince: string | null
+  agents: AgentActivity[]
+  others: OtherAgentActivity[]
+}
+
+// Only for a run whose transcript doesn't say. A name missing here reads as having no file.
+const BUILT_IN_AGENTS = new Set(['general-purpose', 'Explore', 'Plan', 'web-fetch'])
+
+const keysOf = (agents: AgentRow[]): string[] => [
+  ...new Set(agents.map((agent) => agentRef(agent).key))
+]
+
+// A plugin agent runs as `<plugin>:<name>`, without the marketplace.
+function calledName(agent: AgentRow): string {
+  if (agent.scope !== 'plugin' || agent.plugin === null) return agent.name
+  return `${agent.plugin.slice(0, agent.plugin.lastIndexOf('@'))}:${agent.name}`
+}
+
+function closestProjectAgents(agents: AgentRow[], path: string): AgentRow[] {
+  const enclosing = agents
+    .map((agent) => ({ agent, folder: agentProjectFolder(agent) }))
+    .filter(({ folder }) => isWithinProjectPath(path, folder))
+  const deepest = Math.max(...enclosing.map(({ folder }) => folder.length))
+  return enclosing.filter(({ folder }) => folder.length === deepest).map(({ agent }) => agent)
+}
+
+// Claude Code's precedence: the closest project folder, then the user's. No plugin agent shares a
+// name with either, since only a plugin's holds a `:`.
+function winningAgents(named: AgentRow[], project: string, identity: ProjectIdentity): AgentRow[] {
+  const inScope = (scope: AgentRow['scope']): AgentRow[] =>
+    named.filter((agent) => agent.scope === scope)
+  const checkout = identity.checkoutOf(project)?.path
+  for (const path of checkout === undefined ? [project] : [project, checkout]) {
+    const closest = closestProjectAgents(inScope('project'), path)
+    if (closest.length > 0) return closest
+  }
+  const own = inScope('user')
+  return own.length > 0 ? own : inScope('plugin')
+}
+
+function ownerOf(run: AgentRun, named: AgentRow[], identity: ProjectIdentity): RunOwner {
+  if (run.is_built_in === 1) return { kind: 'built-in' }
+  // A file Claude Code skips today may have worked when it ran, but one it loads comes first.
+  for (const agents of [
+    named.filter(({ status }) => status !== 'skipped'),
+    named.filter(({ status }) => status === 'skipped')
+  ]) {
+    const [key, ...rest] = keysOf(winningAgents(agents, run.project, identity))
+    if (key === undefined) continue
+    return rest.length === 0
+      ? { kind: 'agent', key }
+      : { kind: 'ambiguous', candidates: [key, ...rest] }
+  }
+  const isKnownBuiltIn = run.is_built_in === null && BUILT_IN_AGENTS.has(run.agent_name)
+  return { kind: isKnownBuiltIn ? 'built-in' : 'no-file' }
+}
+
+function tally(runs: AgentRun[]): AgentTally {
+  return {
+    runs: runs.length,
+    sessions: new Set(runs.map((run) => run.session_id)).size,
+    lastRunAt: runs.reduce((last, run) => (run.started_at > last ? run.started_at : last), '')
+  }
+}
+
+export function listAgentActivity(
+  db: Database.Database,
+  identity: ProjectIdentity
+): AgentActivityList {
+  const agentsByName = new Map<string, AgentRow[]>()
+  for (const agent of listAgents(db)) {
+    const name = calledName(agent)
+    agentsByName.set(name, [...(agentsByName.get(name) ?? []), agent])
+  }
+  const groups = new Map<string, { owner: RunOwner; name: string; runs: AgentRun[] }>()
+  const runs = db
+    .prepare(
+      `SELECT agent_id, session_id, project, agent_name, is_built_in, started_at
+       FROM ${knownSubagentRunsSql(db)} r ORDER BY agent_name, started_at`
+    )
+    .iterate() as Iterable<AgentRun>
+  for (const run of runs) {
+    const owner = ownerOf(run, agentsByName.get(run.agent_name) ?? [], identity)
+    const groupKey = JSON.stringify(owner.kind === 'agent' ? owner : [owner, run.agent_name])
+    const group = groups.get(groupKey) ?? { owner, name: run.agent_name, runs: [] }
+    group.runs.push(run)
+    groups.set(groupKey, group)
+  }
+
+  const agents: AgentActivity[] = []
+  const others: OtherAgentActivity[] = []
+  for (const { owner, name, runs: owned } of groups.values()) {
+    if (owner.kind === 'agent') agents.push({ key: owner.key, ...tally(owned) })
+    else
+      others.push({
+        kind: owner.kind,
+        name,
+        candidates: owner.kind === 'ambiguous' ? owner.candidates : [],
+        ...tally(owned)
+      })
+  }
+  return { runsSince: usageHistorySince(db), agents, others }
+}

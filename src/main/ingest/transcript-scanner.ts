@@ -6,6 +6,7 @@ import {
   allowedStatSync,
   isPathAllowed,
   readAllowedDirectory,
+  readAllowedFile,
   visitAllowedUtf8LinesSync
 } from '../permissions'
 import type { ScanIssue, ScanTaskResult, TriggerType } from '../../shared/ipc'
@@ -60,6 +61,14 @@ export interface McpToolCall {
   result_images: number | null
 }
 
+export interface SubagentRun {
+  agent_id: string
+  session_id: string
+  agent_name: string
+  is_built_in: 0 | 1 | null
+  started_at: string
+}
+
 interface InvocationCandidate {
   invocation: TranscriptInvocation
   source: 'structured' | 'attribution'
@@ -78,8 +87,8 @@ const TITLE_MAX_CHARS = 200
 // attribution; 9→10: filename session identity, cost-state startTime, per-session turn
 // membership (fork lineage), session titles; 10→11: MCP tool calls;
 // 11→12: the folder each skill use ran from (#82); 12→13: attribution repeats a real call (#83);
-// 13→14: the `max` effort level.
-const TRANSCRIPT_PARSER_VERSION = 14
+// 13→14: the `max` effort level; 14→15: agent runs.
+const TRANSCRIPT_PARSER_VERSION = 15
 
 function truncatePrecedingText(text: string | null): string | null {
   return text === null ? null : text.slice(0, PRECEDING_TEXT_MAX_CHARS)
@@ -594,6 +603,66 @@ function extractMcpCalls(
   return calls
 }
 
+interface SubagentMeta {
+  agentName: string
+  isBuiltIn: 0 | 1 | null
+  // Set when the Agent tool started it. A skill that forks has none, though it is filed under an
+  // agent's name too.
+  startedByAgentTool: boolean
+}
+
+const MAX_SUBAGENT_META_BYTES = 256 * 1024
+
+// Null for a file that is missing or damaged. That is no reason to distrust the transcript beside
+// it, whose replies name the agent as well.
+function readSubagentMeta(transcriptPath: string): SubagentMeta | null {
+  const path = `${transcriptPath.slice(0, -'.jsonl'.length)}.meta.json`
+  const { contents } = readAllowedFile(path, MAX_SUBAGENT_META_BYTES)
+  if (contents === null) return null
+  let meta: unknown
+  try {
+    meta = JSON.parse(contents.toString('utf8'))
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return null
+  }
+  if (!isRecord(meta) || typeof meta.agentType !== 'string' || meta.agentType === '') return null
+  return {
+    agentName: meta.agentType,
+    isBuiltIn: typeof meta.isBuiltIn === 'boolean' ? (meta.isBuiltIn ? 1 : 0) : null,
+    startedByAgentTool: typeof meta.toolUseId === 'string' && meta.toolUseId !== ''
+  }
+}
+
+function extractSubagentRun(
+  records: Record<string, unknown>[],
+  agentId: string,
+  sessionId: string,
+  meta: SubagentMeta | null
+): SubagentRun | null {
+  const reply = records.find(
+    (record) =>
+      record.type === 'assistant' &&
+      typeof record.attributionAgent === 'string' &&
+      record.attributionAgent !== ''
+  )
+  const name =
+    (reply?.attributionAgent as string | undefined) ??
+    (meta?.startedByAgentTool ? meta.agentName : undefined)
+  if (name === undefined) return null
+  const startedAt = [reply, ...records]
+    .map((record) => normalizeTranscriptTimestamp(record?.timestamp))
+    .find((timestamp) => timestamp !== null)
+  if (startedAt === undefined || startedAt === null) return null
+  return {
+    agent_id: agentId,
+    session_id: sessionId,
+    agent_name: name,
+    is_built_in: meta?.agentName === name ? meta.isBuiltIn : null,
+    started_at: startedAt
+  }
+}
+
 function unreadTranscript(failure: TranscriptReadFailure): TranscriptParse {
   return { session: null, failure, invocations: [], turns: [], mcpCalls: [], cost: null }
 }
@@ -635,7 +704,7 @@ function keyedTo(
   invocations: TranscriptInvocation[],
   turns: TurnUsageRow[],
   mcpCalls: McpToolCall[]
-): SubagentParse {
+): TranscriptRows {
   if (sessionId === null) return { invocations, turns, mcpCalls }
   return {
     invocations: invocations.map((row) => ({ ...row, session_id: sessionId })),
@@ -644,10 +713,14 @@ function keyedTo(
   }
 }
 
-interface SubagentParse {
+interface TranscriptRows {
   invocations: TranscriptInvocation[]
   turns: TurnUsageRow[]
   mcpCalls: McpToolCall[]
+}
+
+interface SubagentParse extends TranscriptRows {
+  run: SubagentRun | null
 }
 
 // `parentCalls` (bare name → called name) are the skills the parent session ran: the subagent
@@ -662,12 +735,16 @@ function parseSubagent(
   const records = parseLines(filePath, limits)
   if (typeof records === 'string') return records
   // <project>/<session>/subagents/<agent>.jsonl belongs to the <session>.jsonl beside it.
-  return keyedTo(
-    basename(dirname(dirname(filePath))),
-    extractInvocations(records, agentId, new Set(parentCalls.keys())),
-    extractTurnUsage(records, agentId, parentCalls),
-    extractMcpCalls(records, agentId)
-  )
+  const sessionId = basename(dirname(dirname(filePath)))
+  return {
+    ...keyedTo(
+      sessionId,
+      extractInvocations(records, agentId, new Set(parentCalls.keys())),
+      extractTurnUsage(records, agentId, parentCalls),
+      extractMcpCalls(records, agentId)
+    ),
+    run: extractSubagentRun(records, agentId, sessionId, readSubagentMeta(filePath))
+  }
 }
 
 // Deliberately never calls extractSession: every record in a subagent file carries the parent
@@ -711,6 +788,7 @@ interface SessionRead {
   invocations: TranscriptInvocation[]
   turns: TurnUsageRow[]
   mcpCalls: McpToolCall[]
+  runs: SubagentRun[]
 }
 
 type MarkIncomplete = (code: TranscriptReadFailure, path: string) => void
@@ -832,11 +910,12 @@ function readSession(
     cost: parsed.cost,
     invocations: [parsed, ...subagents].flatMap(({ invocations }) => invocations),
     turns: [parsed, ...subagents].flatMap(({ turns }) => turns),
-    mcpCalls: [parsed, ...subagents].flatMap(({ mcpCalls }) => mcpCalls)
+    mcpCalls: [parsed, ...subagents].flatMap(({ mcpCalls }) => mcpCalls),
+    runs: subagents.flatMap(({ run }) => run ?? [])
   }
 }
 
-// A globally keyed row (skill invocation, MCP call) deleted with its first owner's rescan is
+// A globally keyed row (skill invocation, MCP call, agent run) deleted with its first owner's rescan is
 // re-inserted from another session that also holds it: one replaced this Scan, else one whose rows
 // stayed as they were.
 interface ReplayedRows<Row> {
@@ -844,12 +923,14 @@ interface ReplayedRows<Row> {
   keyOf: (row: Row) => string
   isIndexed: (key: string) => boolean
   insert: (row: Row) => void
-  rowsOf: (parse: SubagentParse) => Row[]
+  rowsOf: (parse: TranscriptRows & Partial<SubagentParse>) => Row[]
   sessionsMissingRows: () => Set<string>
 }
 
 // The source is indexed already, so it must still read as a session: null otherwise.
-function readReplaySource(source: TranscriptSource): SubagentParse | null {
+function readReplaySource(
+  source: TranscriptSource
+): (TranscriptRows & Partial<SubagentParse>) | null {
   if (source.subagent) {
     const parsed = parseSubagent(source.filePath)
     return typeof parsed === 'string' ? null : parsed
@@ -880,6 +961,19 @@ function sessionsMissingMcpCalls(db: Database.Database): Set<string> {
         `SELECT DISTINCT session_id FROM session_call held
          WHERE kind = 'mcp'
            AND NOT EXISTS (SELECT 1 FROM mcp_tool_calls WHERE tool_use_id = held.call_key)`
+      )
+      .pluck()
+      .all() as string[]
+  )
+}
+
+function sessionsMissingSubagentRuns(db: Database.Database): Set<string> {
+  return new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT session_id FROM session_call held
+         WHERE kind = 'agent'
+           AND NOT EXISTS (SELECT 1 FROM subagent_runs WHERE agent_id = held.call_key)`
       )
       .pluck()
       .all() as string[]
@@ -1028,6 +1122,13 @@ export function scanTranscripts(
       @is_denied, @result_chars, @result_images)
   `)
   const deleteSessionMcpCalls = db.prepare('DELETE FROM mcp_tool_calls WHERE session_id = ?')
+  const insertRun = db.prepare(`
+    INSERT OR IGNORE INTO subagent_runs (agent_id, session_id, agent_name, is_built_in, started_at)
+    VALUES (@agent_id, @session_id, @agent_name, @is_built_in, @started_at)
+  `)
+  const deleteSessionRuns = db.prepare('DELETE FROM subagent_runs WHERE session_id = ?')
+  const getSessionRuns = db.prepare('SELECT * FROM subagent_runs WHERE session_id = ?')
+  const indexedRun = db.prepare('SELECT 1 FROM subagent_runs WHERE agent_id = ?')
   const indexedInvocation = db.prepare('SELECT 1 FROM skill_invocations WHERE source_uuid = ?')
   const indexedMcpCall = db.prepare('SELECT 1 FROM mcp_tool_calls WHERE tool_use_id = ?')
   const replayedInvocations: ReplayedRows<TranscriptInvocation> = {
@@ -1045,6 +1146,14 @@ export function scanTranscripts(
     insert: (row) => insertMcpCall.run(row),
     rowsOf: (parse) => parse.mcpCalls,
     sessionsMissingRows: () => sessionsMissingMcpCalls(db)
+  }
+  const replayedRuns: ReplayedRows<SubagentRun> = {
+    label: 'agent runs',
+    keyOf: (row) => row.agent_id,
+    isIndexed: (key) => indexedRun.get(key) !== undefined,
+    insert: (row) => insertRun.run(row),
+    rowsOf: ({ run }) => (run ? [run] : []),
+    sessionsMissingRows: () => sessionsMissingSubagentRuns(db)
   }
   const deleteSessionTurns = db.prepare('DELETE FROM turn_usage WHERE session_id = ?')
   const getSessionTurns = db.prepare('SELECT * FROM turn_usage WHERE session_id = ?')
@@ -1117,7 +1226,8 @@ export function scanTranscripts(
     cost,
     invocations,
     turns,
-    mcpCalls
+    mcpCalls,
+    runs
   }: SessionRead): void {
     upsertSession.run({
       ...session,
@@ -1128,6 +1238,7 @@ export function scanTranscripts(
     for (const remove of [
       deleteSessionInvocations,
       deleteSessionMcpCalls,
+      deleteSessionRuns,
       deleteSessionTurns,
       deleteSessionTurnKeys,
       deleteSessionCallKeys,
@@ -1156,6 +1267,10 @@ export function scanTranscripts(
     for (const call of mcpCalls) {
       insertMcpCall.run(call)
       insertSessionCallKey.run(call.session_id, 'mcp', call.tool_use_id)
+    }
+    for (const run of runs) {
+      insertRun.run(run)
+      insertSessionCallKey.run(run.session_id, 'agent', run.agent_id)
     }
   }
 
@@ -1230,6 +1345,8 @@ export function scanTranscripts(
     const parsedInvocations: TranscriptInvocation[] = []
     const previousMcpCalls: McpToolCall[] = []
     const parsedMcpCalls: McpToolCall[] = []
+    const previousRuns: SubagentRun[] = []
+    const parsedRuns: SubagentRun[] = []
 
     for (const file of replacements) {
       onStep()
@@ -1248,10 +1365,12 @@ export function scanTranscripts(
       append(previousTurns, getSessionTurns.all(sessionId) as TurnUsageRow[])
       append(previousInvocations, getSessionInvocations.all(sessionId) as TranscriptInvocation[])
       append(previousMcpCalls, getSessionMcpCalls.all(sessionId) as McpToolCall[])
+      append(previousRuns, getSessionRuns.all(sessionId) as SubagentRun[])
       storeSession(read)
       append(parsedTurns, read.turns)
       append(parsedInvocations, read.invocations)
       append(parsedMcpCalls, read.mcpCalls)
+      append(parsedRuns, read.runs)
     }
 
     assertConfigRootAvailable()
@@ -1265,6 +1384,7 @@ export function scanTranscripts(
           db.prepare(`SELECT * FROM ${table} WHERE ${isGone}`).all(seen)
         append(previousInvocations, goneRows('skill_invocations') as TranscriptInvocation[])
         append(previousMcpCalls, goneRows('mcp_tool_calls') as McpToolCall[])
+        append(previousRuns, goneRows('subagent_runs') as SubagentRun[])
         append(previousTurns, goneRows('turn_usage') as TurnUsageRow[])
       }
       // session_cost is deleted before sessions_meta: its FK to sessions_meta has no cascade, so a
@@ -1272,6 +1392,7 @@ export function scanTranscripts(
       for (const table of [
         'skill_invocations',
         'mcp_tool_calls',
+        'subagent_runs',
         'turn_usage',
         'session_cost',
         'sessions_meta'
@@ -1293,6 +1414,7 @@ export function scanTranscripts(
       replayedMcpCalls,
       onStep
     )
+    reconcileReplayedRows(previousRuns, parsedRuns, indexedSources, replayedRuns, onStep)
     reconcileReplayedTurns(db, previousTurns, parsedTurns, indexedSources, insertTurn, onStep)
     onStep()
     rebuildCostLineages(db)
