@@ -69,6 +69,8 @@ export interface Api {
   revokeAllowedPath: (path: string) => Promise<AllowedPathRow[]>
   openExternal: (url: string) => Promise<void>
   listAgents: () => Promise<AgentRow[]>
+  // The key of its ResourceRef. False when its file is gone.
+  revealAgent: (key: string) => Promise<boolean>
   listPlugins: () => Promise<PluginRow[]>
   getPluginDetail: (name: string, marketplace: string) => Promise<PluginDetailResult | null>
   listMcpServers: () => Promise<McpServerList>

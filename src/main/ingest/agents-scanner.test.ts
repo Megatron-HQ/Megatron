@@ -147,13 +147,12 @@ describe('where agents are found', () => {
     expect(names()).toEqual([])
   })
 
-  it('does not change which folders are listed as projects', () => {
+  it('gives a folder’s agents to that folder, even when it holds nothing else', () => {
     const plain = join(root, 'work', 'plain')
     agent(join(plain, '.claude', 'agents', 'a.md'), 'a')
     const discovery = discoverProjects()
-    expect(discovery.projects.map((project) => project.path)).not.toContain(plain)
     scanAgents(db, { discovery, hiddenProjects: [] })
-    expect(listAgents(db).map((row) => row.project_path)).toEqual([join(root, 'work')])
+    expect(listAgents(db).map((row) => row.project_path)).toEqual([plain])
   })
 })
 

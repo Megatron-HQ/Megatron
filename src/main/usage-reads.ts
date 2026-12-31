@@ -1,12 +1,13 @@
 import Database from 'better-sqlite3'
 import { isDeepStrictEqual } from 'util'
-import type { InventorySkillRow, LintFindingRow, McpServerList } from '../shared/ipc'
+import type { AgentRow, InventorySkillRow, LintFindingRow, McpServerList } from '../shared/ipc'
 import {
   readProjectIdentity,
   type ProjectIdentity,
   type ProjectIdentitySnapshot
 } from '../shared/project-identity'
 import { createCommandLookup, type CommandLookup } from './command-lookup'
+import { listAgents } from './db/agents'
 import { attachUsageArchive, usageHistorySince } from './db/known-calls'
 import { listMcpFindings, listMcpServers, type McpServerFindings } from './db/mcp-queries'
 import { getMcpUsageStats } from './db/mcp-usage'
@@ -32,6 +33,7 @@ interface UsageReadShapes {
     result: {
       skills: InventorySkillRow[]
       staleJudged: boolean
+      agents: AgentRow[]
       lint: LintFindingRow[]
       mcp: McpServerFindings[]
     }
@@ -119,6 +121,7 @@ export function createUsageAnswers(
       case 'health':
         return {
           ...inventorySkills({ index, archive }, request),
+          agents: listAgents(index),
           lint: listLintFindings(index),
           mcp: listMcpFindings(index, mcpCommandLookup())
         }

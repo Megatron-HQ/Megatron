@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { AgentRow } from '../../shared/ipc'
+import { agentRef } from '../../shared/resource'
 import type { AgentDefinition } from '../ingest/agent-parser'
 
 export interface AgentPlace {
@@ -97,4 +98,9 @@ export function listAgents(db: Database.Database): AgentRow[] {
     skills: fromJson(row.skills),
     fields: JSON.parse(row.fields) as string[]
   }))
+}
+
+// The window names an agent by its key, so main opens only a file the last Scan found.
+export function agentFilePath(db: Database.Database, key: string): string | null {
+  return listAgents(db).find((agent) => agentRef(agent).key === key)?.source_path ?? null
 }

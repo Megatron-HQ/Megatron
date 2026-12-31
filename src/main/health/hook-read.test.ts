@@ -19,7 +19,7 @@ function write(path: string, content: object): void {
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'megatron-hook-read-')))
   userFile = join(root, 'home', 'settings.json')
-  owners = { plugins: [], skills: [] }
+  owners = { plugins: [], skills: [], agents: [] }
   grantPath(root)
   write(userFile, { hooks: hooks('from-user') })
 })
@@ -59,6 +59,25 @@ it('reads what every project shares once, then what each project adds', async ()
   ])
 })
 
+it('reads an agent’s hooks where the agent belongs', async () => {
+  const one = addProject('one', {})
+  const two = addProject('two', {})
+  const addAgent = (name: string, projectPath: string | null): void => {
+    const path = join(root, 'agents', `${name}.md`)
+    mkdirSync(dirname(path), { recursive: true })
+    const declared = JSON.stringify(hooks(`from-${name}`))
+    writeFileSync(path, `---\nname: ${name}\ndescription: ok\nhooks: ${declared}\n---\n`)
+    owners.agents.push({ agent: name, path, projectPath, mayHaveHooks: true })
+  }
+  addAgent('mine', null)
+  addAgent('review', two)
+  expect(await read([one, two])).toEqual([
+    [null, 'from-user'],
+    [null, 'from-mine'],
+    [two, 'from-review']
+  ])
+})
+
 it('is incomplete when a project can’t be read, but not when it is gone', async () => {
   const complete = async (projects: string[]): Promise<boolean> =>
     (await readHooksForHealth(projects, owners, userFile)).complete
@@ -80,7 +99,8 @@ it('reads a shared hook again in a project that turns it on', async () => {
   )
   owners = {
     plugins: [{ plugin: 'demo@m', installPath: plugin, projectPath: null, entry: null }],
-    skills: [{ skill: 'guard', folder: skill, plugin: null, projectPath: null }]
+    skills: [{ skill: 'guard', folder: skill, plugin: null, projectPath: null }],
+    agents: []
   }
   write(userFile, {
     hooks: hooks('from-user'),

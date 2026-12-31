@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { e2eTest, readJson, waitUntil } from './harness.mjs'
+import { button, openSection, text } from './screen.mjs'
 
 const SECRET = 'SENTINEL-agent-secret'
 const INSTRUCTIONS = 'SENTINEL-agent-instructions'
@@ -78,5 +79,55 @@ e2eTest(
       agents.map(({ name }) => name),
       ['alone']
     )
+  }
+)
+
+e2eTest(
+  'tells the user about an agent that needs fixing, and lists the hooks agents bring',
+  {
+    prepare: ({ config, project }) => {
+      const hooks = JSON.stringify({
+        Stop: [{ hooks: [{ type: 'command', command: `notify --key ${SECRET}` }] }]
+      })
+      writeAgent(join(config, 'agents', 'silent.md'), 'name: silent')
+      writeAgent(
+        join(config, 'agents', 'loud.md'),
+        'name: loud',
+        'description: ok',
+        `hooks: ${hooks}`
+      )
+      writeAgent(join(project, '.claude', 'agents', 'loud.md'), 'name: loud', 'description: ok')
+    }
+  },
+  async (session) => {
+    const { window, fixture } = session
+    await session.scansSettled()
+    await openSection(window, 'Overview')
+    await text(window, 'Claude Code skips this agent').waitFor()
+    await button(window, 'Reveal file silent').click()
+    const silent = join(fixture.config, 'agents', 'silent.md')
+    let opened = []
+    await waitUntil(async () => {
+      opened = await session.externalOpens()
+      return opened.length > 0
+    }, 'the agent’s file to be shown')
+    assert.deepEqual(opened, [{ name: 'showItemInFolder', target: silent }])
+    // Only an agent the last Scan found.
+    assert.equal(await window.evaluate((key) => window.api.revealAgent(key), silent), false)
+
+    const hooksIn = async (project) => {
+      const { report } = await window.evaluate((path) => window.api.inspectHooks(path), project)
+      assert.ok(!JSON.stringify(report).includes('SENTINEL'))
+      return report.hooks.map(({ source, state, target }) => [source.agent, state, target.program])
+    }
+    assert.deepEqual(await hooksIn(null), [['loud', 'with-agent', 'notify']])
+    await session.grantProject()
+    await session.scansSettled()
+    // The project's own agent of that name is used there instead.
+    assert.deepEqual(await hooksIn(fixture.project), [])
+
+    rmSync(silent)
+    await text(window, 'Claude Code skips this agent').waitFor({ state: 'detached' })
+    assert.deepEqual(fixture.cliCalls(), [])
   }
 )

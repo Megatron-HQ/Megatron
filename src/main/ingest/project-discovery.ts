@@ -286,16 +286,20 @@ export function discoverProjects(
     const hasSkills =
       claude.entries.includes('skills') &&
       allowedStatSync(join(directoryPath, '.claude', 'skills'))?.isDirectory() === true
+    const hasAgents =
+      claude.entries.includes('agents') &&
+      allowedStatSync(join(directoryPath, '.claude', 'agents'))?.isDirectory() === true
     const hasSettings = claude.entries.some(
       (name) => name === 'settings.json' || name === 'settings.local.json'
     )
     const hasGit = kind === 'checkout'
-    const isRepository = hasGit || (owner === undefined && (hasSkills || hasSettings))
+    const hasClaudeContent = hasSkills || hasAgents || hasSettings
+    const isRepository = hasGit || (owner === undefined && hasClaudeContent)
     const owningProject = isRepository ? canonical : owner
     if (hasGit) gitRepositories.add(key)
     if (hasGit && owner !== undefined && gitRepositories.has(pathKey(owner)))
       nestedGitRepositories.add(key)
-    if ((hasSkills || hasSettings) && owningProject !== undefined)
+    if (hasClaudeContent && owningProject !== undefined)
       claudeContentOwners.add(pathKey(owningProject))
     if (isRepository || isGrant)
       projects.set(key, {
@@ -380,8 +384,7 @@ export function discoverProjects(
       )
         continue
       root.projectRoot = checkout
-      // Agents alone don't make a folder a listed project.
-      if ('sourceType' in root) claudeContentOwners.add(key)
+      claudeContentOwners.add(key)
     }
     for (const [projectKey, project] of projects) {
       if (projectKey === key || !isWithinProjectPath(project.path, checkout)) continue

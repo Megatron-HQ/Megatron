@@ -100,7 +100,7 @@ export function HooksPanel({
                     {source.path}
                   </span>
                   <span className="ml-auto shrink-0 text-xs text-warning">
-                    {status === 'invalid' && source.kind === 'skill'
+                    {status === 'invalid' && (source.kind === 'skill' || source.kind === 'agent')
                       ? 'Not valid YAML'
                       : SOURCE_STATUS[status]}
                   </span>
@@ -119,8 +119,8 @@ export function HooksPanel({
           </div>
         )}
         <p className="mt-2 text-xs text-muted-foreground">
-          Not shown: organization-managed hooks, and hooks in subagents or in plugins synced from
-          claude.ai. Claude Code also waits until you trust a folder before it runs any.
+          Not shown: organization-managed hooks, and hooks in plugins synced from claude.ai. Claude
+          Code also waits until you trust a folder before it runs any.
         </p>
       </section>
       {report.hooks.length === 0 ? (

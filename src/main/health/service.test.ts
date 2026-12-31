@@ -28,14 +28,16 @@ const broken = (message: string): LintFindingRow =>
     detected_at: AT
   }) as LintFindingRow
 const scan = (status: 'complete' | 'partial' = 'complete'): HealthInput['scan'] =>
-  ['scanSkills', 'runLinter', 'scanPluginRegistry', 'scanMcpDeclarations'].map((name) => ({
-    source: {
-      name,
-      status,
-      issues: status === 'partial' ? [{ code: 'scan_limit', path: '/x' }] : []
-    },
-    finishedAt: AT
-  }))
+  ['scanSkills', 'runLinter', 'scanPluginRegistry', 'scanMcpDeclarations', 'scanAgents'].map(
+    (name) => ({
+      source: {
+        name,
+        status,
+        issues: status === 'partial' ? [{ code: 'scan_limit', path: '/x' }] : []
+      },
+      finishedAt: AT
+    })
+  )
 
 let directory: string
 let store: ThemeStore
@@ -50,6 +52,7 @@ beforeEach(() => {
   folder = 'usage-history.db'
   input = {
     skills: [skill],
+    agents: [],
     lint: [broken('x.md')],
     staleJudged: true,
     mcp: [],

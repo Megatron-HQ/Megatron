@@ -56,6 +56,13 @@ const FINDINGS = [
     recommendation: 'Correct the paths in SKILL.md, or restore the files.',
     coverage: 'partial'
   }),
+  finding(8, {
+    severity: 'error',
+    ...about('agent', 'release-checker', PROJECT),
+    title: 'Claude Code skips this agent',
+    details: [`It has no description. (${PROJECT}/.claude/agents/release-checker.md)`],
+    recommendation: 'Correct the settings at the top of the agent’s file.'
+  }),
   finding(3, {
     ...about('mcp', 'issue-tracker', PROJECT),
     title: 'A credential is written in the configuration',
@@ -78,6 +85,14 @@ const FINDINGS = [
     recommendation: 'Open the plugin to update it.',
     observedAt: minutesAgo(3 * 24 * 60)
   }),
+  finding(9, {
+    severity: 'info',
+    ...about('agent', 'reviewer'),
+    title: 'Lists a skill Megatron didn’t find',
+    details: ['release-notse'],
+    recommendation:
+      'Check the name. Nothing is wrong if the skill comes with Claude Code or is a file in a commands folder, which Megatron doesn’t look for.'
+  }),
   finding(5, {
     severity: 'info',
     title: 'Skills not used in the last 30 days',
@@ -96,7 +111,7 @@ const FINDINGS = [
 ]
 
 const sources = (states = {}) =>
-  ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'].map((name) => ({
+  ['skills', 'agents', 'plugins', 'mcp', 'hooks', 'unused-skills'].map((name) => ({
     name,
     state: states[name] ?? 'checked',
     checkedAt: minutesAgo(2)

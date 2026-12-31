@@ -33,7 +33,7 @@ const inProject = (projectPath: string): Partial<HealthFinding> => ({
 })
 const HIDDEN = { dismissal: { until: null } }
 const SOURCES: HealthSource[] = (
-  ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'] as const
+  ['skills', 'agents', 'plugins', 'mcp', 'hooks', 'unused-skills'] as const
 ).map((name) => ({ name, state: 'checked', checkedAt: '2026-12-30T10:00:00.000Z' }))
 const report = (over: Partial<HealthReport> = {}): HealthReport => ({
   findings: [],
@@ -54,6 +54,7 @@ describe('what a finding is about', () => {
     const about = (target: HealthFinding['target']): string =>
       findingType(finding('a', { resource: null, target }))
     expect(findingType(finding('a', { resource: { kind: 'mcp', key: 'x' } }))).toBe('mcp')
+    expect(findingType(finding('a', { resource: { kind: 'agent', key: 'x' } }))).toBe('agent')
     expect(about({ kind: 'section', section: 'skills' })).toBe('skill')
     expect(about({ kind: 'settings', pane: 'claude-code' })).toBe('source')
     expect(about({ kind: 'hooks', project: null })).toBe('hook')
@@ -160,7 +161,7 @@ describe('the headline', () => {
       title: 'Nothing needs attention',
       notes: []
     })
-    for (const name of ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'] as const)
+    for (const name of ['skills', 'agents', 'plugins', 'mcp', 'hooks', 'unused-skills'] as const)
       for (const state of ['partial', 'not-checked'] as const) {
         const status = healthStatus(report(withState(name, state)), false)
         expect(status).toMatchObject({

@@ -16,6 +16,7 @@ const settings = (scope: 'user' | 'project' | 'local'): HookSource => ({
 })
 const PLUGIN: HookSource = { kind: 'plugin', plugin: 'demo@team', path: '/p/hooks.json' }
 const SKILL: HookSource = { kind: 'skill', skill: 'guard', plugin: null, path: '/s/SKILL.md' }
+const AGENT: HookSource = { kind: 'agent', agent: 'review', path: '/a/review.md' }
 const row = (over: Partial<HookRow> = {}): HookRow => ({
   event: 'Stop',
   matcher: null,
@@ -47,8 +48,8 @@ it('groups by event in the order Claude Code reaches them, unknown events last',
 })
 
 it('offers only the sources that are there, and falls back to all of them', () => {
-  const hooks = [row({ source: SKILL }), row(), row({ source: PLUGIN })]
-  expect(sourceKinds(hooks)).toEqual(['user', 'plugin', 'skill'])
+  const hooks = [row({ source: AGENT }), row({ source: SKILL }), row(), row({ source: PLUGIN })]
+  expect(sourceKinds(hooks)).toEqual(['user', 'plugin', 'skill', 'agent'])
   expect(sourceKinds([row(), row()])).toEqual(['user'])
   expect(offeredSource('plugin', hooks)).toBe('plugin')
   expect(offeredSource('local', hooks)).toBe('all')
@@ -58,6 +59,7 @@ it('names where a hook comes from', () => {
   expect(sourceName(settings('local'))).toBe('Local')
   expect(sourceName(PLUGIN)).toBe('demo')
   expect(sourceName(SKILL)).toBe('guard')
+  expect(sourceName(AGENT)).toBe('review')
 })
 
 it('says what a hook runs, and that more is hidden', () => {
@@ -96,5 +98,6 @@ describe('hookTag', () => {
       isProblem: false
     })
     expect(hookTag(row({ state: 'after-skill' }))?.text).toBe('With its skill')
+    expect(hookTag(row({ state: 'with-agent' }))?.text).toBe('With its agent')
   })
 })

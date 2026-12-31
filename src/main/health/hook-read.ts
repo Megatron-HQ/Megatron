@@ -56,7 +56,8 @@ export async function readHooksForHealth(
         plugins: owners.plugins.filter(({ projectPath, plugin }) => isRead(projectPath, plugin)),
         skills: owners.skills.filter(({ projectPath, folder }) =>
           isRead(projectPath, join(folder, 'SKILL.md'))
-        )
+        ),
+        agents: owners.agents.filter(({ projectPath, path }) => isRead(projectPath, path))
       },
       userSettingsPath
     )

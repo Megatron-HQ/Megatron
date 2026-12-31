@@ -118,6 +118,7 @@ export function offeredFilter(filter: HealthFilter, counts: HealthFilterCounts):
 
 const SOURCE_NAMES = {
   skills: 'Skills',
+  agents: 'Agents',
   plugins: 'Plugins',
   mcp: 'MCP servers',
   hooks: 'Hooks'

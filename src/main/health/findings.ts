@@ -15,8 +15,18 @@ import {
   type HookProblemCode,
   type HookSource
 } from '../../shared/hook-inspector'
-import type { InventorySkillRow, LintFindingRow, PluginRow, ScanIssue } from '../../shared/ipc'
+import type {
+  AgentProblem,
+  AgentRow,
+  InventorySkillRow,
+  LintFindingRow,
+  PluginRow,
+  ScanIssue
+} from '../../shared/ipc'
+import { normalizeProjectPath } from '../../shared/project-path'
 import {
+  agentRef,
+  agentScope,
   mcpServerRef,
   pluginKey,
   pluginRef,
@@ -33,6 +43,7 @@ import type { HooksForHealth } from './hook-read'
 
 export interface HealthInput {
   skills: InventorySkillRow[]
+  agents: AgentRow[]
   lint: LintFindingRow[]
   // Whether there was enough history to say which skills are unused.
   staleJudged: boolean
@@ -70,6 +81,10 @@ const RULES = {
     title: 'No description',
     recommendation: 'Describe when to use the skill, so Claude Code knows when to run it.'
   },
+  'agent-skipped': {
+    title: 'Claude Code skips this agent',
+    recommendation: 'Correct the settings at the top of the agent’s file.'
+  },
   'mcp-server-skipped': {
     title: 'Claude Code skips this server',
     recommendation: 'Correct the server’s configuration.'
@@ -102,6 +117,10 @@ const RULES = {
     title: 'A global skill with the same name runs instead',
     recommendation: 'Rename one of the two skills, or remove the one you don’t use.'
   },
+  'agent-name-shared': {
+    title: 'Agents in one folder share a name',
+    recommendation: 'Rename one of them. Claude Code uses only one, and doesn’t say which.'
+  },
   'broken-file-paths': {
     title: 'Refers to files that don’t exist',
     recommendation: 'Correct the paths in SKILL.md, or restore the files.'
@@ -117,6 +136,21 @@ const RULES = {
   'scan-unreadable': {
     title: 'Some files couldn’t be read',
     recommendation: 'Check that the files can be opened and hold valid settings, then rescan.'
+  },
+  'agent-skill-not-found': {
+    title: 'Lists a skill Megatron didn’t find',
+    recommendation:
+      'Check the name. Nothing is wrong if the skill comes with Claude Code or is a file in a commands folder, which Megatron doesn’t look for.'
+  },
+  'agent-value-unknown': {
+    title: 'Megatron doesn’t know a setting’s value',
+    recommendation:
+      'Check the spelling. Claude Code ignores a value it doesn’t know, but this one may be newer than this version of Megatron.'
+  },
+  'agent-settings-ignored': {
+    title: 'Claude Code ignores some of this agent’s settings',
+    recommendation:
+      'It doesn’t use these in a plugin’s agent. If you need them, copy the agent to your own agents folder.'
   },
   'mcp-command-not-found': {
     title: 'The server’s command wasn’t found',
@@ -167,6 +201,8 @@ const ISSUE_RULES: Record<ScanIssue['code'], { rule: RuleId; severity: HealthSev
 type ScannedSource = Exclude<HealthSourceName, 'unused-skills' | 'hooks'>
 const SOURCE_SCANS: Record<ScannedSource, string[]> = {
   skills: ['scanSkills', 'runLinter'],
+  // A plugin's agents are read with the plugin.
+  agents: ['scanAgents', 'scanPluginRegistry'],
   plugins: ['scanPluginRegistry'],
   mcp: ['scanMcpDeclarations']
 }
@@ -349,6 +385,146 @@ function pluginObservations(
   )
 }
 
+const AGENT_PROBLEMS: Record<AgentProblem, string> = {
+  'missing-description': 'It has no description.',
+  'invalid-name': 'Its name contains a colon, starts with a hyphen or is too long.',
+  'settings-unreadable': 'Its settings block can’t be read.',
+  'over-limit': 'Its settings block is too large for Megatron to read.'
+}
+// Claude Code leaves these out of a plugin's agent, for safety.
+const IGNORED_IN_PLUGINS = ['hooks', 'mcpServers', 'permissionMode', 'initialPrompt']
+// From the subagents page of Claude Code's docs, 2026-12-31.
+const PERMISSION_MODES = [
+  'default',
+  'manual',
+  'acceptEdits',
+  'auto',
+  'dontAsk',
+  'bypassPermissions',
+  'plan'
+]
+const MEMORY_SCOPES = ['user', 'project', 'local']
+
+// Every name an agent could call one of these skills by.
+function skillNames({ name, plugin_name: plugin, source_path: path }: InventorySkillRow): string[] {
+  const folder = path.split(/[\\/]/).at(-1) ?? name
+  const prefix = plugin?.split('@')[0]
+  return [name, folder].flatMap((known) => [
+    known,
+    known.slice(known.lastIndexOf(':') + 1),
+    ...(prefix === undefined ? [] : [`${prefix}:${known}`])
+  ])
+}
+
+function agentFacts(
+  agent: AgentRow,
+  skills: InventorySkillRow[] | null
+): { ruleId: RuleId; severity: HealthSeverity; detail: string }[] {
+  const { scope, problem, status, permission_mode: mode, memory } = agent
+  if (status === 'unknown') return []
+  if (status === 'skipped')
+    return [
+      {
+        ruleId: 'agent-skipped',
+        severity: 'error',
+        detail: `${problem === null ? 'Claude Code can’t use it.' : AGENT_PROBLEMS[problem]} (${agent.source_path})`
+      }
+    ]
+  const note = (ruleId: RuleId, detail: string): ReturnType<typeof agentFacts>[number] => ({
+    ruleId,
+    severity: 'info',
+    detail
+  })
+  const isPlugin = scope === 'plugin'
+  const ignored = !isPlugin
+    ? []
+    : problem === 'settings-unreadable'
+      ? [AGENT_PROBLEMS[problem]]
+      : agent.fields.filter((field) => IGNORED_IN_PLUGINS.includes(field))
+  const unknown = [
+    ...(isPlugin || mode === null || PERMISSION_MODES.includes(mode)
+      ? []
+      : [`permissionMode: ${mode}`]),
+    ...(memory === null || MEMORY_SCOPES.includes(memory) ? [] : [`memory: ${memory}`])
+  ]
+  return [
+    ...missingSkills(agent, skills).map((name) => note('agent-skill-not-found', name)),
+    ...unknown.map((value) => note('agent-value-unknown', value)),
+    ...ignored.map((field) => note('agent-settings-ignored', field))
+  ]
+}
+
+// A user's or plugin's agent runs in every project, so a skill found in any of them counts.
+function missingSkills(
+  { skills: listed, project_path: project }: AgentRow,
+  skills: InventorySkillRow[] | null
+): string[] {
+  if (listed === null || listed.length === 0 || skills === null) return []
+  const isInReach = ({ project_root: root }: InventorySkillRow): boolean =>
+    root === null ||
+    project === null ||
+    normalizeProjectPath(root) === normalizeProjectPath(project)
+  const known = new Set(skills.filter(isInReach).flatMap(skillNames))
+  return listed.filter((name) => !known.has(name))
+}
+
+// The agents folder a file is in, whichever subfolder holds it. The user has only one.
+function agentFolder({ scope, source_path: path }: AgentRow): string {
+  if (scope === 'user') return scope
+  const normalized = normalizeProjectPath(path)
+  return normalized.slice(0, normalized.lastIndexOf('/.claude/agents/'))
+}
+
+function agentObservations(input: HealthInput, checked: Checked): Observation[] {
+  const pluginsInUse = new Set(
+    input.plugins
+      .filter(({ installs }) => installs.some((install) => install.disabled_reason === null))
+      .map(({ name, marketplace }) => pluginKey(name, marketplace))
+  )
+  const agents = input.agents.filter(
+    ({ scope, plugin }) => scope !== 'plugin' || (plugin !== null && pluginsInUse.has(plugin))
+  )
+  const skills = checked.stateOf('skills') === 'checked' ? input.skills : null
+  const observe = (
+    agent: AgentRow,
+    subject: Observation['subject'],
+    fact: Pick<Observation, 'ruleId' | 'severity' | 'detail'>
+  ): Observation => ({
+    ...fact,
+    subject,
+    ...onResource(agentRef(agent)),
+    resourceName: agent.name,
+    scope: agentScope(agent),
+    observedAt: checked.checkedAt('agents'),
+    coverage: checked.stateOf('agents')
+  })
+  const sameName = new Map<string, AgentRow[]>()
+  for (const agent of agents) {
+    if (agent.scope === 'plugin' || agent.status !== 'loaded') continue
+    const key = JSON.stringify([agentFolder(agent), agent.name])
+    sameName.set(key, [...(sameName.get(key) ?? []), agent])
+  }
+  const shared = [...sameName].flatMap(([key, group]) =>
+    group.length < 2
+      ? []
+      : group
+          .toSorted((first, second) => (first.source_path < second.source_path ? -1 : 1))
+          .map((agent) =>
+            observe(agent, [key], {
+              ruleId: 'agent-name-shared',
+              severity: 'warning',
+              detail: agent.source_path
+            })
+          )
+  )
+  return [
+    ...shared,
+    ...agents.flatMap((agent) =>
+      agentFacts(agent, skills).map((fact) => observe(agent, [agentRef(agent).key], fact))
+    )
+  ]
+}
+
 // The other problem codes are notes: the hook still does what it says.
 const HOOK_RULES: Partial<Record<HookProblemCode, RuleId>> = {
   malformed: 'hook-invalid',
@@ -377,6 +553,11 @@ function hookOwner(
       return {
         resourceName: source.skill,
         scope: { ...EVERYWHERE, projectPath: project, plugin: source.plugin }
+      }
+    case 'agent':
+      return {
+        resourceName: source.agent,
+        scope: { ...EVERYWHERE, level: project === null ? 'user' : 'project', projectPath: project }
       }
   }
 }
@@ -417,9 +598,9 @@ function hookObservations({ hooks: read }: HealthInput, checked: Checked): Obser
     // Reinstalling helps a file that is broken or gone, not one the computer won't open.
     if (source.kind === 'plugin' && status !== 'unreadable')
       return [observe('hook-file-unreadable', 'warning', project, source, source.path)]
-    // Project folders without access are the scan's finding, and broken frontmatter is the skill
-    // linter's.
-    if (source.kind === 'skill' || status === 'needs-access') return []
+    // Project folders without access are the scan's finding, and broken frontmatter is the skill's
+    // or the agent's own.
+    if (source.kind === 'skill' || source.kind === 'agent' || status === 'needs-access') return []
     return [scanObservation('scan-unreadable', 'warning', source.path, read.readAt, 'partial')]
   })
   return [...mistakes, ...unreadable]
@@ -514,7 +695,7 @@ function whatWasChecked(input: HealthInput): Checked & { sources: HealthSource[]
       : (scansOf(name)
           .map(({ finishedAt }) => finishedAt)
           .sort()[0] ?? null)
-  const names: HealthSourceName[] = ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills']
+  const names: HealthSourceName[] = ['skills', 'agents', 'plugins', 'mcp', 'hooks', 'unused-skills']
   return {
     stateOf,
     checkedAt,
@@ -544,6 +725,9 @@ function isRuleSettled(ruleId: string, input: HealthInput, { stateOf }: Checked)
   if (ruleId === 'unused-skills') return stateOf('unused-skills') === 'checked'
   if (ruleId === 'plugin-update') return stateOf('plugins') === 'checked'
   if (ruleId.startsWith('mcp-')) return stateOf('mcp') === 'checked'
+  if (ruleId === 'agent-skill-not-found')
+    return stateOf('agents') === 'checked' && stateOf('skills') === 'checked'
+  if (ruleId.startsWith('agent-')) return stateOf('agents') === 'checked'
   if (ruleId.startsWith('hook-')) return stateOf('hooks') === 'checked'
   if (ruleId.startsWith('scan-') || ruleId === 'claude-folder-unavailable') {
     // The records hold each scan's latest result, so one that is missing hasn't run yet.
@@ -568,6 +752,7 @@ export function buildHealth(input: HealthInput): {
   const findings = toFindings([
     ...scanObservations(input),
     ...skillObservations(input, checked),
+    ...agentObservations(input, checked),
     ...mcpObservations(input, checked),
     ...pluginObservations(input, checked),
     ...hookObservations(input, checked),

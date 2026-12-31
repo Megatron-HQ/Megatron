@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { HEALTH_FINDING_ID } from '../../shared/health'
 import type { HookRow, HookSource, HookState } from '../../shared/hook-inspector'
 import type {
+  AgentRow,
   InventorySkillRow,
   LintFindingRow,
   McpLintFinding,
@@ -17,6 +18,7 @@ const SOURCES = [
   'runLinter',
   'scanPluginRegistry',
   'scanMcpDeclarations',
+  'scanAgents',
   'archivePrompts'
 ]
 
@@ -45,6 +47,26 @@ function lint(skillId: number, ruleId: string, over: Partial<LintFindingRow> = {
     file_path: 'SKILL.md',
     line_number: 1,
     detected_at: SCANNED_AT,
+    ...over
+  }
+}
+function agent(name: string, over: Partial<AgentRow> = {}): AgentRow {
+  return {
+    scope: 'user',
+    project_path: null,
+    plugin: null,
+    name,
+    description: 'Helps',
+    source_path: `/home/a/.claude/agents/${name}.md`,
+    status: 'loaded',
+    problem: null,
+    model: null,
+    tools: null,
+    disallowed_tools: null,
+    skills: null,
+    permission_mode: null,
+    memory: null,
+    fields: ['name', 'description'],
     ...over
   }
 }
@@ -113,6 +135,7 @@ const hooksWith = (
 function input(over: Partial<HealthInput> = {}): HealthInput {
   return {
     skills: [],
+    agents: [],
     lint: [],
     staleJudged: true,
     mcp: [],
@@ -360,6 +383,135 @@ describe('scan problems', () => {
   })
 })
 
+describe('agents', () => {
+  const pluginAgent = (over: Partial<AgentRow> = {}): AgentRow =>
+    agent('helper', { scope: 'plugin', plugin: 'demo@market', ...over })
+
+  it('calls an agent Claude Code skips an error, and says why', () => {
+    const findings = found({
+      agents: [
+        agent('silent', { status: 'skipped', problem: 'missing-description', description: null }),
+        agent('a:b', { status: 'skipped', problem: 'invalid-name' }),
+        agent('torn', { status: 'skipped', problem: 'settings-unreadable' }),
+        agent('huge', { status: 'unknown', problem: 'over-limit' }),
+        agent('fine')
+      ]
+    })
+    expect(
+      findings.map((finding) => [finding.resourceName, finding.ruleId, finding.severity])
+    ).toEqual([
+      ['a:b', 'agent-skipped', 'error'],
+      ['silent', 'agent-skipped', 'error'],
+      ['torn', 'agent-skipped', 'error']
+    ])
+    expect(findings[1]).toMatchObject({
+      details: ['It has no description. (/home/a/.claude/agents/silent.md)'],
+      target: { kind: 'resource', ref: { kind: 'agent' } },
+      coverage: 'checked'
+    })
+  })
+
+  it('warns once when one folder gives two agents the same name', () => {
+    const nested = agent('review', { source_path: '/home/a/.claude/agents/deep/other.md' })
+    const inProject = agent('review', {
+      scope: 'project',
+      project_path: '/repo',
+      source_path: '/repo/.claude/agents/review.md'
+    })
+    const inPackage = { ...inProject, source_path: '/repo/web/.claude/agents/review.md' }
+    expect(rules({ agents: [agent('review'), inProject, inPackage] })).toEqual([])
+    const [finding, ...rest] = found({ agents: [agent('review'), nested, inProject] })
+    expect(rest).toEqual([])
+    expect(finding).toMatchObject({ ruleId: 'agent-name-shared', severity: 'warning' })
+    expect(finding.details).toEqual([
+      '/home/a/.claude/agents/deep/other.md',
+      '/home/a/.claude/agents/review.md'
+    ])
+  })
+
+  it('mentions a listed skill it did not find, only after reading every skill', () => {
+    const agents = [
+      agent('review', { skills: ['deploy', 'tidy', 'format:lint', 'web:nested', 'gone'] })
+    ]
+    const skills = [
+      skill(1, 'deploy'),
+      skill(2, 'tidy', { source_type: 'plugin', plugin_name: 'format@market' }),
+      skill(3, 'lint', { source_type: 'plugin', plugin_name: 'format@market' }),
+      skill(4, 'web:nested')
+    ]
+    expect(found({ agents, skills })).toMatchObject([
+      { ruleId: 'agent-skill-not-found', severity: 'info', details: ['gone'] }
+    ])
+    const scan = scanWith(record({ name: 'scanSkills', status: 'partial' }))
+    expect(rules({ agents, skills, scan })).not.toContain('agent-skill-not-found')
+  })
+
+  it('looks for a project’s skills only in that project', () => {
+    const elsewhere = skill(1, 'deploy', { source_type: 'project', project_root: '/other' })
+    const inRepo = (path: string): AgentRow =>
+      agent('review', { scope: 'project', project_path: path, skills: ['deploy'] })
+    expect(rules({ agents: [inRepo('/repo')], skills: [elsewhere] })).toEqual([
+      'agent-skill-not-found'
+    ])
+    expect(rules({ agents: [inRepo('/other')], skills: [elsewhere] })).toEqual([])
+    // A user's agent runs in any project, so a skill in one of them is enough.
+    expect(
+      rules({ agents: [agent('review', { skills: ['deploy'] })], skills: [elsewhere] })
+    ).toEqual([])
+  })
+
+  it('names the settings a plugin’s agent can’t use, while its plugin is on', () => {
+    const agents = [pluginAgent({ fields: ['hooks', 'model', 'permissionMode', 'custom'] })]
+    const on = [plugin('demo', [install({ available_version: null })])]
+    expect(
+      found({ agents, plugins: on }).filter(({ ruleId }) => ruleId !== 'plugin-update')
+    ).toMatchObject([
+      {
+        ruleId: 'agent-settings-ignored',
+        severity: 'info',
+        resourceName: 'helper',
+        details: ['hooks', 'permissionMode']
+      }
+    ])
+    const off = [plugin('demo', [install({ disabled_reason: 'user' as never })])]
+    expect(rules({ agents, plugins: off })).toEqual([])
+    const own = [agent('mine', { fields: ['hooks', 'permissionMode'] })]
+    expect(rules({ agents: own })).toEqual([])
+  })
+
+  it('says when a plugin’s agent loads without its unreadable settings', () => {
+    const agents = [pluginAgent({ problem: 'settings-unreadable', fields: [] })]
+    const plugins = [plugin('demo', [install({ installed_version: '1.2.0' })])]
+    expect(found({ agents, plugins })).toMatchObject([
+      { ruleId: 'agent-settings-ignored', details: ['Its settings block can’t be read.'] }
+    ])
+  })
+
+  it('notes a permission mode or memory value the docs don’t list', () => {
+    const agents = [
+      agent('odd', { permission_mode: 'yolo', memory: 'global' }),
+      agent('fine', { permission_mode: 'manual', memory: 'local' })
+    ]
+    expect(found({ agents })).toMatchObject([
+      {
+        ruleId: 'agent-value-unknown',
+        severity: 'info',
+        details: ['permissionMode: yolo', 'memory: global']
+      }
+    ])
+  })
+
+  it('has its own coverage, which decides when a finding is gone', () => {
+    expect(stateOf({}, 'agents')).toBe('checked')
+    const scan = scanWith(record({ name: 'scanAgents', status: 'partial' }))
+    expect(stateOf({ scan }, 'agents')).toBe('partial')
+    expect(buildHealth(input({ scan })).isSettled('agent-skipped')).toBe(false)
+    expect(buildHealth(input()).isSettled('agent-skipped')).toBe(true)
+    const noSkills = scanWith(record({ name: 'scanSkills', status: 'partial' }))
+    expect(buildHealth(input({ scan: noSkills })).isSettled('agent-skill-not-found')).toBe(false)
+  })
+})
+
 describe('hooks', () => {
   it('gives one finding per rule and file, and opens the panel that lists them', () => {
     const findings = found(
@@ -490,6 +642,7 @@ describe('what was checked', () => {
   it('says so only for a source this launch read completely', () => {
     expect(buildHealth(input()).sources).toEqual([
       { name: 'skills', state: 'checked', checkedAt: SCANNED_AT },
+      { name: 'agents', state: 'checked', checkedAt: SCANNED_AT },
       { name: 'plugins', state: 'checked', checkedAt: SCANNED_AT },
       { name: 'mcp', state: 'checked', checkedAt: SCANNED_AT },
       { name: 'hooks', state: 'checked', checkedAt: SCANNED_AT },

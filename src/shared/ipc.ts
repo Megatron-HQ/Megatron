@@ -25,6 +25,7 @@ export const IPC_CHANNELS = {
   pluginUpdateProgress: 'plugins:updateProgress',
   uninstallPlugin: 'plugins:uninstall',
   listAgents: 'agents:list',
+  revealAgent: 'agents:reveal',
   listMcpServers: 'mcp:list',
   getMcpServerDetail: 'mcp:detail',
   revealMcpSource: 'mcp:revealSource',
