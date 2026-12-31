@@ -81,7 +81,9 @@ Release and updates section here covers their security consequences.
 Inside the config folder Megatron may read `skills/`, `agents/`, `plugins/` and `projects/`, and the
 files `.claude.json`, `settings.json` and `history.jsonl`, without asking. `agents/` was added for
 the agent inventory (#128). It is read-only, only its `.md` files are opened, and neither their
-instructions nor the values of their hooks and MCP servers are stored (`docs/agents.md`).
+instructions nor the values of their hooks and MCP servers are stored (`docs/agents.md`). The window can
+ask for one agent's instructions (256 KiB at most) or to reveal its file, only for a file the last Scan
+found an agent in; the settings block is removed in main, because it can hold credentials.
 
 Tier 1 is one Claude Code config folder. `claude-folder.ts` picks it once at startup and it stays
 fixed for the process; the scan worker receives it in `workerData`. Elsewhere in these docs,

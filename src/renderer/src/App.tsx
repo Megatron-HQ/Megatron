@@ -6,6 +6,7 @@ import { OnboardingDialog } from '@/components/onboarding/OnboardingDialog'
 import { PluginActionToasts, type PluginActionToast } from '@/components/PluginActionToasts'
 import { QuitDialog } from '@/components/QuitDialog'
 import { PluginSidebar } from '@/components/PluginSidebar'
+import { AgentSidebar } from '@/components/AgentSidebar'
 import { McpSidebar } from '@/components/McpSidebar'
 import { McpCheckDialog } from '@/components/McpCheckDialog'
 import { ScreenTransition } from '@/components/ScreenTransition'
@@ -45,6 +46,7 @@ import {
   type PluginContext,
   type PluginFilter
 } from '@/lib/plugin-filter'
+import { agentListRows, matchesAgentFilter, type AgentFilter } from '@/lib/agent-filter'
 import { matchesMcpFilter, type McpFilter } from '@/lib/mcp-filter'
 import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import { matchesFilter, type SourceFilter } from '@/lib/source-filter'
@@ -59,6 +61,8 @@ import { useScreenFocus } from '@/lib/screen-focus'
 import { SkillDetail } from './views/SkillDetail'
 import { SkillInventory } from './views/SkillInventory'
 import { SkillFileViewer } from './views/SkillFileViewer'
+import { AgentDetail } from './views/AgentDetail'
+import { AgentInventory } from './views/AgentInventory'
 import { PluginDetail } from './views/PluginDetail'
 import { PluginInventory } from './views/PluginInventory'
 import { McpDetail } from './views/McpDetail'
@@ -88,6 +92,7 @@ type View =
 type PluginView =
   { kind: 'list' } | { kind: 'detail'; name: string; marketplace: string; context?: PluginContext }
 type McpView = { kind: 'list' } | { kind: 'detail'; id: string }
+type AgentView = { kind: 'list' } | { kind: 'detail'; key: string }
 // Where Back leads from a detail page: its own list, the Overview or Usage panel that opened it, or
 // that panel's invocation dialog.
 type BackTarget = 'inventory' | 'overview' | 'usage' | 'usage-dialog'
@@ -123,6 +128,9 @@ function App(): React.JSX.Element {
   const [pluginFilter, setPluginFilter] = useState<PluginFilter>({ kind: 'all' })
   const [skillExpandedProjects, setSkillExpandedProjects] = useState(() => new Set(['$projects']))
   const [pluginExpandedProjects, setPluginExpandedProjects] = useState(() => new Set(['$projects']))
+  const [agentView, setAgentView] = useState<AgentView>({ kind: 'list' })
+  const [agentFilter, setAgentFilter] = useState<AgentFilter>({ kind: 'all' })
+  const [agentExpandedProjects, setAgentExpandedProjects] = useState(() => new Set(['$projects']))
   const [mcpView, setMcpView] = useState<McpView>({ kind: 'list' })
   const [mcpFilter, setMcpFilter] = useState<McpFilter>({ kind: 'all' })
   const [mcpAddOpen, setMcpAddOpen] = useState(false)
@@ -148,6 +156,7 @@ function App(): React.JSX.Element {
     useState<SkillInvocationSelection | null>(null)
   const [skillInvocationOpen, setSkillInvocationOpen] = useState(false)
   const [skillBackTarget, setSkillBackTarget] = useState<BackTarget>('inventory')
+  const [agentBackTarget, setAgentBackTarget] = useState<BackTarget>('inventory')
   const [mcpBackTarget, setMcpBackTarget] = useState<BackTarget>('inventory')
   const [pluginBackTarget, setPluginBackTarget] = useState<BackTarget>('inventory')
   const [configPanel, setConfigPanel] = useState<ConfigPanel>('settings')
@@ -161,6 +170,7 @@ function App(): React.JSX.Element {
   // Only Back sets these; a filter or section change clears them, so every other route to a list
   // starts at row 0.
   const [returnSkillId, setReturnSkillId] = useState<number | null>(null)
+  const [returnAgentKey, setReturnAgentKey] = useState<string | null>(null)
   const [returnPluginKey, setReturnPluginKey] = useState<string | null>(null)
   const [returnMcpId, setReturnMcpId] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -219,6 +229,22 @@ function App(): React.JSX.Element {
   } = useQuery({
     queryKey: ['plugins'],
     queryFn: () => window.api.listPlugins()
+  })
+
+  const {
+    data: agentsData,
+    isPending: agentsPending,
+    isError: agentsError,
+    refetch: retryAgents
+  } = useQuery({
+    queryKey: ['agents'],
+    queryFn: () => window.api.listAgents()
+  })
+  // Reads every known run, so only while the section or its sidebar can show.
+  const { data: agentActivity, isError: agentActivityError } = useQuery({
+    queryKey: ['agent-activity'],
+    queryFn: () => window.api.getAgentActivity(),
+    enabled: section === 'agents'
   })
 
   const {
@@ -387,6 +413,11 @@ function App(): React.JSX.Element {
     return [...paths.values()].sort((first, second) => first.localeCompare(second))
   }, [folders, projectCatalog, projectAvailability, selectedMcpProject])
   const plugins = useMemo(() => pluginsData ?? [], [pluginsData])
+  const agents = useMemo(() => agentsData ?? [], [agentsData])
+  const agentRows = useMemo(
+    () => agentListRows(agents, agentActivity, plugins),
+    [agents, agentActivity, plugins]
+  )
   const mcpServers = useMemo(() => mcpData?.servers ?? [], [mcpData])
   const projectLabels = useMemo(
     () =>
@@ -395,12 +426,13 @@ function App(): React.JSX.Element {
           .filter((project) => project.kind === 'repository')
           .map((project) => project.path),
         ...skills.flatMap((skill) => (skill.project_root ? [skill.project_root] : [])),
+        ...agents.flatMap((agent) => (agent.project_path ? [agent.project_path] : [])),
         ...plugins.flatMap((plugin) =>
           plugin.installs.flatMap((install) => (install.project_path ? [install.project_path] : []))
         ),
         ...mcpServers.flatMap((server) => server.projectPaths)
       ]),
-    [projectCatalog, skills, plugins, mcpServers]
+    [projectCatalog, skills, agents, plugins, mcpServers]
   )
   const scanComplete = data?.scanComplete ?? false
   const resolveProjectLabel = useMemo(
@@ -483,6 +515,30 @@ function App(): React.JSX.Element {
     [mcpServers, mcpFilter]
   )
 
+  const filteredAgents = useMemo(
+    () => agentRows.filter((row) => matchesAgentFilter(row, agentFilter)),
+    [agentRows, agentFilter]
+  )
+
+  function handleAgentFilterChange(next: AgentFilter): void {
+    setReturnAgentKey(null)
+    setAgentView({ kind: 'list' })
+    setAgentFilter(next)
+    setFilterPicks((picks) => picks + 1)
+  }
+
+  function openAgentDetail(key: string, backTarget: BackTarget): void {
+    setAgentBackTarget(backTarget)
+    setReturnAgentKey(null)
+    setAgentView({ kind: 'detail', key })
+  }
+
+  function leaveAgentDetail(): void {
+    setAgentView({ kind: 'list' })
+    if (agentBackTarget === 'overview') return returnToOverview()
+    if (agentView.kind === 'detail') setReturnAgentKey(agentView.key)
+  }
+
   function handleMcpFilterChange(next: McpFilter): void {
     setReturnMcpId(null)
     setMcpView({ kind: 'list' })
@@ -547,6 +603,11 @@ function App(): React.JSX.Element {
         setFilter({ kind: 'all' })
         openDetail(target.skillId, backTarget)
         break
+      case 'agent':
+        handleSectionChange('agents')
+        setAgentFilter({ kind: 'all' })
+        openAgentDetail(target.key, backTarget)
+        break
       case 'plugin':
         handleSectionChange('plugins')
         setPluginFilter({ kind: 'all' })
@@ -560,6 +621,7 @@ function App(): React.JSX.Element {
       case 'section':
         handleSectionChange(target.section)
         if (target.section === 'skills') setView({ kind: 'list' })
+        if (target.section === 'agents') setAgentView({ kind: 'list' })
         if (target.section === 'plugins') setPluginView({ kind: 'list' })
         if (target.section === 'mcp') setMcpView({ kind: 'list' })
         break
@@ -575,10 +637,9 @@ function App(): React.JSX.Element {
 
   // False when what the finding is about has gone since.
   async function openFinding({ id, target }: HealthFinding): Promise<boolean> {
-    if (target.kind === 'agent-file') return window.api.revealAgent(target.path)
     const destination =
       target.kind === 'resource'
-        ? navigationTargetFor(target.ref, { skills, plugins, mcpServers })
+        ? navigationTargetFor(target.ref, { skills, agents, plugins, mcpServers })
         : target
     if (destination === null) return false
     setOpenedFindingId(id)
@@ -615,6 +676,7 @@ function App(): React.JSX.Element {
 
   function handleSectionChange(next: AppSection): void {
     setReturnSkillId(null)
+    setReturnAgentKey(null)
     setReturnPluginKey(null)
     setReturnMcpId(null)
     setReturnFindingId(null)
@@ -726,6 +788,7 @@ function App(): React.JSX.Element {
     const remaining = await window.api.revokeAllowedPath(path)
     await queryClient.cancelQueries({ queryKey: ['folders'] })
     queryClient.setQueryData(['folders'], remaining)
+    void queryClient.invalidateQueries({ queryKey: ['agents'] })
     // Sidebar filters snap to a remaining row on their own once the tree rebuilds.
     const covered = (selectedPath: string): boolean =>
       remaining.some((folder) => isWithinProjectPath(selectedPath, folder.path))
@@ -809,6 +872,19 @@ function App(): React.JSX.Element {
         setExpandedProjects={setSkillExpandedProjects}
         onHideProject={handleHideProjectFromSidebar}
       />
+    ) : target === 'agents' ? (
+      <AgentSidebar
+        agents={agentRows}
+        folders={folders}
+        projectCatalog={projectCatalog}
+        home={home}
+        expandedProjects={agentExpandedProjects}
+        setExpandedProjects={setAgentExpandedProjects}
+        filter={agentFilter}
+        onFilterChange={pickIn(target, handleAgentFilterChange)}
+        onFilterSnap={setAgentFilter}
+        onHideProject={handleHideProjectFromSidebar}
+      />
     ) : target === 'plugins' ? (
       <PluginSidebar
         plugins={plugins}
@@ -857,6 +933,7 @@ function App(): React.JSX.Element {
         onLevelChange={setHealthLevel}
         counts={[
           { section: 'skills', label: 'Skills', count: data ? skills.length : null },
+          { section: 'agents', label: 'Agents', count: agentsData ? agentRows.length : null },
           { section: 'plugins', label: 'Plugins', count: pluginsData ? plugins.length : null },
           { section: 'mcp', label: 'MCP servers', count: mcpData ? mcpServers.length : null }
         ]}
@@ -922,6 +999,50 @@ function App(): React.JSX.Element {
           onGrantFolder={handleAddFolders}
           onHideFolder={handleHideFolder}
           restoreFocusId={returnSkillId}
+        />
+      )
+    ) : section === 'agents' ? (
+      agentView.kind === 'detail' ? (
+        <AgentDetail
+          agentKey={agentView.key}
+          row={agentRows.find((row) => row.key === agentView.key)}
+          loading={agentsPending}
+          onBack={leaveAgentDetail}
+          onOpenPlugin={(name, marketplace) => openTarget({ kind: 'plugin', name, marketplace })}
+        />
+      ) : agentsError ? (
+        <div
+          role="alert"
+          className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground"
+        >
+          <p>Could not load agents.</p>
+          <button
+            type="button"
+            className="rounded-[2px] underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => void retryAgents()}
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <AgentInventory
+          availability={
+            agentFilter.kind === 'projects' && agentFilter.projectPath
+              ? projectAvailability(agentFilter.projectPath)
+              : undefined
+          }
+          agents={filteredAgents}
+          others={agentFilter.kind === 'all' ? (agentActivity?.others ?? []) : []}
+          loading={agentsPending || (!agents.length && !scanComplete)}
+          activityFailed={agentActivityError}
+          filter={agentFilter}
+          runsSince={agentActivity?.runsSince ?? null}
+          onSelect={(key) => openAgentDetail(key, 'inventory')}
+          onOpenSearch={() => setPaletteOpen(true)}
+          onAddFolders={handleAddFolders}
+          onHideFolder={handleHideFolder}
+          onManageFolders={manageFolders}
+          restoreFocusKey={returnAgentKey}
         />
       )
     ) : section === 'plugins' ? (
@@ -1079,11 +1200,15 @@ function App(): React.JSX.Element {
                 key: `plugins:detail:${pluginRowKey(pluginView.name, pluginView.marketplace, pluginView.context ?? { kind: 'all' })}`,
                 depth: 1
               }
-          : section === 'mcp'
-            ? mcpView.kind === 'list'
-              ? { key: 'mcp:list', depth: 0 }
-              : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
-            : { key: section, depth: 0 }
+          : section === 'agents'
+            ? agentView.kind === 'list'
+              ? { key: 'agents:list', depth: 0 }
+              : { key: `agents:detail:${agentView.key}`, depth: 1 }
+            : section === 'mcp'
+              ? mcpView.kind === 'list'
+                ? { key: 'mcp:list', depth: 0 }
+                : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
+              : { key: section, depth: 0 }
   useScreenFocus(`${screen.key} ${filterPicks}`)
 
   const shell = (
@@ -1155,6 +1280,7 @@ function App(): React.JSX.Element {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         skills={skills}
+        agents={agentRows}
         plugins={plugins}
         mcpServers={mcpServers}
         onOpenTarget={openTarget}

@@ -17,6 +17,7 @@ const QUERY_LABELS = {
   usageCalendar: 'Usage calendar',
   usageMcp: 'Usage of MCP servers',
   agentActivity: 'Agent runs matched to agents',
+  agentDetail: 'One agent’s runs and tokens',
   mcpList: 'MCP servers list',
   pluginsList: 'Plugins list',
   projectMatching: 'Project matching',

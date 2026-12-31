@@ -341,12 +341,7 @@ function FindingRow({
   const { resource, resourceName, scope, target, details, moreDetails } = finding
   const subject = findingSubject(finding)
   const count = details.length + moreDetails
-  const openLabel =
-    target.kind === 'settings'
-      ? 'Open Settings'
-      : target.kind === 'agent-file'
-        ? 'Reveal file'
-        : 'Open'
+  const openLabel = target.kind === 'settings' ? 'Open Settings' : 'Open'
   // A plugin's hook opens the Hooks panel, not the plugin.
   const openName =
     target.kind === 'hooks' && subject

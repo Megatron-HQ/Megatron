@@ -243,3 +243,15 @@ export function parsePluginAgentFile(content: string, fileName: string): AgentDe
   const isUsable = name !== null && name.length <= MAX_AGENT_NAME_CHARS
   return definition(isUsable ? name : fileName, settings.values, 'loaded', null)
 }
+
+// What the agent is told, without its settings, which can hold credentials. Null when the settings
+// have no end, so nothing says where the instructions begin.
+export function agentInstructions(content: string): string | null {
+  const text = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  if (!/^---[ \t]*(?:\n|$)/.test(text)) return text
+  const settings = extractFrontmatterBlock(text)
+  if (settings === null) return null
+  const closing = text.indexOf('\n---', text.indexOf('\n') + settings.length)
+  const nextLine = text.indexOf('\n', closing + 1)
+  return nextLine === -1 ? '' : text.slice(nextLine + 1)
+}

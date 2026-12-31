@@ -34,8 +34,8 @@ it, with the severity.
 
 ## Opening a finding
 
-A finding opens the screen that shows its subject. An agent has none until #129, so its button reveals
-the file. The main process opens only a file the last Scan found an agent in.
+A finding opens the screen that shows its subject. An agent's page lists its own findings, including
+ones hidden on Overview.
 
 ## Coverage
 

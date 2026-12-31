@@ -34,10 +34,16 @@ const about = (kind, name, projectPath = null) => ({
   target: { kind: 'resource', ref: { kind, key: `fixture-${name}` } }
 })
 
-const aboutAgent = (name, projectPath = null) => ({
-  ...about('agent', name, projectPath),
-  target: { kind: 'agent-file', path: `/fixture/${name}.md` }
-})
+// Keyed like the agents in agents-fixture.mjs, so their pages show these findings too.
+const agentKey = (name, projectPath) => {
+  const home = WINDOWS ? 'C:\\Fixture' : '/Users/fixture'
+  const path = [projectPath ?? home, '.claude', 'agents', `${name}.md`].join(WINDOWS ? '\\' : '/')
+  return `${projectPath ? 'project' : 'user'}:${WINDOWS ? path.replaceAll('\\', '/').toLowerCase() : path}`
+}
+const aboutAgent = (name, projectPath = null) => {
+  const ref = { kind: 'agent', key: agentKey(name, projectPath) }
+  return { ...about('agent', name, projectPath), resource: ref, target: { kind: 'resource', ref } }
+}
 
 const FINDINGS = [
   finding(1, {

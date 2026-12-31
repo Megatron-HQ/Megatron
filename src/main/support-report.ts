@@ -362,6 +362,7 @@ function archiveLines(archive: ArchiveContents): string[] {
     `Responses: ${count(archive.responses)}`,
     `Skill uses: ${count(archive.skillUses)}`,
     `MCP calls: ${count(archive.mcpCalls)}`,
+    `Agent runs: ${count(archive.agentRuns)}`,
     `Activity: ${firstActivityAt === null ? 'none' : `${day(firstActivityAt)} to ${day(lastActivityAt)}`}`,
     `Prompt coverage: ${coverageText(archive.promptCoverage)}`,
     `Transcript coverage: ${coverageText(archive.transcriptCoverage)}`

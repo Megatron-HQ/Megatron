@@ -68,7 +68,8 @@ function BackupFacts({ summary }: { summary: ArchiveSummary }): React.JSX.Elemen
     ['Sessions', summary.sessions.toLocaleString()],
     ['Responses', summary.responses.toLocaleString()],
     ['Skill uses', summary.skillUses.toLocaleString()],
-    ['MCP calls', summary.mcpCalls.toLocaleString()]
+    ['MCP calls', summary.mcpCalls.toLocaleString()],
+    ['Agent runs', summary.agentRuns.toLocaleString()]
   ]
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md border border-border p-3 text-sm">

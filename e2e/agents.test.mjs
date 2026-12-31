@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { e2eTest, readJson, waitUntil } from './harness.mjs'
-import { button, openSection, text } from './screen.mjs'
+import { button, openRow, openSection, row, text } from './screen.mjs'
+import { writeAgentRuns } from './usage-fixture.mjs'
 
 const SECRET = 'SENTINEL-agent-secret'
 const INSTRUCTIONS = 'SENTINEL-agent-instructions'
@@ -104,8 +105,10 @@ e2eTest(
     await session.scansSettled()
     await openSection(window, 'Overview')
     await text(window, 'Claude Code skips this agent').waitFor()
-    await button(window, 'Reveal file silent').click()
     const silent = join(fixture.config, 'agents', 'silent.md')
+    await button(window, 'Open silent').click()
+    await window.getByRole('heading', { name: 'silent', exact: true }).waitFor()
+    await button(window, `Reveal file ${silent}`).click()
     let opened = []
     await waitUntil(async () => {
       opened = await session.externalOpens()
@@ -115,6 +118,13 @@ e2eTest(
     // Only an agent's file.
     const other = join(fixture.config, 'settings.json')
     assert.equal(await window.evaluate((path) => window.api.revealAgent(path), other), false)
+    assert.deepEqual(
+      await window.evaluate((path) => window.api.getAgentInstructions(path), other),
+      { status: 'missing' }
+    )
+    // Back returns to the finding it came from.
+    await button(window, 'Back').click()
+    await text(window, 'Claude Code skips this agent').waitFor()
 
     const hooksIn = async (project) => {
       const { report } = await window.evaluate((path) => window.api.inspectHooks(path), project)
@@ -129,6 +139,60 @@ e2eTest(
 
     rmSync(silent)
     await text(window, 'Claude Code skips this agent').waitFor({ state: 'detached' })
+    assert.deepEqual(fixture.cliCalls(), [])
+  }
+)
+
+e2eTest(
+  'shows what an agent is told and how often it ran, and never its secrets',
+  {
+    prepare: (fixture) => {
+      writeAgent(
+        join(fixture.config, 'agents', 'review.md'),
+        'name: review',
+        'description: Reviews a change',
+        'tools: Read, Grep',
+        `mcpServers: { db: { env: { KEY: ${SECRET} } } }`
+      )
+      writeAgent(join(fixture.config, 'agents', 'idle.md'), 'name: idle', 'description: ok')
+      writeAgentRuns(fixture, ['review', 'review', 'Explore', 'long-gone'])
+    }
+  },
+  async (session) => {
+    const { window, fixture } = session
+    await session.scansSettled()
+    await openSection(window, 'Agents')
+    await row(window, 'review').getByText('2', { exact: true }).waitFor()
+    const others = window.getByLabel('Other agents that ran')
+    await others.getByText('Built into Claude Code', { exact: true }).waitFor()
+    await others.getByText('File not found', { exact: true }).waitFor()
+
+    await openRow(window, 'Agents', 'review')
+    await text(window, INSTRUCTIONS).waitFor()
+    // Two runs of one 150-token reply each.
+    await text(window, '300').waitFor()
+    await window.getByLabel('Latest runs').getByText('50 tok', { exact: true }).first().waitFor()
+    const page = await window.locator('body').innerText()
+    assert.ok(page.includes('mcpServers'))
+    assert.ok(!page.includes(SECRET))
+    assert.ok(!page.includes('SENTINEL-agent-task'))
+
+    await button(window, 'Back').click()
+    await waitUntil(
+      () =>
+        row(window, 'review').evaluate(
+          (element) => element === element.ownerDocument.activeElement
+        ),
+      'Back to return to the agent’s row'
+    )
+
+    // Search opens the page too, and a deleted file leaves it with nothing to show.
+    await window.keyboard.press('ControlOrMeta+k')
+    await window.getByRole('dialog').getByRole('combobox').fill('idle')
+    await window.getByRole('option', { name: /idle/ }).click()
+    await window.getByRole('heading', { name: 'idle', exact: true }).waitFor()
+    rmSync(join(fixture.config, 'agents', 'idle.md'))
+    await text(window, 'Agent not found').waitFor()
     assert.deepEqual(fixture.cliCalls(), [])
   }
 )

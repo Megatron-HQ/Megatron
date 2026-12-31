@@ -41,6 +41,10 @@ export function skillTitleGlideId(skillId: number): string {
   return `skill-title:${skillId}`
 }
 
+export function agentTitleGlideId(key: string): string {
+  return `agent-title:${key}`
+}
+
 export function pluginTitleGlideId(rowKey: string): string {
   return `plugin-title:${rowKey}`
 }

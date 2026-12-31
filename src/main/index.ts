@@ -58,6 +58,7 @@ import { createSupportReport } from './support-report-service'
 import { createProblemLog } from './problem-log'
 import { createScanRecord } from './scan-record'
 import { probeClaudeCli } from './claude-probe'
+import { readAgentInstructions } from './agent-instructions'
 import { deleteUnreadableAgents, isAgentFile, listAgents } from './db/agents'
 import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
@@ -186,6 +187,7 @@ import {
   GRANT_GUIDANCE,
   IPC_CHANNELS,
   INVOCATION_PAGE_SIZE,
+  type AgentInstructions,
   type AppSection,
   type GrantChangeResult,
   type McpAddResult,
@@ -1060,6 +1062,15 @@ app.whenReady().then(() => {
     shell.showItemInFolder(path)
     return true
   })
+  secureIpc.handle(IPC_CHANNELS.agentActivity, () =>
+    readUsage({ read: 'agent-activity', identity: projectIdentity.snapshot() })
+  )
+  secureIpc.handle(IPC_CHANNELS.agentRunDetail, (_event, key: string) =>
+    readUsage({ read: 'agent-run-detail', key, identity: projectIdentity.snapshot() })
+  )
+  secureIpc.handle(IPC_CHANNELS.agentInstructions, (_event, path: string): AgentInstructions =>
+    isAgentFile(getDb(), path) ? readAgentInstructions(path) : { status: 'missing' }
+  )
   secureIpc.handle(IPC_CHANNELS.listPlugins, () => listPlugins(getDb()))
 
   secureIpc.handle(IPC_CHANNELS.getPluginDetail, (_event, name: string, marketplace: string) =>

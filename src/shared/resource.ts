@@ -9,7 +9,7 @@ import type {
   PluginRow,
   SkillRow
 } from './ipc'
-import { normalizeProjectPath } from './project-path'
+import { isWithinProjectPath, normalizeProjectPath } from './project-path'
 
 // What skills, plugins and MCP servers have in common, and how to add another type:
 // docs/data-model.md, Resource contract.
@@ -89,6 +89,18 @@ export function agentRef(
 }
 
 // The folder whose `.claude/agents/` holds a project agent, whichever subfolder of it the file is in.
+// Each version of a plugin has its own folder, and only some may be on.
+export function isInPluginInUse(path: string, plugins: PluginRow[]): boolean {
+  return plugins.some(({ installs }) =>
+    installs.some(
+      (install) =>
+        install.disabled_reason === null &&
+        !install.project_missing &&
+        isWithinProjectPath(path, install.install_path)
+    )
+  )
+}
+
 export function agentProjectFolder({ source_path: path }: Pick<AgentRow, 'source_path'>): string {
   const normalized = normalizeProjectPath(path)
   return normalized.slice(0, normalized.lastIndexOf('/.claude/agents/'))

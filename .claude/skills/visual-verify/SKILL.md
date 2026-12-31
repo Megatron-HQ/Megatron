@@ -48,6 +48,7 @@ files to screens:
 | `components/PluginBadges.tsx`                                                              | `plugin-inventory,plugin-detail` |
 | `views/McpInventory.tsx`, `components/McpSidebar.tsx`, `components/McpBadges.tsx`          | `mcp-inventory`                  |
 | `views/McpDetail.tsx`                                                                      | `mcp-detail`                     |
+| `views/AgentInventory.tsx`, `views/AgentDetail.tsx`, `components/Agent*.tsx`               | `agents`                         |
 | `views/OverviewView.tsx`, `components/OverviewSidebar.tsx`, `lib/health-view.ts`           | `overview`                       |
 | `views/ConfigurationView.tsx`, `components/ConfigurationSidebar.tsx`, `lib/config-view.ts` | `configuration`                  |
 | `views/UsageView.tsx`, `components/usage/**`, `components/UsageSidebar.tsx`                | `usage`                          |

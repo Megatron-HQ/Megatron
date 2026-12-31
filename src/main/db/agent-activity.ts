@@ -1,10 +1,18 @@
 import type Database from 'better-sqlite3'
-import type { AgentRow } from '../../shared/ipc'
+import type {
+  AgentActivity,
+  AgentActivityList,
+  AgentRow,
+  AgentRunDetail,
+  AgentTally,
+  OtherAgentActivity
+} from '../../shared/ipc'
 import type { ProjectIdentity } from '../../shared/project-identity'
 import { isWithinProjectPath } from '../../shared/project-path'
 import { agentProjectFolder, agentRef } from '../../shared/resource'
+import { groupProjectCounts } from '../../shared/usage-projects'
 import { listAgents } from './agents'
-import { agentRunsSince, knownSubagentRunsSql } from './known-calls'
+import { agentRunsSince, knownAgentResponsesSql, knownSubagentRunsSql } from './known-calls'
 
 // Which definition each agent run belongs to (docs/agents.md, Activity). Worked out when read, from
 // the name Claude Code recorded: a file can be renamed, moved or deleted after it ran.
@@ -26,28 +34,7 @@ type RunOwner =
   // More than one agent fits, and nothing recorded says which ran.
   | { kind: 'ambiguous'; candidates: string[] }
 
-interface AgentTally {
-  runs: number
-  sessions: number
-  lastRunAt: string
-}
-
-export interface AgentActivity extends AgentTally {
-  key: string // agentRef
-}
-
-export interface OtherAgentActivity extends AgentTally {
-  kind: Exclude<RunOwner['kind'], 'agent'>
-  name: string
-  candidates: string[] // agentRef keys, for 'ambiguous' only
-}
-
-export interface AgentActivityList {
-  // Since when every run is counted; earlier known runs are included too.
-  runsSince: string | null
-  agents: AgentActivity[]
-  others: OtherAgentActivity[]
-}
+const MAX_RECENT_RUNS = 10
 
 // Only for a run whose transcript doesn't say. A name missing here reads as unknown.
 const BUILT_IN_AGENTS = new Set(['general-purpose', 'Explore', 'Plan', 'web-fetch'])
@@ -113,16 +100,20 @@ function tally(runs: AgentRun[]): AgentTally {
   }
 }
 
-export function listAgentActivity(
-  db: Database.Database,
-  identity: ProjectIdentity
-): AgentActivityList {
+interface RunGroup {
+  owner: RunOwner
+  name: string
+  runs: AgentRun[]
+}
+
+// The known runs, one group for each agent, and one for each other name.
+function groupRuns(db: Database.Database, identity: ProjectIdentity): RunGroup[] {
   const agentsByName = new Map<string, AgentRow[]>()
   for (const agent of listAgents(db)) {
     const name = calledName(agent)
     agentsByName.set(name, [...(agentsByName.get(name) ?? []), agent])
   }
-  const groups = new Map<string, { owner: RunOwner; name: string; runs: AgentRun[] }>()
+  const groups = new Map<string, RunGroup>()
   const runs = db
     .prepare(
       `SELECT agent_id, session_id, project, cwd, agent_name, is_built_in, started_at
@@ -136,18 +127,83 @@ export function listAgentActivity(
     group.runs.push(run)
     groups.set(groupKey, group)
   }
+  return [...groups.values()]
+}
 
+export function listAgentActivity(
+  db: Database.Database,
+  identity: ProjectIdentity
+): AgentActivityList {
   const agents: AgentActivity[] = []
   const others: OtherAgentActivity[] = []
-  for (const { owner, name, runs: owned } of groups.values()) {
-    if (owner.kind === 'agent') agents.push({ key: owner.key, ...tally(owned) })
+  for (const { owner, name, runs } of groupRuns(db, identity)) {
+    if (owner.kind === 'agent') agents.push({ key: owner.key, ...tally(runs) })
     else
       others.push({
         kind: owner.kind,
         name,
         candidates: owner.kind === 'ambiguous' ? owner.candidates : [],
-        ...tally(owned)
+        ...tally(runs)
       })
   }
   return { runsSince: agentRunsSince(db), agents, others }
+}
+
+type RunTokens = Omit<NonNullable<AgentRunDetail['tokens']>, 'runs'>
+
+function tokensByRun(db: Database.Database, runs: AgentRun[]): Map<string, RunTokens> {
+  const rows = db
+    .prepare(
+      `SELECT agent_id AS id, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+              SUM(cache_read_tokens) AS cacheRead, SUM(cache_creation_tokens) AS cacheCreation
+       FROM ${knownAgentResponsesSql(db)} r
+       WHERE agent_id IN (SELECT value FROM json_each(?)) GROUP BY agent_id`
+    )
+    .all(JSON.stringify(runs.map((run) => run.agent_id))) as ({ id: string } & RunTokens)[]
+  return new Map(rows.map(({ id, ...tokens }) => [id, tokens]))
+}
+
+function totalTokens(tokens: RunTokens[]): AgentRunDetail['tokens'] {
+  if (tokens.length === 0) return null
+  const sum = (kind: keyof RunTokens): number => tokens.reduce((total, run) => total + run[kind], 0)
+  return {
+    runs: tokens.length,
+    input: sum('input'),
+    output: sum('output'),
+    cacheRead: sum('cacheRead'),
+    cacheCreation: sum('cacheCreation')
+  }
+}
+
+export function getAgentRunDetail(
+  db: Database.Database,
+  identity: ProjectIdentity,
+  key: string
+): AgentRunDetail {
+  const groups = groupRuns(db, identity)
+  const runs = groups.find(({ owner }) => owner.kind === 'agent' && owner.key === key)?.runs ?? []
+  const tokens = tokensByRun(db, runs)
+  const { lastRunAt, ...counts } = tally(runs)
+  return {
+    runsSince: agentRunsSince(db),
+    ...counts,
+    lastRunAt: lastRunAt === '' ? null : lastRunAt,
+    unclearRuns: groups
+      .filter(({ owner }) => owner.kind === 'ambiguous' && owner.candidates.includes(key))
+      .reduce((total, group) => total + group.runs.length, 0),
+    projects: groupProjectCounts(
+      runs.map(({ project }) => ({ project, count: 1 })),
+      identity
+    ),
+    tokens: totalTokens([...tokens.values()]),
+    recent: runs
+      .toSorted((first, second) => (first.started_at < second.started_at ? 1 : -1))
+      .slice(0, MAX_RECENT_RUNS)
+      .map(({ agent_id: id, started_at: startedAt, project }) => ({
+        id,
+        startedAt,
+        project: identity.usageProjectOf(project)?.path ?? project,
+        outputTokens: tokens.get(id)?.output ?? null
+      }))
+  }
 }
