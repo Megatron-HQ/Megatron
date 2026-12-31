@@ -37,16 +37,22 @@ function plugin(name: string, marketplace: string, install: string): void {
   ).run(name, marketplace, install)
 }
 
-function run(name: string, project = '/repo', builtIn: number | null = 0, day = 1): void {
+function run(
+  name: string,
+  project = '/repo',
+  builtIn: number | null = 0,
+  day = 1,
+  cwd: string | null = null
+): void {
   nextRun += 1
   db.prepare(
     `INSERT OR IGNORE INTO sessions_meta (session_id, cwd, started_at, message_count, source_mtime_ms)
      VALUES (?, ?, '2026-12-01T00:00:00.000Z', 1, 1)`
   ).run(project, project)
   db.prepare(
-    `INSERT INTO subagent_runs (agent_id, session_id, agent_name, is_built_in, started_at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(`agent-${nextRun}`, project, name, builtIn, `2026-12-0${day}T09:00:00.000Z`)
+    `INSERT INTO subagent_runs (agent_id, session_id, cwd, agent_name, is_built_in, started_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(`agent-${nextRun}`, project, cwd, name, builtIn, `2026-12-0${day}T09:00:00.000Z`)
 }
 
 const activity = (
@@ -193,12 +199,31 @@ describe('which agent a run belongs to', () => {
     })
   })
 
-  it('knows the common built-in agents when Claude Code did not record it', () => {
+  it('never calls a file gone when Claude Code did not record whether the agent was built in', () => {
     run('general-purpose', '/repo', null)
-    run('mine', '/repo', null)
+    run('statusline-setup', '/repo', null)
     expect(activity().others).toEqual([
       ['built-in', 'general-purpose', 1],
-      ['no-file', 'mine', 1]
+      ['unknown', 'statusline-setup', 1]
     ])
+  })
+
+  describe('in a session that moved to another folder', () => {
+    const [first, second] = ['/one', '/two'].map((root) => `${root}/.claude/agents/r.md`)
+
+    it('uses the folder that has the agent when only one does', () => {
+      agent(second, 'reviewer', { scope: 'project' })
+      run('reviewer', '/one', 0, 1, '/two')
+      expect(activity().agents).toEqual({ [`project:${second}`]: 1 })
+    })
+
+    it('says it can’t tell when both do', () => {
+      agent(first, 'reviewer', { scope: 'project' })
+      agent(second, 'reviewer', { scope: 'project' })
+      run('reviewer', '/one', 0, 1, '/two')
+      expect(listAgentActivity(db, noLinks).others).toMatchObject([
+        { kind: 'ambiguous', candidates: [`project:${first}`, `project:${second}`], runs: 1 }
+      ])
+    })
   })
 })

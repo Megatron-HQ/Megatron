@@ -145,7 +145,7 @@ function assertArchiveShape(shape: Shape, known: Shape): void {
 
 const isYesOrNo = (column: Column): boolean => /^(is|has)_/.test(column.name)
 
-function isUsable(value: unknown, column: Column): boolean {
+function isUsable(value: unknown, column: Column, table: string): boolean {
   if (value === null) return column.notnull === 0 && column.pk === 0
   if (isYesOrNo(column)) return value === 0 || value === 1
   if (column.type === 'INTEGER') return Number.isSafeInteger(value) && (value as number) >= 0
@@ -153,7 +153,8 @@ function isUsable(value: unknown, column: Column): boolean {
     return typeof value === 'number' && value >= 0 && value <= MAX_SAFE_COST_USD
   if (typeof value !== 'string') return false
   // A Scan stores a session's own start as it finds it, and nothing compares it.
-  return !column.name.endsWith('_at') || column.name === 'started_at'
+  return !column.name.endsWith('_at') ||
+    (table === 'history_sessions' && column.name === 'started_at')
     ? true
     : Number.isFinite(Date.parse(value))
 }
@@ -170,7 +171,7 @@ function assertUsableValues(database: Database.Database, shape: Shape, known: Sh
       .prepare(`SELECT ${names.join()} FROM ${table}`)
       .raw()
       .iterate() as Iterable<unknown[]>) {
-      const bad = readable.find((column, index) => !isUsable(row[index], column))
+      const bad = readable.find((column, index) => !isUsable(row[index], column, table))
       if (bad) throw new ArchiveError('damaged', `Unusable value in ${table}.${bad.name}`)
     }
   }

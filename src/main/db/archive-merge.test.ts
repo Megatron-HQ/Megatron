@@ -218,7 +218,7 @@ describe('combining a backup with the current archive', () => {
     expect(rows(current, 'SELECT agent_id FROM history_subagent_runs')).toHaveLength(1)
   })
 
-  it.each(['history_coverage', 'history_transcript_coverage'])(
+  it.each(['history_coverage', 'history_transcript_coverage', 'history_subagent_coverage'])(
     'joins overlapping %s and keeps a real gap',
     (table) => {
       covered(current, table, '2026-11-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z')

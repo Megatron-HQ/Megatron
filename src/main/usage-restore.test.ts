@@ -292,6 +292,15 @@ describe('checking a chosen file', () => {
       () => edit(chosen, (db) => db.exec("UPDATE history_turns SET invoked_at = 'yesterday'"))
     ],
     [
+      'holds an agent run at a time nothing can read',
+      () =>
+        edit(chosen, (db) =>
+          db.exec(
+            "INSERT INTO history_subagent_runs VALUES ('a', 's', '/r', NULL, 'x', 0, 'unknown')"
+          )
+        )
+    ],
+    [
       'holds bytes where text belongs',
       () => edit(chosen, (db) => db.exec("UPDATE history_turns SET model = x'00ff'"))
     ],

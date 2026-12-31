@@ -118,6 +118,44 @@ export const agentCases: CorpusCase[] = [
     ]
   },
   {
+    name: 'a settings file that arrives after its transcript was read is still used',
+    claudeCode: CURRENT,
+    evidence: { kind: 'hypothetical', note: 'a Scan between the two files being written' },
+    steps: [
+      {
+        files: {
+          'repo/alpha.jsonl': main,
+          'repo/alpha/subagents/agent-1.jsonl': [agent.prompt('a1', 2)],
+          'repo/alpha/subagents/agent-2.jsonl': reviewer,
+          'repo/alpha/subagents/agent-2.meta.json': ['{"agentType": "revi']
+        },
+        expected: expectState({
+          sessions: ['alpha'],
+          agents: ['reviewer unknown agent-2'],
+          turnsByEffort: { high: [3, 0] },
+          archive: { agents: 1 }
+        })
+      },
+      {
+        files: {
+          'repo/alpha/subagents/agent-1.meta.json': [
+            agentMeta('tester', { builtIn: false, toolUseId: 'toolu_2' })
+          ],
+          'repo/alpha/subagents/agent-2.meta.json': reviewerMeta
+        },
+        expected: expectState({
+          sessions: ['alpha'],
+          agents: ['reviewer custom agent-2', 'tester custom agent-1'],
+          turnsByEffort: { high: [3, 0] },
+          archive: {
+            agents: 2,
+            coverage: [['2026-12-02T00:00:00.000Z', '2026-12-02T12:01:00.001Z']]
+          }
+        })
+      }
+    ]
+  },
+  {
     name: 'a run outlives the transcript Claude Code deletes',
     claudeCode: CURRENT,
     evidence: { kind: 'verified', note: 'docs/data-model.md, usage-history.db' },

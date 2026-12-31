@@ -1885,6 +1885,33 @@ describe('scanTranscripts', () => {
     })
   })
 
+  it('reads a session again until the settings file of its agent can be read', () => {
+    const projectDir = join(projectsDir, 'project-a')
+    writeTranscriptFile(projectDir, 'sess-1', [metaLine()])
+    const agentFile = writeSubagentTranscriptFile(projectDir, 'sess-1', 'agent-1', [
+      metaLine({ isSidechain: true })
+    ])
+    const metaFile = agentFile.replace('.jsonl', '.meta.json')
+    writeFileSync(
+      metaFile,
+      JSON.stringify({ agentType: 'Explore', isBuiltIn: true, toolUseId: 'toolu_1' })
+    )
+    const readFile = permissions.readAllowedFile
+    const locked = vi
+      .spyOn(permissions, 'readAllowedFile')
+      .mockImplementation((path, ...rest) =>
+        path === metaFile ? { status: 'unavailable', contents: null } : readFile(path, ...rest)
+      )
+    const runs = (): unknown[] =>
+      db.prepare('SELECT agent_name, is_built_in FROM subagent_runs').all()
+
+    expect(scanTranscripts(db, projectsDir)).toEqual({ status: 'complete' })
+    expect(runs()).toEqual([])
+    locked.mockRestore()
+    scanTranscripts(db, projectsDir)
+    expect(runs()).toEqual([{ agent_name: 'Explore', is_built_in: 1 }])
+  })
+
   it('names a transcript with corrupt cost metadata in a source_invalid issue', () => {
     const file = writeTranscriptFile(join(projectsDir, 'project-a'), 'sess-1', [
       metaLine(),

@@ -4,7 +4,7 @@ import type { ProjectIdentity } from '../../shared/project-identity'
 import { isWithinProjectPath } from '../../shared/project-path'
 import { agentProjectFolder, agentRef } from '../../shared/resource'
 import { listAgents } from './agents'
-import { knownSubagentRunsSql, usageHistorySince } from './known-calls'
+import { agentRunsSince, knownSubagentRunsSql } from './known-calls'
 
 // Which definition each agent run belongs to (docs/agents.md, Activity). Worked out when read, from
 // the name Claude Code recorded: a file can be renamed, moved or deleted after it ran.
@@ -13,6 +13,7 @@ interface AgentRun {
   agent_id: string
   session_id: string
   project: string
+  cwd: string | null
   agent_name: string
   is_built_in: 0 | 1 | null
   started_at: string
@@ -20,7 +21,8 @@ interface AgentRun {
 
 type RunOwner =
   | { kind: 'agent'; key: string }
-  | { kind: 'built-in' | 'no-file' }
+  // 'unknown': no file fits, and whether it was built in wasn't recorded.
+  | { kind: 'built-in' | 'no-file' | 'unknown' }
   // More than one agent fits, and nothing recorded says which ran.
   | { kind: 'ambiguous'; candidates: string[] }
 
@@ -35,7 +37,7 @@ export interface AgentActivity extends AgentTally {
 }
 
 export interface OtherAgentActivity extends AgentTally {
-  kind: 'built-in' | 'no-file' | 'ambiguous'
+  kind: Exclude<RunOwner['kind'], 'agent'>
   name: string
   candidates: string[] // agentRef keys, for 'ambiguous' only
 }
@@ -47,7 +49,7 @@ export interface AgentActivityList {
   others: OtherAgentActivity[]
 }
 
-// Only for a run whose transcript doesn't say. A name missing here reads as having no file.
+// Only for a run whose transcript doesn't say. A name missing here reads as unknown.
 const BUILT_IN_AGENTS = new Set(['general-purpose', 'Explore', 'Plan', 'web-fetch'])
 
 const keysOf = (agents: AgentRow[]): string[] => [
@@ -89,14 +91,18 @@ function ownerOf(run: AgentRun, named: AgentRow[], identity: ProjectIdentity): R
     named.filter(({ status }) => status !== 'skipped'),
     named.filter(({ status }) => status === 'skipped')
   ]) {
-    const [key, ...rest] = keysOf(winningAgents(agents, run.project, identity))
+    // A session can move to another folder, and which of the two its agents came from isn't recorded.
+    const folders = [...new Set([run.project, run.cwd ?? run.project])]
+    const [key, ...rest] = keysOf(
+      folders.flatMap((folder) => winningAgents(agents, folder, identity))
+    )
     if (key === undefined) continue
     return rest.length === 0
       ? { kind: 'agent', key }
       : { kind: 'ambiguous', candidates: [key, ...rest] }
   }
-  const isKnownBuiltIn = run.is_built_in === null && BUILT_IN_AGENTS.has(run.agent_name)
-  return { kind: isKnownBuiltIn ? 'built-in' : 'no-file' }
+  if (run.is_built_in === 0) return { kind: 'no-file' }
+  return { kind: BUILT_IN_AGENTS.has(run.agent_name) ? 'built-in' : 'unknown' }
 }
 
 function tally(runs: AgentRun[]): AgentTally {
@@ -119,7 +125,7 @@ export function listAgentActivity(
   const groups = new Map<string, { owner: RunOwner; name: string; runs: AgentRun[] }>()
   const runs = db
     .prepare(
-      `SELECT agent_id, session_id, project, agent_name, is_built_in, started_at
+      `SELECT agent_id, session_id, project, cwd, agent_name, is_built_in, started_at
        FROM ${knownSubagentRunsSql(db)} r ORDER BY agent_name, started_at`
     )
     .iterate() as Iterable<AgentRun>
@@ -143,5 +149,5 @@ export function listAgentActivity(
         ...tally(owned)
       })
   }
-  return { runsSince: usageHistorySince(db), agents, others }
+  return { runsSince: agentRunsSince(db), agents, others }
 }

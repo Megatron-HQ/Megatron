@@ -26,7 +26,11 @@ import { DERIVED_TABLES, rebuildShares } from '../ingest/usage-shares'
 type Row = Record<string, string | number | null>
 type SessionLinks = Map<string, ArchivedSession>
 
-const COVERAGE_TABLES: CoverageTable[] = ['history_coverage', 'history_transcript_coverage']
+const COVERAGE_TABLES: CoverageTable[] = [
+  'history_coverage',
+  'history_transcript_coverage',
+  'history_subagent_coverage'
+]
 
 const INDEPENDENT_TABLES: { table: string; onConflict: string }[] = [
   { table: 'history_prompts', onConflict: 'copies = MAX(copies, excluded.copies)' },
@@ -53,7 +57,8 @@ const INDEPENDENT_TABLES: { table: string; onConflict: string }[] = [
   },
   {
     table: 'history_subagent_runs',
-    onConflict: 'is_built_in = COALESCE(is_built_in, excluded.is_built_in)'
+    onConflict:
+      'is_built_in = COALESCE(is_built_in, excluded.is_built_in), cwd = COALESCE(cwd, excluded.cwd)'
   }
 ]
 

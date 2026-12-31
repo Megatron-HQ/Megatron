@@ -43,6 +43,7 @@ const COUNT_COLUMN = /(_tokens|_usd)$/
 const TABLES_WITHOUT_HISTORY = [
   'history_coverage',
   'history_transcript_coverage',
+  'history_subagent_coverage',
   'history_plugin_skills'
 ]
 

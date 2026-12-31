@@ -54,11 +54,13 @@ deleted after they ran.
 - **Claude Code's word comes first.** A run it recorded as built in is never credited to a file of the
   same name.
 - **Then its precedence:** the closest project folder around the session's folder (for a worktree, also
-  its main checkout), then the user's. A name with `:` can only be a plugin's.
+  its main checkout), then the user's. A session can move to another folder, and which of the two
+  its agents came from isn't recorded, so when each gives another file the run is ambiguous. A name with `:` can only be a plugin's.
 - **A file Claude Code loads comes before one it skips,** but a skipped one keeps the runs from when it
   worked.
 - **Never guessed.** Two files that fit equally, or one plugin name from two marketplaces, read as
-  ambiguous and name both. A run with no file left reads as that.
+  ambiguous and name both. A run with no file left reads as that, and as
+  unknown when Claude Code didn't record whether the agent was built in.
 - **Accepted:** a file created after a run of the same name gets that run. Nothing recorded tells them
   apart.
 - **Skills that fork are not agent runs.** They count as uses of the skill.

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applySchema } from './schema'
 import { openUsageArchive } from './usage-archive'
 import {
+  agentRunsSince,
   attachUsageArchive,
   hasUsageArchive,
   knownMcpCallsSql,
@@ -294,8 +295,8 @@ describe('agent runs', () => {
   function indexRun(id: string, name: string, builtIn: number | null): void {
     index
       .prepare(
-        `INSERT INTO subagent_runs (agent_id, session_id, agent_name, is_built_in, started_at)
-         VALUES (?, 'live', ?, ?, '2026-11-10T09:00:00.000Z')`
+        `INSERT INTO subagent_runs (agent_id, session_id, cwd, agent_name, is_built_in, started_at)
+         VALUES (?, 'live', '/repo/app', ?, ?, '2026-11-10T09:00:00.000Z')`
       )
       .run(id, name, builtIn)
   }
@@ -310,6 +311,7 @@ describe('agent runs', () => {
   const live = {
     session_id: 'live',
     project: '/repo',
+    cwd: '/repo/app',
     started_at: '2026-11-10T09:00:00.000Z',
     transcript_pruned: 0
   }
@@ -330,6 +332,7 @@ describe('agent runs', () => {
         agent_id: 'a1',
         session_id: 'pruned',
         project: '/old-repo',
+        cwd: null,
         agent_name: 'tester',
         is_built_in: 1,
         started_at: '2026-09-01T09:00:00.000Z',
@@ -338,5 +341,18 @@ describe('agent runs', () => {
       { ...live, agent_id: 'a2', agent_name: 'reviewer', is_built_in: 0 },
       { ...live, agent_id: 'a3', agent_name: 'Explore', is_built_in: 1 }
     ])
+  })
+
+  it('are complete only since they were first kept, not since skill uses were', () => {
+    archive.exec(`
+      INSERT INTO history_transcript_coverage VALUES
+        ('2026-09-01T00:00:00.000Z', '2026-11-10T00:00:00.000Z')`)
+    attachUsageArchive(index, archivePath)
+    expect(agentRunsSince(index)).toBeNull()
+    archive.exec(`
+      INSERT INTO history_subagent_coverage VALUES
+        ('2026-10-11T00:00:00.000Z', '2026-11-10T00:00:00.000Z')`)
+    expect(agentRunsSince(index)).toBe('2026-10-11T00:00:00.000Z')
+    expect(usageHistorySince(index)).toBe('2026-09-01T00:00:00.000Z')
   })
 })

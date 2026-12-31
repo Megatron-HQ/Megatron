@@ -64,6 +64,7 @@ export interface McpToolCall {
 export interface SubagentRun {
   agent_id: string
   session_id: string
+  cwd: string | null
   agent_name: string
   is_built_in: 0 | 1 | null
   started_at: string
@@ -613,11 +614,17 @@ interface SubagentMeta {
 
 const MAX_SUBAGENT_META_BYTES = 256 * 1024
 
+const subagentMetaPath = (transcriptPath: string): string =>
+  `${transcriptPath.slice(0, -'.jsonl'.length)}.meta.json`
+
 // Null for a file that is missing or damaged. That is no reason to distrust the transcript beside
-// it, whose replies name the agent as well.
-function readSubagentMeta(transcriptPath: string): SubagentMeta | null {
-  const path = `${transcriptPath.slice(0, -'.jsonl'.length)}.meta.json`
-  const { contents } = readAllowedFile(path, MAX_SUBAGENT_META_BYTES)
+// it, whose replies name the agent as well. 'unavailable' when it may be readable next time.
+function readSubagentMeta(transcriptPath: string): SubagentMeta | null | 'unavailable' {
+  const { status, contents } = readAllowedFile(
+    subagentMetaPath(transcriptPath),
+    MAX_SUBAGENT_META_BYTES
+  )
+  if (status === 'unavailable') return status
   if (contents === null) return null
   let meta: unknown
   try {
@@ -654,9 +661,13 @@ function extractSubagentRun(
     .map((record) => normalizeTranscriptTimestamp(record?.timestamp))
     .find((timestamp) => timestamp !== null)
   if (startedAt === undefined || startedAt === null) return null
+  const cwd = [reply, ...records]
+    .map((record) => record?.cwd)
+    .find((path) => typeof path === 'string')
   return {
     agent_id: agentId,
     session_id: sessionId,
+    cwd: (cwd as string | undefined) ?? null,
     agent_name: name,
     is_built_in: meta?.agentName === name ? meta.isBuiltIn : null,
     started_at: startedAt
@@ -721,6 +732,7 @@ interface TranscriptRows {
 
 interface SubagentParse extends TranscriptRows {
   run: SubagentRun | null
+  isMetaUnread: boolean
 }
 
 // `parentCalls` (bare name → called name) are the skills the parent session ran: the subagent
@@ -736,6 +748,8 @@ function parseSubagent(
   if (typeof records === 'string') return records
   // <project>/<session>/subagents/<agent>.jsonl belongs to the <session>.jsonl beside it.
   const sessionId = basename(dirname(dirname(filePath)))
+  const meta = readSubagentMeta(filePath)
+  const isMetaUnread = meta === 'unavailable'
   return {
     ...keyedTo(
       sessionId,
@@ -743,7 +757,8 @@ function parseSubagent(
       extractTurnUsage(records, agentId, parentCalls),
       extractMcpCalls(records, agentId)
     ),
-    run: extractSubagentRun(records, agentId, sessionId, readSubagentMeta(filePath))
+    run: extractSubagentRun(records, agentId, sessionId, isMetaUnread ? null : meta),
+    isMetaUnread
   }
 }
 
@@ -866,6 +881,10 @@ function readFreshness(
     }
     freshness.mtimeMs = Math.max(freshness.mtimeMs, stat.mtimeMs)
     freshness.sizeBytes += stat.size
+    const metaStat = allowedStatSync(subagentMetaPath(path))
+    if (metaStat === null) continue
+    freshness.mtimeMs = Math.max(freshness.mtimeMs, metaStat.mtimeMs)
+    freshness.sizeBytes += metaStat.size
   }
   return { ...freshness, mtimeMs: Math.round(freshness.mtimeMs) }
 }
@@ -878,6 +897,9 @@ const sourcesOf = (file: TranscriptFile, freshness: TranscriptFreshness): Transc
     subagent: true
   }))
 ]
+
+// No file has this size, so the next Scan reads the session again.
+const READ_AGAIN = -1
 
 function readSession(
   file: TranscriptFile,
@@ -903,9 +925,10 @@ function readSession(
     }
     subagents.push(subagent)
   }
+  const isMetaUnread = subagents.some((subagent) => subagent.isMetaUnread)
   return {
     sources: sourcesOf(file, freshness),
-    freshness,
+    freshness: isMetaUnread ? { ...freshness, sizeBytes: READ_AGAIN } : freshness,
     session: parsed.session,
     cost: parsed.cost,
     invocations: [parsed, ...subagents].flatMap(({ invocations }) => invocations),
@@ -1123,8 +1146,8 @@ export function scanTranscripts(
   `)
   const deleteSessionMcpCalls = db.prepare('DELETE FROM mcp_tool_calls WHERE session_id = ?')
   const insertRun = db.prepare(`
-    INSERT OR IGNORE INTO subagent_runs (agent_id, session_id, agent_name, is_built_in, started_at)
-    VALUES (@agent_id, @session_id, @agent_name, @is_built_in, @started_at)
+    INSERT OR IGNORE INTO subagent_runs (agent_id, session_id, cwd, agent_name, is_built_in, started_at)
+    VALUES (@agent_id, @session_id, @cwd, @agent_name, @is_built_in, @started_at)
   `)
   const deleteSessionRuns = db.prepare('DELETE FROM subagent_runs WHERE session_id = ?')
   const getSessionRuns = db.prepare('SELECT * FROM subagent_runs WHERE session_id = ?')

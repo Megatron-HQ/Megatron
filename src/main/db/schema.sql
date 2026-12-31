@@ -173,6 +173,7 @@ CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_session_id ON mcp_tool_calls(sessi
 CREATE TABLE IF NOT EXISTS subagent_runs (
   agent_id TEXT PRIMARY KEY,          -- subagent filename stem, as in turn_usage.agent_id
   session_id TEXT NOT NULL REFERENCES sessions_meta(session_id),
+  cwd TEXT,                           -- its own records' cwd: a session can move folders
   agent_name TEXT NOT NULL,           -- as Claude Code names it: a plugin's carries `<plugin>:`
   is_built_in INTEGER,                -- NULL when Claude Code didn't record it
   started_at TEXT NOT NULL

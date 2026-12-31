@@ -294,7 +294,8 @@ delete it, and nothing syncs off device.
   copy one row per Skill Invocation (`source_uuid`) and per MCP tool call (`tool_use_id`): skill or
   raw `qualified_name`, session, the session's cwd (and the call's own), time, trigger type, agent
   id, and a call's error, refusal and result size (#51). One row per agent run (`agent_id`) holds the
-  agent's name as recorded, whether it is built in, its session, folder and start (#129). Never `args_text`, `preceding_user_text`,
+  agent's name as recorded, whether it is built in, its session, folders and start (#129). Runs have their own coverage
+  (`history_subagent_coverage`), because older versions covered the same time without keeping them. Never `args_text`, `preceding_user_text`,
   tool input, or result content; MCP attribution and the agent file behind a run are resolved when read, never stored. While the
   index holds a row its reading wins; a pruned row keeps what was archived. No prompt or response
   content.

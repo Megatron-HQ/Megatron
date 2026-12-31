@@ -86,11 +86,15 @@ export function openUsageArchive(path: string): Database.Database {
       -- The name as Claude Code recorded it, never a resolved definition: files are renamed and
       -- moved, so it is matched when read. Never what the agent was asked.
       CREATE TABLE IF NOT EXISTS history_subagent_runs (
-        agent_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,
+        agent_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL, cwd TEXT,
         agent_name TEXT NOT NULL, is_built_in INTEGER, started_at TEXT NOT NULL
       );
       -- Time ranges in which every transcript was observed, so a gap reads as unavailable, not 0.
       CREATE TABLE IF NOT EXISTS history_transcript_coverage (
+        start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL
+      );
+      -- The same for agent runs, which older Megatron versions didn't keep.
+      CREATE TABLE IF NOT EXISTS history_subagent_coverage (
         start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL
       );
       -- What Claude Code's own counter recorded, per session rather than per fork lineage: once a
