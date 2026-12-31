@@ -33,7 +33,7 @@ interface PluginInstallEntry {
   gitCommitSha?: unknown
 }
 
-interface MarketplaceEntry {
+export interface MarketplaceEntry {
   source?: { repo?: unknown; url?: unknown }
   installLocation?: unknown
 }
@@ -291,6 +291,29 @@ function readSyncedPluginSkills(pluginsDir: string): SyncedPluginSkills {
   return result
 }
 
+type MarketplaceLookup = (
+  marketplace: string,
+  name: string
+) => { location: string; entry: MarketplaceEntryRef } | 'unavailable' | null
+
+// One read per marketplace, shared by every plugin it lists. An ungranted location is null,
+// not unavailable: it was never readable, so there's no cached answer to protect.
+export function createMarketplaceLookup(
+  marketplaces: Record<string, MarketplaceEntry>
+): MarketplaceLookup {
+  const manifests = new Map<string, MarketplaceManifest | 'unavailable' | null>()
+  return (marketplace, name) => {
+    const config = marketplaces[marketplace]
+    const location = typeof config?.installLocation === 'string' ? config.installLocation : null
+    if (!location || !isPathAllowed(location)) return null
+    if (!manifests.has(marketplace)) manifests.set(marketplace, readMarketplaceManifest(location))
+    const manifest = manifests.get(marketplace)!
+    if (manifest === null || manifest === 'unavailable') return manifest
+    const value = manifest.plugins.find((p) => isRecord(p) && p.name === name)
+    return isRecord(value) ? { location, entry: { value, path: manifest.path } } : null
+  }
+}
+
 export function scanPluginRegistry(
   db: Database.Database,
   pluginsDir: string = claudeConfig().plugins,
@@ -385,23 +408,7 @@ export function scanPluginRegistry(
       available_version = CASE WHEN @has_marketplace_snapshot = 1 THEN excluded.available_version ELSE plugin_registry.available_version END
   `)
 
-  // One read per marketplace, shared by every plugin it lists. An ungranted location is null,
-  // not unavailable: it was never readable, so there's no cached answer to protect.
-  const marketplaceManifests = new Map<string, MarketplaceManifest | 'unavailable' | null>()
-  function getMarketplaceEntry(
-    marketplace: string,
-    name: string
-  ): { location: string; entry: MarketplaceEntryRef } | 'unavailable' | null {
-    const mpConfig = marketplaceEntries[marketplace]
-    const loc = typeof mpConfig?.installLocation === 'string' ? mpConfig.installLocation : null
-    if (!loc || !isPathAllowed(loc)) return null
-    if (!marketplaceManifests.has(marketplace))
-      marketplaceManifests.set(marketplace, readMarketplaceManifest(loc))
-    const manifest = marketplaceManifests.get(marketplace)!
-    if (manifest === null || manifest === 'unavailable') return manifest
-    const value = manifest.plugins.find((p) => isRecord(p) && p.name === name)
-    return isRecord(value) ? { location: loc, entry: { value, path: manifest.path } } : null
-  }
+  const getMarketplaceEntry = createMarketplaceLookup(marketplaceEntries)
 
   const insertComponent = db.prepare(
     `INSERT INTO plugin_components (install_path, kind, name, detail, source_path)

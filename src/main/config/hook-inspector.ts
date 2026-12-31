@@ -1,0 +1,248 @@
+import { homedir } from 'os'
+import { isAbsolute, join } from 'path'
+import { parseBoundedFrontmatter } from '../../shared/frontmatter'
+import type {
+  HookRow,
+  HookScript,
+  HookSource,
+  HookSourceRead,
+  HooksInspection,
+  HookState
+} from '../../shared/hook-inspector'
+import { normalizeProjectPath } from '../../shared/project-path'
+import type { ReadStatus } from '../../shared/resource'
+import { isRecord, readPluginEnablement, readSkillOverrides } from '../ingest/claude-settings'
+import { readPluginHookSources, type MarketplaceEntryRef } from '../ingest/plugin-components'
+import { readStatusOf } from '../ingest/read-status'
+import { extractFrontmatterBlock } from '../ingest/skill-parser'
+import {
+  allowedPathLocationSync,
+  allowedStatSync,
+  claudeConfig,
+  isPathAllowed,
+  readAllowedFile
+} from '../permissions'
+import { readSettingsObject, readSources, type SourceContent } from './config-inspector'
+import { parseHooks, type ParsedHook } from './hook-rules'
+
+// Reads every hook that can run in a project, on request (docs/data-model.md, Hooks inspector).
+// Nothing is stored, changed or run.
+
+const MAX_HOOKS = 2_000
+const HOOKS_KEY = /^\s*["']?hooks["']?\s*:/m
+// Anything left that a shell would expand, so the path isn't the one that would run.
+const UNRESOLVED = /[$`*?%]/
+
+export interface HookPluginOwner {
+  // name@marketplace
+  plugin: string
+  installPath: string
+  // Null for a user-scope install.
+  projectPath: string | null
+  entry: MarketplaceEntryRef | null
+}
+
+export interface HookSkillOwner {
+  skill: string
+  folder: string
+  plugin: string | null
+  projectPath: string | null
+}
+
+export interface HookOwners {
+  plugins: HookPluginOwner[]
+  skills: HookSkillOwner[]
+}
+
+interface HookFile {
+  source: HookSource
+  status: ReadStatus
+  hooks: ParsedHook[]
+  pluginRoot: string | null
+}
+
+function hookFile(
+  source: HookSource,
+  status: ReadStatus,
+  events: unknown,
+  pluginRoot: string | null = null
+): HookFile {
+  const isMisshapen = status === 'read' && events !== undefined && !isRecord(events)
+  return {
+    source,
+    status: isMisshapen ? 'invalid' : status,
+    hooks: parseHooks(events, source.kind === 'skill'),
+    pluginRoot
+  }
+}
+
+function pluginFiles({ plugin, installPath, entry }: HookPluginOwner): HookFile[] {
+  const { manifestPath, manifest, sources } = readPluginHookSources(installPath, entry)
+  const manifestStatus = readStatusOf(manifestPath, manifest)
+  const files = sources.flatMap(({ path, inline, declared }) => {
+    const source: HookSource = { kind: 'plugin', plugin, path }
+    if (inline) return [hookFile(source, 'read', inline, installPath)]
+    const { status, settings } = readSettingsObject(path)
+    if (status === 'missing' && !declared) return []
+    // Claude Code refuses a hooks file without the wrapper, so a bare event map runs nothing.
+    return [hookFile(source, status, settings.hooks ?? null, installPath)]
+  })
+  return manifestStatus === 'read' || manifestStatus === 'missing'
+    ? files
+    : [
+        hookFile({ kind: 'plugin', plugin, path: manifestPath }, manifestStatus, undefined),
+        ...files
+      ]
+}
+
+function skillFile({ skill, folder, plugin }: HookSkillOwner): HookFile[] {
+  const path = join(folder, 'SKILL.md')
+  const source: HookSource = { kind: 'skill', skill, plugin, path }
+  const read = readAllowedFile(path)
+  const status = readStatusOf(path, read)
+  if (status === 'missing') return []
+  if (status !== 'read' || read.contents === null) return [hookFile(source, status, undefined)]
+  const block = extractFrontmatterBlock(read.contents.toString('utf8'))
+  if (block === null || !block.includes('hooks')) return []
+  try {
+    const frontmatter = parseBoundedFrontmatter(block)
+    return isRecord(frontmatter) && frontmatter.hooks !== undefined
+      ? [hookFile(source, 'read', frontmatter.hooks)]
+      : []
+  } catch {
+    // Broken frontmatter without a hooks key is the skill linter's finding, not a hook's.
+    return HOOKS_KEY.test(block) ? [hookFile(source, 'invalid', undefined)] : []
+  }
+}
+
+const isUnread = ({ status }: { status: ReadStatus }): boolean =>
+  status !== 'read' && status !== 'missing'
+
+// The value left after settings precedence, or 'unknown' when an unread file could outrank it.
+function hooksSwitch(sources: SourceContent[]): { off: boolean | 'unknown'; path: string | null } {
+  for (const source of sources) {
+    if (isUnread(source)) return { off: 'unknown', path: null }
+    const value = source.settings.disableAllHooks
+    if (typeof value === 'boolean') return { off: value, path: value ? source.path : null }
+  }
+  return { off: false, path: null }
+}
+
+function scriptState(
+  scriptPath: string | null,
+  projectPath: string | null,
+  pluginRoot: string | null
+): HookScript | null {
+  if (scriptPath === null) return null
+  const folders: [RegExp, string | null][] = [
+    [/\$(?:\{CLAUDE_PROJECT_DIR\}|CLAUDE_PROJECT_DIR\b)/g, projectPath],
+    [/\$(?:\{CLAUDE_PLUGIN_ROOT\}|CLAUDE_PLUGIN_ROOT\b)/g, pluginRoot],
+    [/^~(?=[\\/])/, homedir()]
+  ]
+  const path = folders.reduce(
+    (text, [placeholder, folder]) =>
+      folder === null ? text : text.replace(placeholder, () => folder),
+    scriptPath
+  )
+  if (UNRESOLVED.test(path) || !isAbsolute(path) || !isPathAllowed(path)) return 'not-checked'
+  if (allowedStatSync(path) !== null) return 'found'
+  // Null for a link that leads outside the approved folders, which says nothing about the file.
+  return allowedPathLocationSync(path) === null ? 'not-checked' : 'missing'
+}
+
+// Claude Code runs one handler found in several settings files once. A plugin's or skill's copy
+// runs as well as the settings one.
+function copiedIdentities(files: HookFile[]): Set<string> {
+  const paths = new Map<string, Set<string>>()
+  for (const { source, hooks } of files) {
+    if (source.kind !== 'settings') continue
+    for (const { identity } of hooks)
+      if (identity !== null)
+        paths.set(identity, (paths.get(identity) ?? new Set()).add(source.path))
+  }
+  return new Set([...paths].filter(([, found]) => found.size > 1).map(([identity]) => identity))
+}
+
+export function inspectHooks(
+  projectPath: string | null,
+  owners: HookOwners,
+  userSettingsPath: string = claudeConfig().settings
+): HooksInspection {
+  if (projectPath !== null) {
+    if (!isPathAllowed(projectPath)) return { ok: false, reason: 'needs-access' }
+    if (allowedStatSync(projectPath)?.isDirectory() !== true)
+      return { ok: false, reason: 'missing' }
+  }
+  const { sources } = readSources(projectPath, userSettingsPath)
+  const enablement = readPluginEnablement(projectPath ?? undefined, userSettingsPath)
+  const overrides = readSkillOverrides(projectPath ?? undefined, userSettingsPath)
+  const { off, path: turnedOffBy } = hooksSwitch(sources)
+  const isSettingsUnread = sources.some(isUnread)
+  const mayLimitHttp =
+    isSettingsUnread || sources.some(({ settings }) => settings.allowedHttpHookUrls !== undefined)
+
+  const projectKey = projectPath === null ? null : normalizeProjectPath(projectPath)
+  const loadsHere = (owner: { projectPath: string | null }): boolean =>
+    owner.projectPath === null ||
+    (projectKey !== null && normalizeProjectPath(owner.projectPath) === projectKey)
+  // Installs for two scopes can share one folder, which loads once.
+  const plugins = new Map(
+    owners.plugins
+      .filter(loadsHere)
+      .map((owner) => [`${owner.plugin}\0${owner.installPath}`, owner])
+  )
+  const files: HookFile[] = [
+    ...sources.map(({ scope, path, status, settings }) =>
+      hookFile({ kind: 'settings', scope, path }, status, settings.hooks)
+    ),
+    ...[...plugins.values()].flatMap(pluginFiles),
+    ...owners.skills.filter(loadsHere).flatMap(skillFile)
+  ]
+
+  const stateOf = (source: HookSource, hook: ParsedHook): HookState => {
+    if (off === true) return 'hooks-off'
+    const plugin = source.kind === 'settings' ? null : source.plugin
+    if (plugin !== null && enablement.known && enablement.disabled.has(plugin)) return 'plugin-off'
+    const isOwnSkill = source.kind === 'skill' && plugin === null
+    if (isOwnSkill && !isSettingsUnread && overrides.get(source.skill) === 'off') return 'skill-off'
+    if (off === 'unknown') return 'unknown'
+    if (plugin !== null && !enablement.known) return 'unknown'
+    if (isOwnSkill && isSettingsUnread) return 'unknown'
+    if (hook.target.type === 'http' && mayLimitHttp) return 'unknown'
+    return source.kind === 'skill' ? 'after-skill' : 'active'
+  }
+
+  const copied = copiedIdentities(files)
+  const found = files.flatMap((file) => file.hooks.map((hook) => ({ file, hook })))
+  const hooks = found.slice(0, MAX_HOOKS).map(({ file, hook }): HookRow => {
+    const { identity, scriptPath, problems, ...shown } = hook
+    const script = scriptState(scriptPath, projectPath, file.pluginRoot)
+    const isCopied = file.source.kind === 'settings' && identity !== null && copied.has(identity)
+    return {
+      ...shown,
+      source: file.source,
+      state: stateOf(file.source, hook),
+      script,
+      problems: [
+        ...problems,
+        ...(script === 'missing' ? [{ code: 'script-missing' as const, field: null }] : []),
+        ...(isCopied ? [{ code: 'runs-once-with-copy' as const, field: null }] : [])
+      ]
+    }
+  })
+  const unread: HookSourceRead[] = files
+    .filter(({ source, status }) =>
+      source.kind === 'settings' ? isUnread({ status }) : status !== 'read'
+    )
+    .map(({ source, status }) => ({ source, status }))
+  return {
+    ok: true,
+    report: {
+      projectPath,
+      hooks,
+      unread,
+      turnedOffBy,
+      complete: !unread.some(isUnread) && found.length <= MAX_HOOKS
+    }
+  }
+}

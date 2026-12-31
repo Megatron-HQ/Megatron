@@ -8,7 +8,7 @@ import {
   readAllowedDirectoryEntries,
   readAllowedFile
 } from '../permissions'
-import { isRecord, readJson } from './claude-settings'
+import { isRecord, readJson, type JsonRead } from './claude-settings'
 import { mcpEndpointKey, summarizeMcpServer, type McpConfigProblem } from './mcp-server-config'
 import { parseFrontmatter } from './skill-parser'
 
@@ -231,6 +231,28 @@ function resolveMcp(
   return { components: [...servers.values()], endpoints }
 }
 
+export interface PluginHookSource {
+  path: string
+  // The event map of an inline declaration. Undefined for a hooks file, which must carry the
+  // `hooks` wrapper.
+  inline?: Record<string, unknown>
+  // False for the default file, which a plugin may simply not have.
+  declared: boolean
+}
+
+function hookSources(root: string, declarations: Declaration[]): PluginHookSource[] {
+  const defaultPath = join(root, 'hooks', 'hooks.json')
+  const sources: PluginHookSource[] = [{ path: defaultPath, declared: false }]
+  for (const { value, origin } of declarations)
+    for (const item of toList(value)) {
+      const path = isRecord(item) ? null : insideRoot(root, item)
+      if (isRecord(item)) sources.push({ path: origin, inline: item, declared: true })
+      else if (path !== null && !sources.some((source) => !source.inline && source.path === path))
+        sources.push({ path, declared: true })
+    }
+  return sources
+}
+
 function resolveHooks(root: string, declarations: Declaration[]): ResolvedComponent[] {
   const events = new Map<string, ResolvedComponent>()
   const addEvents = (map: unknown, origin: string): void => {
@@ -239,19 +261,10 @@ function resolveHooks(root: string, declarations: Declaration[]): ResolvedCompon
       if (Array.isArray(matchers) && matchers.length > 0)
         events.set(event, { kind: 'hook', name: event, detail: null, source_path: origin })
   }
-  // A hooks file must carry the `hooks` wrapper; an inline manifest object is the bare event map.
-  const addFile = (path: string | null): void => {
-    if (path === null) return
-    const value = readJsonValue(path)
+  for (const { path, inline } of hookSources(root, declarations)) {
+    const value = inline ? { hooks: inline } : readJsonValue(path)
     if (isRecord(value)) addEvents(value.hooks, path)
   }
-
-  addFile(join(root, 'hooks', 'hooks.json'))
-  for (const { value, origin } of declarations)
-    for (const item of toList(value)) {
-      if (isRecord(item)) addEvents(item, origin)
-      else addFile(insideRoot(root, item))
-    }
   return [...events.values()]
 }
 
@@ -282,6 +295,55 @@ function resolveLsp(root: string, declarations: Declaration[]): ResolvedComponen
   return [...servers.values()]
 }
 
+interface PluginDeclarations {
+  own: (key: string) => Declaration[]
+  fromEntry: (key: string) => Declaration[]
+  // A strict entry (the default) appends to plugin.json; a non-strict one may not add these.
+  appends: boolean
+}
+
+function pluginDeclarations(
+  manifestPath: string,
+  manifestRead: JsonRead,
+  entry: MarketplaceEntryRef | null
+): PluginDeclarations {
+  const manifest = isRecord(manifestRead.value) ? manifestRead.value : {}
+  return {
+    own: (key) =>
+      manifest[key] === undefined ? [] : [{ value: manifest[key], origin: manifestPath }],
+    fromEntry: (key) =>
+      entry === null || entry.value[key] === undefined
+        ? []
+        : [{ value: entry.value[key], origin: entry.path }],
+    appends: manifestRead.status === 'missing' || entry?.value.strict !== false
+  }
+}
+
+// An entry's hooks load only in the inline object form.
+function hookDeclarations(
+  { own, fromEntry, appends }: PluginDeclarations,
+  entry: MarketplaceEntryRef | null
+): Declaration[] {
+  return [...own('hooks'), ...(appends && isRecord(entry?.value.hooks) ? fromEntry('hooks') : [])]
+}
+
+const manifestPathOf = (root: string): string => join(root, '.claude-plugin', 'plugin.json')
+
+// Where one install declares hooks, for the hooks inspector, which reads the handlers themselves.
+export function readPluginHookSources(
+  root: string,
+  entry: MarketplaceEntryRef | null
+): { manifestPath: string; manifest: JsonRead; sources: PluginHookSource[] } {
+  const manifestPath = manifestPathOf(root)
+  const manifest = readJson(manifestPath)
+  const declarations = pluginDeclarations(manifestPath, manifest, entry)
+  return {
+    manifestPath,
+    manifest,
+    sources: hookSources(root, hookDeclarations(declarations, entry))
+  }
+}
+
 // Rules from Claude Code's plugins reference (docs/skill-scanner.md, Plugin components): the
 // `agents` and `commands` keys replace their default directory, while hooks, MCP, and LSP merge
 // with their default file. A marketplace entry is the manifest when plugin.json is absent.
@@ -290,20 +352,11 @@ export function resolvePluginComponents(
   entry: MarketplaceEntryRef | null
 ): PluginComponentsRead {
   try {
-    const manifestPath = join(root, '.claude-plugin', 'plugin.json')
+    const manifestPath = manifestPathOf(root)
     const manifestRead = readJson(manifestPath)
     if (manifestRead.status === 'unavailable') throw new Unavailable()
-    const hasManifest = manifestRead.status !== 'missing'
-    const manifest = isRecord(manifestRead.value) ? manifestRead.value : {}
-
-    const own = (key: string): Declaration[] =>
-      manifest[key] === undefined ? [] : [{ value: manifest[key], origin: manifestPath }]
-    const fromEntry = (key: string): Declaration[] =>
-      entry === null || entry.value[key] === undefined
-        ? []
-        : [{ value: entry.value[key], origin: entry.path }]
-    // A strict entry (the default) appends to plugin.json; a non-strict one may not add these.
-    const appends = !hasManifest || entry?.value.strict !== false
+    const declarations = pluginDeclarations(manifestPath, manifestRead, entry)
+    const { own, fromEntry, appends } = declarations
     const appended = (key: string): Declaration[] => [
       ...own(key),
       ...(appends ? fromEntry(key) : [])
@@ -317,11 +370,7 @@ export function resolvePluginComponents(
         ...resolveAgents(root, appended('agents')),
         ...resolveCommands(root, appended('commands')),
         ...mcp.components,
-        // An entry's hooks load only in the inline object form.
-        ...resolveHooks(root, [
-          ...own('hooks'),
-          ...(appends && isRecord(entry?.value.hooks) ? fromEntry('hooks') : [])
-        ]),
+        ...resolveHooks(root, hookDeclarations(declarations, entry)),
         ...resolveLsp(root, [...own('lspServers'), ...fromEntry('lspServers')])
       ]
     }

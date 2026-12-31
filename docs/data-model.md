@@ -166,6 +166,27 @@ their contents can hold credentials.
   or path, and the main process looks it up in a fresh report, so only redacted text reaches the
   clipboard and only that project's own settings files can be shown.
 
+## Hooks inspector
+
+`hook-inspector.ts` lists the hooks that can run in a project: its settings files, the hooks of
+plugins installed for it, and skill frontmatter. The plugins and skills come from the index; the
+hooks themselves are read when asked and never stored, because a command can hold a credential.
+
+- **Hooks add up across sources; none replaces another.** Only one handler repeated in several
+  settings files collapses to a single run. `disableAllHooks` follows settings precedence, so a
+  project's `false` overrides the user's `true`.
+- **A state is a claim about switches, not about trust.** Claude Code holds back every settings hook
+  until the folder is trusted, which the inspector doesn't check. A skill's hooks are `after-skill`:
+  they register once the skill is used. An unread file that could decide, or an HTTP allowlist, makes
+  the state `unknown`.
+- **An unfamiliar event or handler type is not an error.** The lists in `hook-rules.ts` come from the
+  hooks reference (2026-12-30) and will fall behind Claude Code.
+- **Only the program and script name of a command are sent**, with a flag that more is hidden. An HTTP
+  hook sends its origin and header names, a prompt hook only its model. The script path stays in the
+  main process, and is checked only where Megatron may read; elsewhere it is `not-checked`.
+- **Not seen, so the UI must say so:** managed hooks (#53), hooks in subagent frontmatter (#128),
+  plugins synced from claude.ai, and hooks added by the SDK or `--settings`.
+
 ## Usage project identity
 
 Usage keeps a persistent registry of Project Locations in private `preferences.json`
