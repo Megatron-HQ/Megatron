@@ -1,0 +1,64 @@
+# Agents
+
+Owns where Megatron finds agent definitions (Claude Code calls them subagents), how it reads one,
+how one is identified, and what is stored about it. Activity and the page that lists them are #129.
+
+Implementation: `src/main/ingest/agent-parser.ts` (one file), `agents-scanner.ts` (user and project
+folders), `plugin-components.ts` (a plugin's), `src/main/db/agents.ts`.
+
+## Sources
+
+| Source       | Where                                                           | How Megatron reads it                                                 |
+| ------------ | --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Project      | Every `.claude/agents/` in a repository, subfolders included    | Granted folders only, found by the same walk as projects              |
+| User         | `~/.claude/agents/`, subfolders included                        | Tier 1                                                                |
+| Plugin       | The plugin's `agents/`, or the files its manifest lists instead | With the plugin's other components, so a plugin change refreshes both |
+| Managed      | `.claude/agents/` in the organization's system folder           | **Not read** (#53)                                                    |
+| Command line | `--agents`, and folders added with `--add-dir`                  | **Not seen:** they exist only for that session                        |
+| Built in     | `general-purpose`, `Explore`, `Plan` and others                 | **Not seen:** they are inside Claude Code                             |
+
+Any screen listing agents must say what is not seen.
+
+## How a file is read
+
+Verified against Claude Code 2.1.358 with invented files, 2026-12-31: its session start message
+names the agents it loaded, and `--debug-file` says why it left a file out.
+
+- **A user or project file with no `name` is a note, not a mistake.** So is one with no settings
+  block, with a blank line before it, or with a number for a name. Megatron leaves these out.
+- **Broken YAML is repaired before it is refused.** When the block isn't valid YAML, Claude Code puts
+  each unindented one-line value holding `{}[]*&#!|>%@` or a backtick, or a colon and a space, in
+  quotes, and tries again. `description: Use this: when needed` therefore loads. Calling every
+  invalid block a mistake would flag files that work.
+- **Refused:** a block still unreadable after that (an unclosed quote, a stray line, a colon on a
+  continued line), a missing `description`, and a name with `:`, a leading `-`, or over 256
+  characters. A number or a list for a description counts as missing.
+- **Accepted, unlike in strict YAML:** a repeated key (the last one counts) and a tab as indentation.
+- **An unusable `model`, `permissionMode` or `memory` is ignored and the agent still loads.** The
+  valid values change with Claude Code, so they are stored as written.
+- **A tool list is split at commas and spaces** outside parentheses, whether written on one line or as
+  a YAML list. `tools:` with nothing after it means no tools; `*`, or no `tools` at all, means every
+  tool. Checked by starting a session as each agent and counting its tools.
+- **A plugin's agent always loads,** under its file name when the file gives no usable name.
+- Folders whose name starts with a dot and linked folders are read. `.MD` is not.
+
+## Locked decisions
+
+- **An agent's key is its file; a plugin agent's is the plugin and its name.** Two files can give one
+  name, and a plugin's file moves with every update (`docs/data-model.md`, Resource contract).
+- **The same name in two scopes is not a problem.** The closest project folder wins, then the user's,
+  and a plugin's name carries the plugin's. Two files with one name in one folder are: one loads, and
+  Claude Code doesn't say which. Precedence is worked out when asked, never stored.
+- **Only names are kept of settings without a column of their own.** `hooks` and `mcpServers` can hold
+  credentials, and a setting Claude Code adds later could too. A tool rule goes through `redact.ts`, and
+  what follows a rule whose parentheses can't be followed is dropped.
+  The instructions are never stored.
+- **An unfamiliar setting is never called a mistake.** The list would fall behind Claude Code.
+- **Rows survive only what couldn't be read.** A file or folder that fails to read, or a project a
+  cut-short walk didn't reach, or one on a drive that is offline, keeps its last rows and makes the
+  scan partial. A deleted, hidden, revoked or refused one loses them at once. A granted folder that is
+  missing counts as deleted while the folder around it is still there.
+- **A linked folder or file inside `agents/` needs its target allowed,** and is otherwise reported,
+  even in the user's own folder. Only `~/.claude/agents` itself may point anywhere. This is stricter
+  than for a skill, where each top-level entry may (`docs/security-hardening.md`). Revisit if people
+  who link single agent files ask for it.

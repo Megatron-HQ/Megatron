@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { goneRecordedFolders, isExistingDirectory } from './folder-existence'
+import { goneRecordedFolders, isExistingDirectory, isGrantOffline } from './folder-existence'
 
 let root: string
 const ungranted = (): boolean => false
@@ -70,5 +70,16 @@ describe('isExistingDirectory', () => {
     expect(isExistingDirectory(join(root, 'present'))).toBe(true)
     expect(isExistingDirectory(join(root, 'file.txt'))).toBe(false)
     expect(isExistingDirectory(join(root, 'deleted'))).toBe(false)
+  })
+})
+
+describe('isGrantOffline', () => {
+  it('takes a folder for deleted only while the one around it is there', () => {
+    expect(isGrantOffline(join(root, 'deleted'))).toBe(false)
+    expect(isGrantOffline(join(root, 'unplugged', 'work'))).toBe(true)
+  })
+
+  it('never takes a missing macOS drive for a deleted folder', () => {
+    expect(isGrantOffline('/Volumes/megatron-no-such-drive')).toBe(true)
   })
 })

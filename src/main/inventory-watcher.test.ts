@@ -12,15 +12,17 @@ describe('inventoryWatchRoots', () => {
     directory: '/home/user/.claude',
     claudeJson: '/home/user/.claude.json',
     skills: '/home/user/.claude/skills',
+    agents: '/home/user/.claude/agents',
     plugins: '/home/user/.claude/plugins',
     settings: '/home/user/.claude/settings.json'
   }
 
-  it('watches every granted repo, then the skills, plugins and settings roots', () => {
+  it('watches every granted repo, then the skills, agents, plugins and settings roots', () => {
     expect(inventoryWatchRoots(config, ['/repos/a', '/repos/b'])).toEqual([
       { path: '/repos/a', kind: 'project' },
       { path: '/repos/b', kind: 'project' },
       { path: '/home/user/.claude/skills', kind: 'inventory' },
+      { path: '/home/user/.claude/agents', kind: 'inventory' },
       { path: '/home/user/.claude/plugins', kind: 'inventory' },
       { path: '/home/user/.claude/settings.json', kind: 'inventory' }
     ])

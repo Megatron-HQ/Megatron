@@ -13,10 +13,13 @@ function byteLength(text: string): number {
   return encoder.encode(text).length
 }
 
-export function parseBoundedFrontmatter(block: string): unknown {
+export function parseBoundedFrontmatter(
+  block: string,
+  { uniqueKeys = true }: { uniqueKeys?: boolean } = {}
+): unknown {
   if (block.length > MAX_FRONTMATTER_BYTES || byteLength(block) > MAX_FRONTMATTER_BYTES)
     throw new FrontmatterLimitError('Frontmatter exceeds the size limit')
-  const document = parseDocument(block)
+  const document = parseDocument(block, { uniqueKeys })
   if (document.errors.length > 0) throw document.errors[0]
   const pending: { node: unknown; depth: number }[] = [{ node: document.contents, depth: 0 }]
   let nodes = 0

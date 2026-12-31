@@ -70,6 +70,7 @@ const CLAUDE_MARKERS = new Set([
   'projects',
   'plugins',
   'skills',
+  'agents',
   'history.jsonl'
 ])
 

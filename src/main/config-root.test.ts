@@ -216,6 +216,12 @@ describe('activeConfigRoot', () => {
     }
   )
 
+  it('accepts a chosen folder that holds only agents', () => {
+    const chosen = join(home, 'only-agents')
+    mkdirSync(join(chosen, 'agents'), { recursive: true })
+    expect(activeConfigRoot({ saved: chosen, environment: undefined }, home).issue).toBeFalsy()
+  })
+
   it('falls through to ~/.claude when the variable is unset too', () => {
     const documents = profile('Documents', 'notes.txt')
     expect(activeConfigRoot({ saved: documents, environment: undefined }, home)).toEqual({

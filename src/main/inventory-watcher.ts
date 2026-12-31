@@ -24,6 +24,7 @@ export interface InventoryWatchRoot {
 
 export interface InventoryWatchedPaths {
   skills: string
+  agents: string
   plugins: string
   settings: string
 }
@@ -37,7 +38,7 @@ export function inventoryWatchRoots(
 ): InventoryWatchRoot[] {
   return [
     ...grantedPaths.map((path) => ({ path, kind: 'project' as const })),
-    ...[config.skills, config.plugins, config.settings].map((path) => ({
+    ...[config.skills, config.agents, config.plugins, config.settings].map((path) => ({
       path,
       kind: 'inventory' as const
     }))

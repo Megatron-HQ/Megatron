@@ -78,6 +78,11 @@ Release and updates section here covers their security consequences.
 
 ### Config root
 
+Inside the config folder Megatron may read `skills/`, `agents/`, `plugins/` and `projects/`, and the
+files `.claude.json`, `settings.json` and `history.jsonl`, without asking. `agents/` was added for
+the agent inventory (#128). It is read-only, only its `.md` files are opened, and neither their
+instructions nor the values of their hooks and MCP servers are stored (`docs/agents.md`).
+
 Tier 1 is one Claude Code config folder. `claude-folder.ts` picks it once at startup and it stays
 fixed for the process; the scan worker receives it in `workerData`. Elsewhere in these docs,
 `~/.claude` means this folder.
@@ -152,7 +157,7 @@ running as the same user.
 
 Links that make up the user's own Claude Code setup are followed to wherever they point:
 `~/.claude` itself, a Tier 1 root or file, and each top-level entry of `~/.claude/skills` (one level
-deeper inside `synced/`). `setupAnchor()` in `permissions.ts` names that point; a path below it is
+deeper inside `synced/`). A link inside `~/.claude/agents` stays strict. `setupAnchor()` in `permissions.ts` names that point; a path below it is
 approved when it resolves inside the anchor's realpath, recomputed at every read. Anything that can
 create these links already runs as the user and could read the target itself, and Claude Code
 follows the same links into the model's context. Remaining risk, accepted: when `~/.claude/skills`
@@ -194,6 +199,8 @@ inside the folder. The scan worker runs it too, over recorded folders no grant c
 above, and Claude app chat folders, excluded), so a folder proven gone (`ENOENT`, `ENOTDIR`, or now
 a file) leaves the folder suggestions. Only that one bit reaches the renderer, as a `missing`
 status on a path it already has from Claude Code's records; any other error counts as not gone.
+The agents scan asks the same of a granted folder it can't read, and of the folder around it, to tell
+an unplugged drive from a deleted folder.
 It runs in the worker because a stat on an unreachable network share blocks until the OS gives
 up. macOS TCC does not prompt for it: a fresh, consentless app `stat`ed folders inside
 `~/Documents`, `~/Desktop` and `~/Downloads` with no prompt, while listing `~/Documents` prompted

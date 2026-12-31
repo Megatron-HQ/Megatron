@@ -3,6 +3,7 @@ import { assertConfigRootAvailable } from '../config-root'
 import type { ScanIssue, ScanTaskResult } from '../../shared/ipc'
 import { dirname, join } from 'path'
 import { isLoadedSyncBucket, signedInSyncBucket } from './sync-buckets'
+import { writeAgents } from '../db/agents'
 import { writeSkillScan, writeSkillScanAuthoritative, type SkillScanRow } from '../db/queries'
 import {
   claudeConfig,
@@ -423,9 +424,12 @@ export function scanPluginRegistry(
 
   const insertComponent = db.prepare(
     `INSERT INTO plugin_components (install_path, kind, name, detail, source_path)
-     VALUES (@install_path, @kind, @name, @detail, @source_path)`
+     VALUES (@install_path, @kind, @name, @detail, @source_path)
+     -- Two agent files can give one name, and Claude Code loads the plugin all the same.
+     ON CONFLICT DO NOTHING`
   )
   const deleteComponents = db.prepare('DELETE FROM plugin_components WHERE install_path = ?')
+  const deleteAgents = db.prepare('DELETE FROM agents WHERE install_path = ?')
   const cachedHookEvents = db.prepare(
     "SELECT name FROM plugin_components WHERE install_path = ? AND kind = 'hook'"
   )
@@ -446,6 +450,19 @@ export function scanPluginRegistry(
       deleteComponents.run(installPath)
       for (const component of read.components)
         insertComponent.run({ install_path: installPath, ...component })
+      deleteAgents.run(installPath)
+      writeAgents(
+        db,
+        (read.agents ?? []).map((definition) => ({
+          place: {
+            scope: 'plugin',
+            source_path: definition.sourcePath,
+            project_path: null,
+            install_path: installPath
+          },
+          definition
+        }))
+      )
       for (const [server, endpoint] of read.mcpEndpoints ?? [])
         mcpEndpoints.set(`${installPath}\0${server}`, endpoint)
       events = read.components.filter((c) => c.kind === 'hook').map((c) => c.name)
@@ -685,6 +702,11 @@ export function scanPluginRegistry(
     }
     db.prepare(
       'DELETE FROM plugin_components WHERE install_path NOT IN (SELECT install_path FROM plugin_registry)'
+    ).run()
+    // Only a plugin's: with no plugin installed, NULL NOT IN () is true and would match every row.
+    db.prepare(
+      `DELETE FROM agents WHERE scope = 'plugin'
+       AND install_path NOT IN (SELECT install_path FROM plugin_registry)`
     ).run()
 
     if (pluginSkillScanIsAuthoritative) {

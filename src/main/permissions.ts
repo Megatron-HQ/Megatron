@@ -72,6 +72,7 @@ export function namesConfigFolder(root: ConfigRoot): boolean {
 
 export interface ClaudeConfig extends ConfigRoot {
   skills: string
+  agents: string
   plugins: string
   projects: string
   settings: string
@@ -79,7 +80,7 @@ export interface ClaudeConfig extends ConfigRoot {
 }
 
 let activeConfig: ClaudeConfig
-// Tier 1: the config folder's skills/plugins/projects, plus the few files scanners need fields from
+// Tier 1: the config folder's skills/agents/plugins/projects, plus the few files scanners need fields from
 // (mcpServers, enabledPlugins/skillOverrides, Prompt History). Never the rest of the folder or $HOME.
 let tier1Roots: string[]
 let tier1Files: string[]
@@ -91,12 +92,18 @@ export function setClaudeConfig(root: ConfigRoot): void {
   activeConfig = {
     ...root,
     skills: join(directory, 'skills'),
+    agents: join(directory, 'agents'),
     plugins: join(directory, 'plugins'),
     projects: join(directory, 'projects'),
     settings: join(directory, 'settings.json'),
     history: join(directory, 'history.jsonl')
   }
-  tier1Roots = [activeConfig.skills, activeConfig.plugins, activeConfig.projects]
+  tier1Roots = [
+    activeConfig.skills,
+    activeConfig.agents,
+    activeConfig.plugins,
+    activeConfig.projects
+  ]
   tier1Files = [activeConfig.claudeJson, activeConfig.settings, activeConfig.history]
 }
 
@@ -439,11 +446,16 @@ export function readAllowedDirectoryEntries(
   status: AllowedDirectoryRead['status']
   // The approved real path the entries were read from, set when status is 'ok'.
   canonical?: string
+  // Where a link leads when that is why the folder wasn't read: a grant would fix it.
+  unapprovedTarget?: string
 } {
   if (!isPathAllowed(dirPath)) return { entries: [], status: 'unavailable' }
   try {
     const canonical = realpathSync(dirPath)
-    if (!isCanonicalAllowed(dirPath, canonical)) return { entries: [], status: 'unavailable' }
+    if (!isCanonicalAllowed(dirPath, canonical))
+      return statSync(canonical).isDirectory()
+        ? { entries: [], status: 'unavailable', unapprovedTarget: canonical }
+        : { entries: [], status: 'missing' }
     const directory = opendirSync(canonical)
     const entries: AllowedDirectoryEntry[] = []
     const sorted = (): AllowedDirectoryEntry[] =>

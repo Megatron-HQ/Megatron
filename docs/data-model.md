@@ -113,7 +113,7 @@ result is `NULL`.
 
 ## Resource contract
 
-What skills, plugins and MCP servers share, in types and helpers rather than a framework:
+What skills, agents, plugins and MCP servers share, in types and helpers rather than a framework:
 `src/shared/resource.ts` (identity, scope, read status, finding), `src/main/ingest/read-status.ts`
 (a read's result as a status and a `ScanIssue`) and `src/shared/navigation-target.ts` ("open this").
 Each type keeps its own scanner, tables, precedence and detail page.
@@ -121,7 +121,8 @@ Each type keeps its own scanner, tables, precedence and detail page.
 - **A key outlives the index.** Anything stored about a resource uses `ResourceRef.key`, never a row
   id, which a rebuild reassigns. A global or project skill's key is its folder: Windows case
   and separators don't matter, and a POSIX path is kept as it is. A plugin's is `name@marketplace`,
-  and an MCP server's is the id it already has (`docs/mcp-servers.md`).
+  and an MCP server's is the id it already has (`docs/mcp-servers.md`). An agent's follows the skill
+  rules, with its file in place of the folder (`docs/agents.md`).
 - **A plugin skill's key is its plugin plus its name, not its folder,** which holds the version and
   changes on every update. Two installed versions therefore share a key. Code holding a row opens it
   by that row's id; `navigationTargetFor` is for a stored key, and returns null once the resource is
@@ -131,7 +132,7 @@ Each type keeps its own scanner, tables, precedence and detail page.
 - **Out on purpose:** precedence, enablement and approval differ per type and stay with their owners.
   A kind or scope level is added with the scanner that needs it, not before.
 
-To add a type, such as agents or hooks:
+To add a type, such as hooks:
 
 1. Read its files through `permissions.ts`, and report failures with `scanIssueForRead`.
 2. Add its kind to `ResourceKind`, and a `…Ref` helper whose key comes from what Claude Code calls

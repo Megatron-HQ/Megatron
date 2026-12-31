@@ -35,5 +35,8 @@ export function navigationTargetFor(
       const server = mcpServers.find((row) => mcpServerRef(row).key === key)
       return server ? { kind, serverId: server.id } : null
     }
+    // Agents have no page yet (#129).
+    case 'agent':
+      return null
   }
 }

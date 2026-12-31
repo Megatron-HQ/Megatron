@@ -49,6 +49,7 @@ const LEVELS: readonly { value: HealthLevel; label: string }[] = [
 ]
 const TYPE_TITLES: Record<HealthType, string> = {
   skill: 'Skills',
+  agent: 'Agents',
   plugin: 'Plugins',
   mcp: 'MCP servers',
   hook: 'Hooks',
