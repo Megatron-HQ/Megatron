@@ -153,9 +153,14 @@ function createFixture({
     releaseCli: () => writeFileSync(cli.releaseFile, ''),
     // What finishing a sign-in in the terminal and browser leaves behind.
     signIn: (server) => writeJson(cli.signedInFile, { [server]: true }),
+    // Only finished lines: a poll can land after the CLI creates the file and before it has written
+    // the call.
     cliCalls: () =>
       existsSync(cli.logFile)
-        ? readFileSync(cli.logFile, 'utf8').trim().split('\n').map(JSON.parse)
+        ? readFileSync(cli.logFile, 'utf8')
+            .split('\n')
+            .slice(0, -1)
+            .map((line) => JSON.parse(line))
         : []
   }
   fixture.setCli('succeed')
