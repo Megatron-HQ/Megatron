@@ -1,4 +1,13 @@
-import { Blocks, BrainCircuit, EyeOff, FolderGit2, FolderSearch, List, Plug } from 'lucide-react'
+import {
+  Blocks,
+  BrainCircuit,
+  EyeOff,
+  FolderGit2,
+  FolderSearch,
+  List,
+  Plug,
+  Webhook
+} from 'lucide-react'
 import { motion } from 'motion/react'
 import { ProjectName } from '@/components/ProjectName'
 import {
@@ -21,6 +30,7 @@ const TYPES: Record<HealthType, { label: string; Icon: typeof List }> = {
   skill: { label: 'Skills', Icon: BrainCircuit },
   plugin: { label: 'Plugins', Icon: Blocks },
   mcp: { label: 'MCP servers', Icon: Plug },
+  hook: { label: 'Hooks', Icon: Webhook },
   source: { label: 'Folders and scans', Icon: FolderSearch }
 }
 

@@ -11,7 +11,7 @@ import type { ProjectFolder } from '../../../shared/ipc'
 import { normalizeProjectPath } from '../../../shared/project-path'
 import type { ReadStatus } from '../../../shared/resource'
 
-export type ConfigPanel = 'settings' | 'permissions'
+export type ConfigPanel = 'settings' | 'permissions' | 'hooks'
 
 export const SCOPE_LABELS: Record<SettingsScope, string> = {
   user: 'User',

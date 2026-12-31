@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HealthFinding, HealthReport, HealthSource } from '../../../shared/health'
 import {
+  findingSubject,
   findingType,
   healthFilterCounts,
   healthStatus,
@@ -31,9 +32,9 @@ const inProject = (projectPath: string): Partial<HealthFinding> => ({
   scope: { level: 'project', projectPath, plugin: null }
 })
 const HIDDEN = { dismissal: { until: null } }
-const SOURCES: HealthSource[] = (['skills', 'plugins', 'mcp', 'unused-skills'] as const).map(
-  (name) => ({ name, state: 'checked', checkedAt: '2026-12-30T10:00:00.000Z' })
-)
+const SOURCES: HealthSource[] = (
+  ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'] as const
+).map((name) => ({ name, state: 'checked', checkedAt: '2026-12-30T10:00:00.000Z' }))
 const report = (over: Partial<HealthReport> = {}): HealthReport => ({
   findings: [],
   omittedFindings: 0,
@@ -55,6 +56,32 @@ describe('what a finding is about', () => {
     expect(findingType(finding('a', { resource: { kind: 'mcp', key: 'x' } }))).toBe('mcp')
     expect(about({ kind: 'section', section: 'skills' })).toBe('skill')
     expect(about({ kind: 'settings', pane: 'claude-code' })).toBe('source')
+    expect(about({ kind: 'hooks', project: null })).toBe('hook')
+  })
+})
+
+describe('what a finding is about', () => {
+  const hook = (over: Partial<HealthFinding>): HealthFinding =>
+    finding('h', {
+      resource: null,
+      resourceName: null,
+      target: { kind: 'hooks', project: null },
+      ...over
+    })
+
+  it('names a resource, or whose hook it is', () => {
+    expect(findingSubject(finding('deploy'))).toEqual({ kind: 'Skill', name: 'deploy' })
+    expect(findingSubject(hook({}))).toEqual({ kind: 'Hook', name: 'User settings' })
+    expect(findingSubject(hook(inProject('/repo')))).toEqual({
+      kind: 'Hook',
+      name: 'Project settings'
+    })
+    expect(findingSubject(hook({ resourceName: 'demo' }))).toEqual({ kind: 'Hook', name: 'demo' })
+  })
+
+  it('is null for a finding about several things', () => {
+    const target = { kind: 'section', section: 'skills' } as const
+    expect(findingSubject(finding('x', { resource: null, resourceName: null, target }))).toBeNull()
   })
 })
 
@@ -133,7 +160,7 @@ describe('the headline', () => {
       title: 'Nothing needs attention',
       notes: []
     })
-    for (const name of ['skills', 'plugins', 'mcp', 'unused-skills'] as const)
+    for (const name of ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'] as const)
       for (const state of ['partial', 'not-checked'] as const) {
         const status = healthStatus(report(withState(name, state)), false)
         expect(status).toMatchObject({

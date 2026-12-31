@@ -62,6 +62,13 @@ const FINDINGS = [
     details: ['A header holds a literal value.'],
     recommendation: 'Move it to an environment variable and refer to it with ${VAR}.'
   }),
+  finding(7, {
+    title: 'A hook’s script wasn’t found',
+    scope: { level: 'project', projectPath: PROJECT, plugin: null },
+    target: { kind: 'hooks', project: PROJECT },
+    details: ['PostToolUse: The script isn’t where the command points. (settings.json)'],
+    recommendation: 'Restore the script, or correct its path.'
+  }),
   finding(4, {
     severity: 'info',
     ruleId: 'plugin-update',
@@ -89,7 +96,7 @@ const FINDINGS = [
 ]
 
 const sources = (states = {}) =>
-  ['skills', 'plugins', 'mcp', 'unused-skills'].map((name) => ({
+  ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'].map((name) => ({
     name,
     state: states[name] ?? 'checked',
     checkedAt: minutesAgo(2)

@@ -163,7 +163,7 @@ export function CommandPalette({
             <span>Overview</span>
           </CommandItem>
           <CommandItem
-            value="Configuration settings permissions rules"
+            value="Configuration settings permissions rules hooks"
             onSelect={() => openAndClose({ kind: 'section', section: 'configuration' })}
           >
             <span className="flex w-7 shrink-0 justify-center">

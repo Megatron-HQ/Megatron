@@ -17,6 +17,7 @@ import { TextLink } from '@/components/TextLink'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  findingSubject,
   findingType,
   healthFilterCounts,
   healthStatus,
@@ -50,9 +51,9 @@ const TYPE_TITLES: Record<HealthType, string> = {
   skill: 'Skills',
   plugin: 'Plugins',
   mcp: 'MCP servers',
+  hook: 'Hooks',
   source: 'Folders and scans'
 }
-const RESOURCE_NAMES = { skill: 'Skill', plugin: 'Plugin', mcp: 'MCP server' } as const
 const SEVERITY: Record<HealthSeverity, { Icon: typeof Info; label: string; className: string }> = {
   error: { Icon: CircleX, label: 'Error', className: 'text-destructive' },
   warning: { Icon: TriangleAlert, label: 'Warning', className: 'text-warning' },
@@ -332,9 +333,17 @@ function FindingRow({
   const resolveProjectLabel = useProjectLabel()
   const panelId = useId()
   const { Icon, label, className } = SEVERITY[finding.severity]
-  const { resource, resourceName, scope, details, moreDetails } = finding
+  const { resource, resourceName, scope, target, details, moreDetails } = finding
+  const subject = findingSubject(finding)
   const count = details.length + moreDetails
-  const openLabel = finding.target.kind === 'settings' ? 'Open Settings' : 'Open'
+  const openLabel = target.kind === 'settings' ? 'Open Settings' : 'Open'
+  // A plugin's hook opens the Hooks panel, not the plugin.
+  const openName =
+    target.kind === 'hooks' && subject
+      ? `Open: ${finding.title}, ${subject.name}`
+      : resourceName
+        ? `Open ${resourceName}`
+        : `${openLabel}: ${finding.title}`
 
   return (
     <li data-finding-id={finding.id}>
@@ -358,11 +367,11 @@ function FindingRow({
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-[13px] font-medium">{finding.title}</span>
             <span className="flex min-w-0 gap-1 text-xs text-muted-foreground">
-              {resource && resourceName ? (
+              {subject ? (
                 <>
-                  <span className="shrink-0">{RESOURCE_NAMES[resource.kind]}</span>
+                  <span className="shrink-0">{subject.kind}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="truncate text-foreground">{resourceName}</span>
+                  <span className="truncate text-foreground">{subject.name}</span>
                   {scope.projectPath && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -378,13 +387,7 @@ function FindingRow({
             </span>
           </span>
         </button>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          onClick={onOpen}
-          aria-label={resourceName ? `Open ${resourceName}` : `${openLabel}: ${finding.title}`}
-        >
+        <Button type="button" variant="outline" size="xs" onClick={onOpen} aria-label={openName}>
           {openLabel}
         </Button>
       </div>

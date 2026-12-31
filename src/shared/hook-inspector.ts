@@ -99,3 +99,28 @@ export interface HooksReport {
 
 export type HooksInspection =
   { ok: true; report: HooksReport } | { ok: false; reason: 'needs-access' | 'missing' }
+
+export function describeHookProblem({ code, field }: HookProblem): string {
+  switch (code) {
+    case 'malformed':
+      return 'This isn’t written the way Claude Code expects.'
+    case 'missing-field':
+      return `The “${field}” field is missing.`
+    case 'invalid-matcher':
+      return 'The matcher isn’t a valid pattern.'
+    case 'if-never-runs':
+      return 'This event doesn’t support “if”, so the hook never runs.'
+    case 'script-missing':
+      return 'The script isn’t where the command points.'
+    case 'unknown-event':
+      return 'Megatron doesn’t know this event. It may be newer than this version of Megatron, or misspelled.'
+    case 'unknown-type':
+      return 'Megatron doesn’t know this type of hook. It may be newer than this version of Megatron, or misspelled.'
+    case 'matcher-ignored':
+      return 'This event ignores matchers, so the hook runs every time.'
+    case 'once-ignored':
+      return '“once” only works in a skill, so the hook runs every time.'
+    case 'runs-once-with-copy':
+      return 'Another settings file has the same hook. Claude Code runs it once.'
+  }
+}

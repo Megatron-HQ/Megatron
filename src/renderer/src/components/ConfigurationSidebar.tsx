@@ -1,4 +1,4 @@
-import { Check, FolderGit2, Globe, ListChecks, Settings2 } from 'lucide-react'
+import { Check, FolderGit2, Globe, ListChecks, Settings2, Webhook } from 'lucide-react'
 import { motion } from 'motion/react'
 import { ProjectName } from '@/components/ProjectName'
 import { offeredProject, type ConfigPanel } from '@/lib/config-view'
@@ -14,7 +14,8 @@ const NAV_IDLE = 'text-muted-foreground hover:text-accent-foreground'
 
 const PANELS: readonly { panel: ConfigPanel; label: string; Icon: typeof Check }[] = [
   { panel: 'settings', label: 'Settings', Icon: Settings2 },
-  { panel: 'permissions', label: 'Permissions', Icon: ListChecks }
+  { panel: 'permissions', label: 'Permissions', Icon: ListChecks },
+  { panel: 'hooks', label: 'Hooks', Icon: Webhook }
 ]
 
 export function ConfigurationSidebar({
