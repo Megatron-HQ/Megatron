@@ -563,6 +563,11 @@ function App(): React.JSX.Element {
         if (target.section === 'plugins') setPluginView({ kind: 'list' })
         if (target.section === 'mcp') setMcpView({ kind: 'list' })
         break
+      case 'hooks':
+        setConfigPanel('hooks')
+        setConfigProject(target.project)
+        handleSectionChange('configuration')
+        break
       case 'settings':
         openSettings(target.pane)
     }

@@ -4,7 +4,7 @@ import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HookRow, HooksReport } from '../../shared/hook-inspector'
 import { grantPath, resetGrantedPaths, revokePath } from '../permissions'
-import { inspectHooks, type HookOwners } from './hook-inspector'
+import { inspectHooks, revealableHookSource, type HookOwners } from './hook-inspector'
 
 let root: string
 let project: string
@@ -244,6 +244,18 @@ it('notes a hook copied between settings files, but not between a file and a plu
     [],
     []
   ])
+})
+
+it('reveals only a file the project’s hooks really come from', () => {
+  const file = join(plugin, 'hooks', 'hooks.json')
+  write(file, { hooks: on('Stop', run('from-plugin')) })
+  installPlugin()
+  expect(revealableHookSource(project, file, owners, userFile)).toBe(file)
+  expect(revealableHookSource(project, join(plugin, 'other.json'), owners, userFile)).toBeNull()
+  write(file, '{ broken')
+  expect(revealableHookSource(project, file, owners, userFile)).toBe(file)
+  rmSync(file)
+  expect(revealableHookSource(project, file, owners, userFile)).toBeNull()
 })
 
 it('sends no command, argument, address or prompt text', () => {

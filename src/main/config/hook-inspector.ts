@@ -246,3 +246,17 @@ export function inspectHooks(
     }
   }
 }
+
+// The window names a path, so main opens only a file the project's hooks really come from.
+export function revealableHookSource(
+  projectPath: string | null,
+  path: string,
+  owners: HookOwners,
+  userSettingsPath: string = claudeConfig().settings
+): string | null {
+  const inspection = inspectHooks(projectPath, owners, userSettingsPath)
+  if (!inspection.ok) return null
+  const { hooks, unread } = inspection.report
+  const isSource = [...hooks, ...unread].some(({ source }) => source.path === path)
+  return isSource && allowedStatSync(path) !== null ? path : null
+}

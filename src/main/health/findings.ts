@@ -8,6 +8,13 @@ import {
   type HealthSourceState,
   type HealthTarget
 } from '../../shared/health'
+import {
+  describeHookProblem,
+  HOOK_PROBLEM_SEVERITY,
+  type HookProblemCode,
+  type HookSource,
+  type HookState
+} from '../../shared/hook-inspector'
 import type { InventorySkillRow, LintFindingRow, PluginRow, ScanIssue } from '../../shared/ipc'
 import {
   mcpServerRef,
@@ -22,6 +29,7 @@ import { SCAN_SOURCE_LABELS } from '../../shared/scan-sources'
 import { isUpdateAvailable } from '../../shared/version'
 import type { McpServerFindings } from '../db/mcp-queries'
 import type { ScanSourceRecord } from '../scan-record'
+import type { HooksForHealth } from './hook-read'
 
 export interface HealthInput {
   skills: InventorySkillRow[]
@@ -38,6 +46,8 @@ export interface HealthInput {
   // Its sources replace their rows one at a time, so until it ends one may be missing.
   scanRunning: boolean
   context: { measuredAt: string; strippedSkillIds: number[] } | null
+  // Null while the Claude Code folder can't be read.
+  hooks: HooksForHealth | null
 }
 
 // `facts` is what a dismissal remembers (dismissals.ts); it never leaves main.
@@ -67,6 +77,22 @@ const RULES = {
   'mcp-inlined-credential': {
     title: 'A credential is written in the configuration',
     recommendation: 'Move it to an environment variable and refer to it with ${VAR}.'
+  },
+  'hook-invalid': {
+    title: 'A hook is written incorrectly',
+    recommendation: 'Correct the hook in its file.'
+  },
+  'hook-never-runs': {
+    title: 'A hook never runs',
+    recommendation: 'Remove its “if” field, or move it to a tool event such as PreToolUse.'
+  },
+  'hook-script-missing': {
+    title: 'A hook’s script wasn’t found',
+    recommendation: 'Restore the script, or correct its path.'
+  },
+  'hook-file-unreadable': {
+    title: 'A plugin’s hooks can’t be read',
+    recommendation: 'Update or reinstall the plugin.'
   },
   'mcp-prefix-collision': {
     title: 'Servers share a tool name prefix',
@@ -138,7 +164,8 @@ const ISSUE_RULES: Record<ScanIssue['code'], { rule: RuleId; severity: HealthSev
   scan_limit: { rule: 'scan-unreadable', severity: 'warning' }
 }
 
-const SOURCE_SCANS: Record<Exclude<HealthSourceName, 'unused-skills'>, string[]> = {
+type ScannedSource = Exclude<HealthSourceName, 'unused-skills' | 'hooks'>
+const SOURCE_SCANS: Record<ScannedSource, string[]> = {
   skills: ['scanSkills', 'runLinter'],
   plugins: ['scanPluginRegistry'],
   mcp: ['scanMcpDeclarations']
@@ -322,32 +349,106 @@ function pluginObservations(
   )
 }
 
-function scanObservations({ scan, unavailableFolder }: HealthInput): Observation[] {
+// The other problem codes are notes: the hook still does what it says.
+const HOOK_RULES: Partial<Record<HookProblemCode, RuleId>> = {
+  malformed: 'hook-invalid',
+  'missing-field': 'hook-invalid',
+  'invalid-matcher': 'hook-invalid',
+  'if-never-runs': 'hook-never-runs',
+  'script-missing': 'hook-script-missing'
+}
+const SWITCHED_OFF: readonly HookState[] = ['hooks-off', 'plugin-off', 'skill-off']
+
+function hookOwner(
+  source: HookSource,
+  project: string | null
+): Pick<Observation, 'resourceName' | 'scope'> {
+  switch (source.kind) {
+    case 'settings':
+      return {
+        resourceName: null,
+        scope: { ...EVERYWHERE, level: source.scope, projectPath: project }
+      }
+    case 'plugin':
+      return {
+        resourceName: source.plugin.slice(0, source.plugin.lastIndexOf('@')),
+        scope: { ...EVERYWHERE, projectPath: project, plugin: source.plugin }
+      }
+    case 'skill':
+      return {
+        resourceName: source.skill,
+        scope: { ...EVERYWHERE, projectPath: project, plugin: source.plugin }
+      }
+  }
+}
+
+function hookObservations({ hooks: read }: HealthInput, checked: Checked): Observation[] {
+  if (read === null) return []
   const observe = (
     ruleId: RuleId,
     severity: HealthSeverity,
-    detail: string,
-    observedAt: string | null,
-    coverage: HealthSourceState
+    project: string | null,
+    source: HookSource,
+    detail: string
   ): Observation => ({
     ruleId,
     severity,
-    subject: [],
+    subject: [source.path],
     detail,
     resource: null,
-    resourceName: null,
-    scope: EVERYWHERE,
-    observedAt,
-    coverage,
-    target: { kind: 'settings', pane: 'claude-code' }
+    ...hookOwner(source, project),
+    observedAt: read.readAt,
+    coverage: checked.stateOf('hooks'),
+    target: { kind: 'hooks', project }
   })
+  const mistakes = read.hooks.flatMap(({ project, hook }) => {
+    if (SWITCHED_OFF.includes(hook.state)) return []
+    return hook.problems.flatMap((problem) => {
+      const rule = HOOK_RULES[problem.code]
+      if (rule === undefined) return []
+      const detail = `${hook.event}: ${describeHookProblem(problem)} (${hook.source.path})`
+      return [observe(rule, HOOK_PROBLEM_SEVERITY[problem.code], project, hook.source, detail)]
+    })
+  })
+  const unreadable = read.unread.flatMap(({ project, source, status }): Observation[] => {
+    if (source.kind === 'plugin')
+      return [observe('hook-file-unreadable', 'warning', project, source, source.path)]
+    // Folders without access are the scan's finding, and broken frontmatter is the skill linter's.
+    if (source.kind === 'skill' || status === 'needs-access') return []
+    return [scanObservation('scan-unreadable', 'warning', source.path, read.readAt, 'partial')]
+  })
+  return [...mistakes, ...unreadable]
+}
+
+const scanObservation = (
+  ruleId: RuleId,
+  severity: HealthSeverity,
+  detail: string,
+  observedAt: string | null,
+  coverage: HealthSourceState
+): Observation => ({
+  ruleId,
+  severity,
+  subject: [],
+  detail,
+  resource: null,
+  resourceName: null,
+  scope: EVERYWHERE,
+  observedAt,
+  coverage,
+  target: { kind: 'settings', pane: 'claude-code' }
+})
+
+function scanObservations({ scan, unavailableFolder }: HealthInput): Observation[] {
   // Every other scan problem would follow from this one.
   if (unavailableFolder !== null)
-    return [observe('claude-folder-unavailable', 'error', unavailableFolder, null, 'not-checked')]
+    return [
+      scanObservation('claude-folder-unavailable', 'error', unavailableFolder, null, 'not-checked')
+    ]
   return scan.flatMap(({ source, finishedAt }) => {
     const issues = source.issues ?? []
     const reported = issues.map(({ code, path, target }) =>
-      observe(
+      scanObservation(
         ISSUE_RULES[code].rule,
         ISSUE_RULES[code].severity,
         target === undefined ? path : `${path} → ${target}`,
@@ -359,7 +460,7 @@ function scanObservations({ scan, unavailableFolder }: HealthInput): Observation
     const isConsequence = source.name.startsWith('archive') && source.status === 'partial'
     if (source.status === 'complete' || issues.length > 0 || isConsequence) return reported
     return [
-      observe(
+      scanObservation(
         'scan-incomplete',
         'warning',
         SCAN_SOURCE_LABELS[source.name] ?? source.name,
@@ -380,12 +481,14 @@ const wasReadFully = ({ source }: ScanSourceRecord): boolean =>
 
 function whatWasChecked(input: HealthInput): Checked & { sources: HealthSource[] } {
   const records = new Map(input.scan.map((record) => [record.source.name, record]))
-  const scansOf = (name: HealthSourceName): ScanSourceRecord[] =>
+  const scansOf = (name: ScannedSource | 'unused-skills'): ScanSourceRecord[] =>
     (name === 'unused-skills' ? [HISTORY_SCAN] : SOURCE_SCANS[name]).flatMap(
       (scan) => records.get(scan) ?? []
     )
   const stateOf = (name: HealthSourceName): HealthSourceState => {
     if (input.unavailableFolder !== null) return 'not-checked'
+    if (name === 'hooks')
+      return input.hooks === null ? 'not-checked' : input.hooks.complete ? 'checked' : 'partial'
     const workerStopped = records.has(WORKER)
     if (name === 'unused-skills') {
       if (!input.staleJudged) return 'not-checked'
@@ -401,10 +504,12 @@ function whatWasChecked(input: HealthInput): Checked & { sources: HealthSource[]
   }
   // The oldest of its scans: a source is only as fresh as that one.
   const checkedAt = (name: HealthSourceName): string | null =>
-    scansOf(name)
-      .map(({ finishedAt }) => finishedAt)
-      .sort()[0] ?? null
-  const names: HealthSourceName[] = ['skills', 'plugins', 'mcp', 'unused-skills']
+    name === 'hooks'
+      ? (input.hooks?.readAt ?? null)
+      : (scansOf(name)
+          .map(({ finishedAt }) => finishedAt)
+          .sort()[0] ?? null)
+  const names: HealthSourceName[] = ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills']
   return {
     stateOf,
     checkedAt,
@@ -434,6 +539,7 @@ function isRuleSettled(ruleId: string, input: HealthInput, { stateOf }: Checked)
   if (ruleId === 'unused-skills') return stateOf('unused-skills') === 'checked'
   if (ruleId === 'plugin-update') return stateOf('plugins') === 'checked'
   if (ruleId.startsWith('mcp-')) return stateOf('mcp') === 'checked'
+  if (ruleId.startsWith('hook-')) return stateOf('hooks') === 'checked'
   if (ruleId.startsWith('scan-') || ruleId === 'claude-folder-unavailable') {
     // The records hold each scan's latest result, so one that is missing hasn't run yet.
     const reported = new Set(input.scan.map(({ source }) => source.name))
@@ -459,6 +565,7 @@ export function buildHealth(input: HealthInput): {
     ...skillObservations(input, checked),
     ...mcpObservations(input, checked),
     ...pluginObservations(input, checked),
+    ...hookObservations(input, checked),
     ...cutDescriptionObservations(input),
     ...unusedSkillObservations(input, checked)
   ]).sort(inOrder)

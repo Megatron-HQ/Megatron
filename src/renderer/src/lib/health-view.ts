@@ -1,7 +1,7 @@
 import type { HealthFinding, HealthReport, HealthSource } from '../../../shared/health'
 import { normalizeProjectPath } from '../../../shared/project-path'
 
-export type HealthType = 'skill' | 'plugin' | 'mcp' | 'source'
+export type HealthType = 'skill' | 'plugin' | 'mcp' | 'hook' | 'source'
 export type HealthFilter =
   | { kind: 'all' }
   | { kind: 'hidden' }
@@ -9,14 +9,37 @@ export type HealthFilter =
   | { kind: 'project'; path: string }
 export type HealthLevel = 'all' | 'problems' | 'suggestions'
 
-const TYPES: HealthType[] = ['skill', 'plugin', 'mcp', 'source']
+const TYPES: HealthType[] = ['skill', 'plugin', 'mcp', 'hook', 'source']
 const SECTION_TYPE = { skills: 'skill', plugins: 'plugin', mcp: 'mcp' } as const
 
 export function findingType({ resource, target }: HealthFinding): HealthType {
   if (resource) return resource.kind
+  if (target.kind === 'hooks') return 'hook'
   if (target.kind === 'section' && target.section in SECTION_TYPE)
     return SECTION_TYPE[target.section as keyof typeof SECTION_TYPE]
   return 'source'
+}
+
+const RESOURCE_NAMES = { skill: 'Skill', plugin: 'Plugin', mcp: 'MCP server' } as const
+const SETTINGS_NAMES: Record<HealthFinding['scope']['level'], string> = {
+  user: 'User settings',
+  project: 'Project settings',
+  local: 'Local settings',
+  plugin: 'Plugin'
+}
+
+// Null for a finding about several things, which a count describes better.
+export function findingSubject({
+  resource,
+  resourceName,
+  scope,
+  target
+}: HealthFinding): { kind: string; name: string } | null {
+  if (target.kind === 'hooks')
+    return { kind: 'Hook', name: resourceName ?? SETTINGS_NAMES[scope.level] }
+  return resource && resourceName
+    ? { kind: RESOURCE_NAMES[resource.kind], name: resourceName }
+    : null
 }
 
 const isProblem = ({ severity }: HealthFinding): boolean => severity !== 'info'
@@ -88,7 +111,12 @@ export function offeredFilter(filter: HealthFilter, counts: HealthFilterCounts):
   return isOffered ? filter : { kind: 'all' }
 }
 
-const SOURCE_NAMES = { skills: 'Skills', plugins: 'Plugins', mcp: 'MCP servers' } as const
+const SOURCE_NAMES = {
+  skills: 'Skills',
+  plugins: 'Plugins',
+  mcp: 'MCP servers',
+  hooks: 'Hooks'
+} as const
 
 function coverageNote({ name, state }: HealthSource): string | null {
   if (state === 'checked') return null

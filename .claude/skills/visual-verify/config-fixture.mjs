@@ -123,10 +123,123 @@ const report = (overrides) => ({
   }
 })
 
+const inFile = (path) => ({ kind: 'settings', scope: SCOPES[path], path })
+const FORMATTER = {
+  kind: 'plugin',
+  plugin: 'formatter@team',
+  path: at('.claude', 'plugins', 'cache', 'team', 'formatter', '1.4.0', 'hooks', 'hooks.json')
+}
+const RELEASE_SKILL = {
+  kind: 'skill',
+  skill: 'release-notes-for-customers',
+  plugin: null,
+  path: at('.claude', 'skills', 'release-notes-for-customers', 'SKILL.md')
+}
+const command = (program, script = null, hidesMore = false) => ({
+  type: 'command',
+  program,
+  script,
+  hidesMore
+})
+const hook = (event, matcher, target, from, extra = {}) => ({
+  event,
+  matcher,
+  condition: null,
+  target,
+  timeoutSeconds: null,
+  runsInBackground: false,
+  source: from,
+  state: 'active',
+  script: null,
+  problems: [],
+  ...extra
+})
+const problem = (code, field = null) => ({ code, field })
+const HOOKS = [
+  hook('SessionStart', null, command('node', 'load-context.mjs'), inFile(USER), {
+    script: 'not-checked'
+  }),
+  hook('PreToolUse', 'Bash', command('python3', 'guard.py', true), inFile(SHARED), {
+    condition: 'Bash(git *)',
+    timeoutSeconds: 30,
+    script: 'found'
+  }),
+  hook(
+    'PreToolUse',
+    'mcp__a_server_with_a_rather_long_name__.*',
+    { type: 'http', origin: 'https://hooks.example.com', headers: ['Authorization', 'X-Team'] },
+    inFile(SHARED)
+  ),
+  hook('PostToolUse', 'Edit|Write', command('format.sh', 'format.sh'), FORMATTER, {
+    state: 'plugin-off',
+    script: 'found'
+  }),
+  hook('PostToolUse', 'Edit|Write', command('bash', 'lint-changed-files.sh'), inFile(SHARED), {
+    script: 'missing',
+    problems: [problem('script-missing')]
+  }),
+  hook('Stop', null, command('…', null, true), inFile(LOCAL), {
+    problems: [problem('missing-field', 'command')]
+  }),
+  hook('Stop', null, command('npx', null, true), inFile(USER), {
+    condition: 'Bash(git *)',
+    problems: [problem('if-never-runs')]
+  }),
+  hook('Stop', null, { type: 'prompt', model: 'haiku' }, RELEASE_SKILL, { state: 'after-skill' }),
+  hook('BrandNewEvent', null, { type: 'mcp_tool', server: 'audit', tool: 'record' }, inFile(USER), {
+    runsInBackground: false,
+    problems: [problem('unknown-event')]
+  })
+]
+const hooksReport = (overrides) => ({
+  ok: true,
+  report: {
+    projectPath: CONFIG_PROJECT,
+    hooks: HOOKS,
+    unread: [],
+    turnedOffBy: null,
+    complete: true,
+    ...overrides
+  }
+})
+
+function hooksFixture(projectPath, mode) {
+  if (projectPath === null)
+    return hooksReport({
+      projectPath,
+      hooks: HOOKS.filter(({ source: from }) => from.path === USER)
+    })
+  switch (mode) {
+    case 'config-populated':
+      return hooksReport({})
+    case 'config-empty':
+      return hooksReport({ hooks: [] })
+    case 'config-broken':
+      return hooksReport({
+        hooks: HOOKS.filter(({ source: from }) => from.path !== SHARED).map((row) => ({
+          ...row,
+          state: 'hooks-off'
+        })),
+        turnedOffBy: LOCAL,
+        unread: [
+          { source: inFile(SHARED), status: 'invalid' },
+          { source: { ...RELEASE_SKILL, skill: 'old' }, status: 'invalid' },
+          { source: { ...FORMATTER, plugin: 'other@team' }, status: 'missing' }
+        ],
+        complete: false
+      })
+    case 'config-needs-access':
+      return { ok: false, reason: 'needs-access' }
+    default:
+      throw new Error(`Unknown hooks fixture: ${mode}`)
+  }
+}
+
 export function configFixture(channel, args, mode) {
   if (channel === 'projects:list')
     return PROJECTS.map((path) => ({ path, kind: 'repository', status: 'available' }))
   const [projectPath] = args
+  if (channel === 'config:hooks') return hooksFixture(projectPath, mode)
   if (projectPath === null)
     return report({
       projectPath: null,
