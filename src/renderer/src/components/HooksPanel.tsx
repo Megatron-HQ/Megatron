@@ -58,8 +58,8 @@ export function HooksPanel({
   return (
     <>
       <section aria-label="About these hooks" className="border-b border-border px-4 py-3">
-        <div className="flex items-start justify-between gap-4">
-          <p className="text-[13px] text-muted-foreground">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <p className="min-w-0 flex-1 basis-80 text-[13px] text-muted-foreground">
             Commands Claude Code runs by itself during a session. Hooks from every source add up.
             Arguments are hidden because they can hold credentials.
           </p>
