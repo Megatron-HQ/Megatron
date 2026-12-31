@@ -80,7 +80,7 @@ const columns: ColumnDef<typeof features, InventoryRow, unknown>[] = columnHelpe
         >
           {info.getValue()}
         </GlideTitle>
-        <AgentStatusBadge agent={info.row.original.agent} />
+        <AgentStatusBadge row={info.row.original} />
       </span>
     )
   }),

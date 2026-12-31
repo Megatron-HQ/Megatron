@@ -60,8 +60,40 @@ const AGENTS = [
     model: 'haiku'
   }),
   fromPlugin('docs:api-writer', { description: 'Documents every public function of a package.' }),
-  fromPlugin('formatter', { problem: 'settings-unreadable', fields: [] })
+  fromPlugin('formatter', { problem: 'settings-unreadable', fields: [] }),
+  agent('changelog', {
+    scope: 'plugin',
+    plugin: 'old-kit@fixture-market',
+    source_path: at('.claude', 'plugins', 'cache', 'old-kit', '0.9.0', 'agents', 'changelog.md'),
+    description: 'Writes the changelog of a release.'
+  })
 ]
+
+const plugin = (name, version, disabledReason) => ({
+  name,
+  marketplace: 'fixture-market',
+  marketplace_repo: null,
+  installed_version: version,
+  available_version: null,
+  disabled_reason: disabledReason,
+  skill_count: 0,
+  installs: [
+    {
+      scope: 'user',
+      install_path: at('.claude', 'plugins', 'cache', name, version),
+      installed_at: hoursAgo(24 * 90),
+      last_updated: hoursAgo(24 * 30),
+      git_commit_sha: null,
+      project_path: null,
+      installed_version: version,
+      disabled_reason: disabledReason,
+      available_version: null,
+      enablement_known: true,
+      project_missing: false
+    }
+  ]
+})
+const PLUGINS = [plugin('code-tools', '1.4.0', null), plugin('old-kit', '0.9.0', 'plugin')]
 
 // agentRef in src/shared/resource.ts, for the paths above.
 const keyOf = ({ scope, plugin, name, source_path: path }) =>
@@ -143,6 +175,7 @@ Say what is wrong, where, and why. Leave out anything you are not sure about.
 `
 
 export function agentsFixture(channel, args, mode) {
+  if (channel === 'plugins:list') return PLUGINS
   if (mode === 'agents-none') return channel === 'agents:list' ? [] : { ...ACTIVITY, agents: [] }
   switch (channel) {
     case 'agents:list':

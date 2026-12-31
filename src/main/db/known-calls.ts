@@ -146,17 +146,18 @@ const NOT_IN_INDEX = ['logical_turn_key', 'source_uuid']
   .map((key) => `NOT EXISTS (SELECT 1 FROM turn_usage tu WHERE tu.${key} = a.${key})`)
   .join(' AND ')
 
-// A parenthesized subquery with session_id, agent_id and the token counts: every response an agent
-// run got, once, with the larger count of the two. The index row leads, because a response keeps
-// the session it was first archived under while knownSubagentRunsSql gives the current one.
+// A parenthesized subquery with agent_id and the token counts: every response an agent run got, once,
+// with the larger count of the two. It has no session, because a response keeps the one it was first
+// archived under while knownSubagentRunsSql gives the run's current one, so the two can't be joined.
+// CROSS JOIN makes SQLite start from the few responses of agents rather than from every archived one.
 export function knownAgentResponsesSql(db: Database.Database): string {
   if (!hasUsageArchive(db))
-    return `(SELECT session_id, agent_id, ${AGENT_TOKENS.join(', ')}
+    return `(SELECT agent_id, ${AGENT_TOKENS.join(', ')}
              FROM turn_usage WHERE agent_id IS NOT NULL)`
   const largerCounts = AGENT_TOKENS.map(
     (tokens) => `MAX(tu.${tokens}, COALESCE(a.${tokens}, same.${tokens}, 0)) AS ${tokens}`
   )
-  return `(SELECT tu.session_id, tu.agent_id, ${largerCounts.join(', ')}
+  return `(SELECT tu.agent_id, ${largerCounts.join(', ')}
     FROM turn_usage tu
     LEFT JOIN ${ARCHIVE_SCHEMA}.history_turns a ON a.logical_turn_key = tu.logical_turn_key
     LEFT JOIN ${ARCHIVE_SCHEMA}.history_turns same ON a.logical_turn_key IS NULL
@@ -164,9 +165,9 @@ export function knownAgentResponsesSql(db: Database.Database): string {
       AND NOT EXISTS (SELECT 1 FROM turn_usage k WHERE k.logical_turn_key = same.logical_turn_key)
     WHERE tu.agent_id IS NOT NULL
     UNION ALL
-    SELECT a.session_id, f.agent_id, ${AGENT_TOKENS.map((tokens) => `a.${tokens}`).join(', ')}
-    FROM ${ARCHIVE_SCHEMA}.history_turns a
-    JOIN ${ARCHIVE_SCHEMA}.history_turn_facts f ON f.logical_turn_key = a.logical_turn_key
+    SELECT f.agent_id, ${AGENT_TOKENS.map((tokens) => `a.${tokens}`).join(', ')}
+    FROM ${ARCHIVE_SCHEMA}.history_turn_facts f
+    CROSS JOIN ${ARCHIVE_SCHEMA}.history_turns a ON a.logical_turn_key = f.logical_turn_key
     WHERE f.agent_id IS NOT NULL AND ${NOT_IN_INDEX})`
 }
 

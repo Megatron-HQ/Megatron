@@ -14,7 +14,7 @@ import {
   CommandList
 } from '@/components/ui/command'
 import { mcpSourceLabel } from '@/lib/mcp-filter'
-import { agentSourceLabel, type AgentListRow } from '@/lib/agent-filter'
+import { agentSourceLabel, agentState, isAgentOff, type AgentListRow } from '@/lib/agent-filter'
 import type { McpServerRow, PluginRow, SkillRow } from '../../../shared/ipc'
 import type { NavigationTarget } from '../../../shared/navigation-target'
 import { pluginKey } from '../../../shared/resource'
@@ -27,6 +27,16 @@ interface CommandPaletteProps {
   plugins: PluginRow[]
   mcpServers: McpServerRow[]
   onOpenTarget: (target: NavigationTarget) => void
+}
+
+function DisabledNote(): React.JSX.Element {
+  return (
+    <span className="flex shrink-0 items-center text-[11px] text-muted-foreground">
+      ·&nbsp;
+      <Power className="mr-1 size-3! text-dormant" />
+      Disabled
+    </span>
+  )
 }
 
 export function CommandPalette({
@@ -102,7 +112,9 @@ export function CommandPalette({
           ))}
         </CommandGroup>
         <CommandGroup heading="Agents">
-          {agents.map(({ key, agent }) => {
+          {agents.map((row) => {
+            const { key, agent } = row
+            const state = agentState(row)
             const sourceName = agentSourceLabel(agent, resolveProjectLabel)
             return (
               <CommandItem
@@ -110,7 +122,7 @@ export function CommandPalette({
                 value={`${agent.name} ${agent.description ?? ''} agent ${sourceName} ${key}`}
                 onSelect={() => openAndClose({ kind: 'agent', key })}
               >
-                <EntityGlyph entity="agents" disabled={agent.status === 'skipped'} />
+                <EntityGlyph entity="agents" disabled={isAgentOff(row)} />
                 <div className="flex flex-1 flex-col overflow-hidden">
                   <div className="flex items-center gap-2">
                     <span className="truncate">{agent.name}</span>
@@ -122,10 +134,11 @@ export function CommandPalette({
                         <span className="truncate">{sourceName}</span>
                       )}
                     </span>
-                    {/* Labels the neutral tile, so "skipped" is never carried by color alone. */}
-                    {agent.status === 'skipped' && (
+                    {/* Labels the neutral tile, so its state is never carried by color alone. */}
+                    {state === 'skipped' && (
                       <span className="shrink-0 text-[11px] text-muted-foreground">· Skipped</span>
                     )}
+                    {state === 'disabled' && <DisabledNote />}
                   </div>
                   {agent.description && (
                     <span className="truncate text-xs text-muted-foreground">
@@ -173,13 +186,7 @@ export function CommandPalette({
                       )}
                     </span>
                     {/* Labels the neutral tile, so "disabled" is never carried by color alone. */}
-                    {isDisabled && (
-                      <span className="flex shrink-0 items-center text-[11px] text-muted-foreground">
-                        ·&nbsp;
-                        <Power className="mr-1 size-3! text-dormant" />
-                        Disabled
-                      </span>
-                    )}
+                    {isDisabled && <DisabledNote />}
                   </div>
                   {skill.description && (
                     <span className="truncate text-xs text-muted-foreground">

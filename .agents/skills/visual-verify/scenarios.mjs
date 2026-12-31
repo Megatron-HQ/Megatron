@@ -4461,6 +4461,7 @@ async function openAgents(window, app, mode, theme) {
   await app.evaluate((_, selected) => {
     for (const name of ['list', 'activity', 'run-detail', 'instructions'])
       globalThis.megatronVisualFixtures.set(`agents:${name}`, selected)
+    globalThis.megatronVisualFixtures.set('plugins:list', selected)
     globalThis.megatronVisualFixtures.set('health:get', 'health-findings')
   }, mode)
   await window.evaluate((value) => window.api.setTheme(value), theme)

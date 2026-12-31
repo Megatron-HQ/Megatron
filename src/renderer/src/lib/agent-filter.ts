@@ -1,13 +1,19 @@
-import type { AgentActivityList, AgentRow, OtherAgentActivity } from '../../../shared/ipc'
+import type {
+  AgentActivityList,
+  AgentRow,
+  OtherAgentActivity,
+  PluginRow
+} from '../../../shared/ipc'
 import { isWithinProjectPath, normalizeProjectPath } from '../../../shared/project-path'
-import { agentRef } from '../../../shared/resource'
+import { agentRef, isInPluginInUse, pluginKey } from '../../../shared/resource'
 
 // One line of the Agents list. A plugin installed twice brings the same agent in two files, and
 // Claude Code records only its name, so both are one line.
 export interface AgentListRow {
   key: string // agentRef
-  agent: AgentRow
-  files: string[]
+  agent: AgentRow // of a plugin's copies, the one in use
+  files: string[] // that one's first
+  pluginDisabled: boolean // everywhere
   runs: number | null // null until the activity is read
   lastRunAt: string | null
 }
@@ -20,30 +26,58 @@ export type AgentFilter =
 
 export type AgentFilterKind = AgentFilter['kind']
 
+// The copy Claude Code uses, else one it could load, else the first.
+function shownCopy(copies: AgentRow[], plugins: PluginRow[]): AgentRow {
+  const loaded = copies.filter(({ status }) => status === 'loaded')
+  const inUse = (agent: AgentRow): boolean => isInPluginInUse(agent.source_path, plugins)
+  return loaded.find(inUse) ?? copies.find(inUse) ?? loaded[0] ?? copies[0]
+}
+
 export function agentListRows(
   agents: AgentRow[],
-  activity: AgentActivityList | undefined
+  activity: AgentActivityList | undefined,
+  plugins: PluginRow[] = []
 ): AgentListRow[] {
   const runsOf = new Map(activity?.agents.map((entry) => [entry.key, entry]))
-  const rows = new Map<string, AgentListRow>()
+  const disabledPlugins = new Set(
+    plugins
+      .filter(({ disabled_reason: reason }) => reason !== null)
+      .map(({ name, marketplace }) => pluginKey(name, marketplace))
+  )
+  const copiesOf = new Map<string, AgentRow[]>()
   for (const agent of agents) {
     const { key } = agentRef(agent)
-    const row = rows.get(key)
-    if (row === undefined) {
-      const ran = runsOf.get(key)
-      rows.set(key, {
-        key,
-        agent,
-        files: [agent.source_path],
-        runs: activity === undefined ? null : (ran?.runs ?? 0),
-        lastRunAt: ran?.lastRunAt ?? null
-      })
-    } else {
-      row.files.push(agent.source_path)
-      if (row.agent.status !== 'loaded' && agent.status === 'loaded') row.agent = agent
-    }
+    copiesOf.set(key, [...(copiesOf.get(key) ?? []), agent])
   }
-  return [...rows.values()]
+  return [...copiesOf].map(([key, copies]) => {
+    const agent = copies.length === 1 ? copies[0] : shownCopy(copies, plugins)
+    const ran = runsOf.get(key)
+    return {
+      key,
+      agent,
+      files: [agent, ...copies.filter((copy) => copy !== agent)].map((copy) => copy.source_path),
+      pluginDisabled: agent.plugin !== null && disabledPlugins.has(agent.plugin),
+      runs: activity === undefined ? null : (ran?.runs ?? 0),
+      lastRunAt: ran?.lastRunAt ?? null
+    }
+  })
+}
+
+export type AgentState = 'disabled' | 'skipped' | 'not-checked' | 'settings-ignored'
+
+// Null for an agent that loads as written.
+export function agentState({ agent, pluginDisabled }: AgentListRow): AgentState | null {
+  if (pluginDisabled) return 'disabled'
+  if (agent.status === 'skipped') return 'skipped'
+  // Megatron's own limit, which says nothing about what Claude Code does with the file.
+  if (agent.status === 'unknown' || agent.problem === 'over-limit') return 'not-checked'
+  return agent.problem === null ? null : 'settings-ignored'
+}
+
+// Its mark goes neutral, as a disabled skill's does.
+export function isAgentOff(row: AgentListRow): boolean {
+  const state = agentState(row)
+  return state === 'disabled' || state === 'skipped'
 }
 
 function inProject({ project_path: own }: AgentRow, projectPath: string, exact: boolean): boolean {

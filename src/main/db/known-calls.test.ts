@@ -362,7 +362,7 @@ describe('responses of agent runs', () => {
   const spent = (): unknown[] =>
     index
       .prepare(
-        `SELECT session_id, agent_id, output_tokens FROM ${knownAgentResponsesSql(index)} r
+        `SELECT agent_id, output_tokens FROM ${knownAgentResponsesSql(index)} r
          ORDER BY agent_id, output_tokens`
       )
       .all()
@@ -391,7 +391,7 @@ describe('responses of agent runs', () => {
   it('leave out the main conversation', () => {
     indexTurn('k1', 'u1', 'a1', 5)
     indexTurn('k2', 'u2', null, 50)
-    expect(spent()).toEqual([{ session_id: 'live', agent_id: 'a1', output_tokens: 5 }])
+    expect(spent()).toEqual([{ agent_id: 'a1', output_tokens: 5 }])
   })
 
   it('count once each, whether the archive, the index or both hold them', () => {
@@ -404,10 +404,10 @@ describe('responses of agent runs', () => {
     indexTurn('k5', 'u5', 'a5', 7)
     attachUsageArchive(index, archivePath)
     expect(spent()).toEqual([
-      { session_id: 'pruned', agent_id: 'a1', output_tokens: 5 },
-      { session_id: 'live', agent_id: 'a2', output_tokens: 9 },
-      { session_id: 'live', agent_id: 'a4', output_tokens: 8 },
-      { session_id: 'live', agent_id: 'a5', output_tokens: 7 }
+      { agent_id: 'a1', output_tokens: 5 },
+      { agent_id: 'a2', output_tokens: 9 },
+      { agent_id: 'a4', output_tokens: 8 },
+      { agent_id: 'a5', output_tokens: 7 }
     ])
   })
 })

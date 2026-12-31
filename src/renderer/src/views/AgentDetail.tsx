@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { agentSourceLabel, type AgentListRow } from '@/lib/agent-filter'
+import { agentSourceLabel, isAgentOff, type AgentListRow } from '@/lib/agent-filter'
 import { formatRelativeTime } from '@/lib/relative-time'
 import { agentTitleGlideId, useSettle } from '@/lib/transitions'
 import { formatUsageSince } from '@/lib/usage-since'
@@ -67,7 +67,7 @@ export function AgentDetail({
   const { agent, files } = row
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <AgentHeader agentKey={agentKey} name={agent.name} agent={agent} onBack={onBack} />
+      <AgentHeader agentKey={agentKey} name={agent.name} row={row} onBack={onBack} />
       <motion.div {...settle} className="flex-1 overflow-y-auto">
         <div className="flex flex-col gap-4 px-4 py-4">
           {agent.description && (
@@ -89,15 +89,16 @@ export function AgentDetail({
 function AgentHeader({
   agentKey,
   name,
-  agent,
+  row,
   onBack
 }: {
   agentKey: string
   name: string
-  agent?: AgentRow
+  row?: AgentListRow
   onBack: () => void
 }): React.JSX.Element {
   const resolveProjectLabel = useProjectLabel()
+  const agent = row?.agent
   return (
     <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
       <Button
@@ -109,7 +110,7 @@ function AgentHeader({
       >
         <ArrowLeft className="size-4" />
       </Button>
-      <EntityGlyph entity="agents" disabled={agent?.status === 'skipped'} />
+      <EntityGlyph entity="agents" disabled={row !== undefined && isAgentOff(row)} />
       <GlideTitle
         as="h2"
         glideId={agentTitleGlideId(agentKey)}
@@ -118,7 +119,7 @@ function AgentHeader({
       >
         {name}
       </GlideTitle>
-      {agent && (
+      {row && agent && (
         <>
           <Badge
             variant="outline"
@@ -127,7 +128,7 @@ function AgentHeader({
           >
             <span className="truncate">{agentSourceLabel(agent, resolveProjectLabel)}</span>
           </Badge>
-          <AgentStatusBadge agent={agent} />
+          <AgentStatusBadge row={row} />
         </>
       )}
     </div>

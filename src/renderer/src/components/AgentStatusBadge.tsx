@@ -1,31 +1,32 @@
-import { CircleHelp, CircleX, TriangleAlert } from 'lucide-react'
+import { CircleHelp, CircleX, Power, TriangleAlert } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { agentState, type AgentListRow, type AgentState } from '@/lib/agent-filter'
 import { cn } from '@/lib/utils'
-import type { AgentRow } from '../../../shared/ipc'
 
-// Null for an agent that loads as written. Overview and the detail page say what to do about it.
-function statusOf({ status, problem }: AgentRow): {
-  Icon: typeof CircleX
-  iconClass: string
-  label: string
-  meaning: string
-} | null {
-  if (status === 'skipped')
-    return {
-      Icon: CircleX,
-      iconClass: 'text-destructive',
-      label: 'Skipped',
-      meaning: 'Claude Code doesn’t load this agent.'
-    }
-  if (status === 'unknown')
-    return {
-      Icon: CircleHelp,
-      iconClass: 'text-muted-foreground',
-      label: 'Not checked',
-      meaning: 'Its settings are too large for Megatron to read.'
-    }
-  if (problem === null) return null
-  return {
+// Overview and the detail page say what to do about it.
+const STATUS: Record<
+  AgentState,
+  { Icon: typeof CircleX; iconClass: string; label: string; meaning: string }
+> = {
+  disabled: {
+    Icon: Power,
+    iconClass: 'text-dormant',
+    label: 'Disabled',
+    meaning: 'Its plugin is disabled, so Claude Code doesn’t load this agent.'
+  },
+  skipped: {
+    Icon: CircleX,
+    iconClass: 'text-destructive',
+    label: 'Skipped',
+    meaning: 'Claude Code doesn’t load this agent.'
+  },
+  'not-checked': {
+    Icon: CircleHelp,
+    iconClass: 'text-muted-foreground',
+    label: 'Not checked',
+    meaning: 'Its settings are too large for Megatron to read.'
+  },
+  'settings-ignored': {
     Icon: TriangleAlert,
     iconClass: 'text-warning',
     label: 'Settings not read',
@@ -33,10 +34,10 @@ function statusOf({ status, problem }: AgentRow): {
   }
 }
 
-export function AgentStatusBadge({ agent }: { agent: AgentRow }): React.JSX.Element | null {
-  const status = statusOf(agent)
-  if (status === null) return null
-  const { Icon, iconClass, label, meaning } = status
+export function AgentStatusBadge({ row }: { row: AgentListRow }): React.JSX.Element | null {
+  const state = agentState(row)
+  if (state === null) return null
+  const { Icon, iconClass, label, meaning } = STATUS[state]
   return (
     <Tooltip>
       <TooltipTrigger asChild>

@@ -204,7 +204,9 @@ e2eTest('returns focus when a dialog closes, or follows where it led', {}, async
   const opener = row(window, 'project-skill')
   await opener.focus()
   await window.keyboard.press('ControlOrMeta+k')
-  const palette = window.getByRole('dialog', { name: 'Jump to skill, plugin, or MCP server' })
+  const palette = window.getByRole('dialog', {
+    name: 'Jump to skill, agent, plugin, or MCP server'
+  })
   await palette.waitFor()
   await closeWithEscape(window, palette)
   await hasFocus(opener)

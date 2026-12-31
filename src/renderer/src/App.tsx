@@ -414,7 +414,10 @@ function App(): React.JSX.Element {
   }, [folders, projectCatalog, projectAvailability, selectedMcpProject])
   const plugins = useMemo(() => pluginsData ?? [], [pluginsData])
   const agents = useMemo(() => agentsData ?? [], [agentsData])
-  const agentRows = useMemo(() => agentListRows(agents, agentActivity), [agents, agentActivity])
+  const agentRows = useMemo(
+    () => agentListRows(agents, agentActivity, plugins),
+    [agents, agentActivity, plugins]
+  )
   const mcpServers = useMemo(() => mcpData?.servers ?? [], [mcpData])
   const projectLabels = useMemo(
     () =>

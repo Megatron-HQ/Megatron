@@ -85,7 +85,8 @@ deleted after they ran.
   The instructions are never stored. An agent's page reads them when it opens, without the settings
   above them; when those settings have no closing line, nothing is shown.
 - **A plugin's agent is one line and one page,** however many copies of the plugin are installed. Claude
-  Code records only its name, so the copies' runs can't be told apart.
+  Code records only its name, so the copies' runs can't be told apart. The page shows the copy in use,
+  the one Overview judges.
 - **An unfamiliar setting is never called a mistake.** The list would fall behind Claude Code.
 - **Rows survive only what couldn't be read.** A file or folder that fails to read, or a project a
   cut-short walk didn't reach, or one on a drive that is offline, keeps its last rows and makes the

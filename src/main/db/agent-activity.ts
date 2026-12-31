@@ -152,17 +152,15 @@ export function listAgentActivity(
 type RunTokens = Omit<NonNullable<AgentRunDetail['tokens']>, 'runs'>
 
 function tokensByRun(db: Database.Database, runs: AgentRun[]): Map<string, RunTokens> {
-  const sessions = [...new Set(runs.map((run) => run.session_id))]
-  const wanted = new Set(runs.map((run) => run.agent_id))
   const rows = db
     .prepare(
       `SELECT agent_id AS id, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
               SUM(cache_read_tokens) AS cacheRead, SUM(cache_creation_tokens) AS cacheCreation
        FROM ${knownAgentResponsesSql(db)} r
-       WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY agent_id`
+       WHERE agent_id IN (SELECT value FROM json_each(?)) GROUP BY agent_id`
     )
-    .all(JSON.stringify(sessions)) as ({ id: string } & RunTokens)[]
-  return new Map(rows.filter(({ id }) => wanted.has(id)).map(({ id, ...tokens }) => [id, tokens]))
+    .all(JSON.stringify(runs.map((run) => run.agent_id))) as ({ id: string } & RunTokens)[]
+  return new Map(rows.map(({ id, ...tokens }) => [id, tokens]))
 }
 
 function totalTokens(tokens: RunTokens[]): AgentRunDetail['tokens'] {

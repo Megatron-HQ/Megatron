@@ -270,6 +270,18 @@ describe('one agent’s runs', () => {
     })
   })
 
+  // A fork takes a run over when its first session is deleted; its responses keep the first session.
+  it('finds the tokens of a run that another session took over', () => {
+    agent('/home/a/.claude/agents/r.md', 'reviewer')
+    run('reviewer', '/repo', 0, 1)
+    db.prepare(
+      `INSERT INTO sessions_meta (session_id, cwd, started_at, message_count, source_mtime_ms)
+       VALUES ('first-session', '/repo', '2026-12-01T00:00:00.000Z', 1, 1)`
+    ).run()
+    spend('agent-1', 'first-session', 5)
+    expect(getAgentRunDetail(db, noLinks, REVIEWER).tokens).toMatchObject({ runs: 1, output: 5 })
+  })
+
   it('has nothing to add for an agent that never ran', () => {
     agent('/home/a/.claude/agents/r.md', 'reviewer')
     expect(getAgentRunDetail(db, noLinks, REVIEWER)).toMatchObject({

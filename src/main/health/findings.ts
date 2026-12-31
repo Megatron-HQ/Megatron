@@ -23,11 +23,12 @@ import type {
   PluginRow,
   ScanIssue
 } from '../../shared/ipc'
-import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
+import { normalizeProjectPath } from '../../shared/project-path'
 import {
   agentProjectFolder,
   agentRef,
   agentScope,
+  isInPluginInUse,
   mcpServerRef,
   pluginKey,
   pluginRef,
@@ -472,15 +473,8 @@ function missingSkills(
 }
 
 function agentObservations(input: HealthInput, checked: Checked): Observation[] {
-  // Each version of a plugin has its own folder, and only some may be on.
-  const foldersInUse = input.plugins.flatMap(({ installs }) =>
-    installs
-      .filter((install) => install.disabled_reason === null && !install.project_missing)
-      .map((install) => install.install_path)
-  )
   const agents = input.agents.filter(
-    ({ scope, source_path: path }) =>
-      scope !== 'plugin' || foldersInUse.some((folder) => isWithinProjectPath(path, folder))
+    ({ scope, source_path: path }) => scope !== 'plugin' || isInPluginInUse(path, input.plugins)
   )
   const skills = checked.stateOf('skills') === 'checked' ? input.skills : null
   const observe = (

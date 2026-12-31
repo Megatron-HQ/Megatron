@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentActivityList, AgentRow } from '../../../shared/ipc'
+import type { AgentActivityList, AgentRow, PluginInstall, PluginRow } from '../../../shared/ipc'
 import {
   agentFilterCounts,
   agentListRows,
   agentSourceLabel,
+  agentState,
   matchesAgentFilter,
   otherRunText,
   type AgentListRow
@@ -39,6 +40,31 @@ const fromPlugin = (name: string, version = '1'): AgentRow =>
     plugin: 'kit@market',
     source_path: `/cache/kit/${version}/agents/${name}.md`
   })
+const install = (version: string, over: Partial<PluginInstall> = {}): PluginInstall => ({
+  scope: 'user',
+  install_path: `/cache/kit/${version}`,
+  installed_at: null,
+  last_updated: null,
+  git_commit_sha: null,
+  project_path: null,
+  installed_version: version,
+  disabled_reason: null,
+  available_version: null,
+  enablement_known: true,
+  project_missing: false,
+  ...over
+})
+const kit = (installs: PluginInstall[]): PluginRow => ({
+  name: 'kit',
+  marketplace: 'market',
+  marketplace_repo: null,
+  installed_version: '2',
+  available_version: null,
+  disabled_reason: installs.every((entry) => entry.disabled_reason !== null) ? 'plugin' : null,
+  skill_count: 0,
+  installs
+})
+const off = { disabled_reason: 'plugin' }
 const activity = (over: Partial<AgentActivityList> = {}): AgentActivityList => ({
   runsSince: null,
   agents: [],
@@ -85,6 +111,40 @@ describe('the agents list', () => {
     expect(agentListRows([torn, fromPlugin('helper', '2')], activity())[0].agent.status).toBe(
       'loaded'
     )
+  })
+})
+
+describe('a plugin’s agent', () => {
+  const copies = [fromPlugin('helper', '1'), fromPlugin('helper', '2')]
+  const shownFile = (installs: PluginInstall[]): string =>
+    agentListRows(copies, activity(), [kit(installs)])[0].agent.source_path
+
+  it('stands for the copy in use, not an older one that is off or whose project is gone', () => {
+    const inUse = '/cache/kit/2/agents/helper.md'
+    expect(shownFile([install('1', off), install('2')])).toBe(inUse)
+    expect(shownFile([install('1', { project_missing: true }), install('2')])).toBe(inUse)
+    expect(shownFile([install('1'), install('2', off)])).toBe('/cache/kit/1/agents/helper.md')
+  })
+
+  it('is off only when its plugin is off everywhere', () => {
+    const stateWith = (installs: PluginInstall[]): string | null =>
+      agentState(agentListRows(copies, activity(), [kit(installs)])[0])
+    expect(stateWith([install('1', off), install('2', off)])).toBe('disabled')
+    expect(stateWith([install('1', off), install('2')])).toBeNull()
+  })
+})
+
+describe('an agent’s state', () => {
+  const stateOf = (over: Partial<AgentRow>): string | null =>
+    agentState(agentListRows([agent('one', over)], activity())[0])
+
+  it('says only what Megatron knows', () => {
+    expect(stateOf({})).toBeNull()
+    expect(stateOf({ status: 'skipped', problem: 'missing-description' })).toBe('skipped')
+    expect(stateOf({ problem: 'settings-unreadable' })).toBe('settings-ignored')
+    expect(stateOf({ status: 'unknown', problem: 'over-limit' })).toBe('not-checked')
+    // Claude Code loads a plugin's agent whatever its settings, but the limit is Megatron's own.
+    expect(stateOf({ scope: 'plugin', problem: 'over-limit' })).toBe('not-checked')
   })
 })
 
