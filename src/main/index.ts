@@ -73,6 +73,8 @@ import {
   inspectConfig,
   revealableConfigSource
 } from './config/config-inspector'
+import { inspectHooks } from './config/hook-inspector'
+import { listHookOwners } from './config/hook-owners'
 import type { ConfigCopyTarget } from '../shared/config-inspector'
 import { readCatalogDates } from './health/catalog-dates'
 import { createHealthService } from './health/service'
@@ -1009,6 +1011,10 @@ app.whenReady().then(() => {
   // Reads only `.claude/settings.json` and `settings.local.json` of a granted folder.
   secureIpc.handle(IPC_CHANNELS.inspectConfig, (_event, projectPath: string | null) =>
     inspectConfig(projectPath)
+  )
+  // Also reads the hooks files of installed plugins and the frontmatter of indexed skills.
+  secureIpc.handle(IPC_CHANNELS.inspectHooks, (_event, projectPath: string | null) =>
+    inspectHooks(projectPath, listHookOwners(getDb()))
   )
   secureIpc.handle(
     IPC_CHANNELS.revealConfigSource,

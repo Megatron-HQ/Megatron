@@ -151,6 +151,8 @@ describe('renderer trust boundary', () => {
     [IPC_CHANNELS.resetMcpProjectChoices, [ABS]],
     [IPC_CHANNELS.inspectConfig, [null]],
     [IPC_CHANNELS.inspectConfig, [ABS]],
+    [IPC_CHANNELS.inspectHooks, [null]],
+    [IPC_CHANNELS.inspectHooks, [ABS]],
     [IPC_CHANNELS.revealConfigSource, [null, ABS]],
     [IPC_CHANNELS.revealConfigSource, [ABS, ABS]],
     [IPC_CHANNELS.copyConfigText, [null, { kind: 'setting', key: 'model', path: ABS }]],
@@ -210,6 +212,9 @@ describe('renderer trust boundary', () => {
       [{ serverId: 'configured:a', scope: 'local', projectPath: 'rel' }]
     ],
     [IPC_CHANNELS.inspectConfig, []],
+    [IPC_CHANNELS.inspectHooks, []],
+    [IPC_CHANNELS.inspectHooks, ['relative/repo']],
+    [IPC_CHANNELS.inspectHooks, [ABS, ABS]],
     [IPC_CHANNELS.revealConfigSource, [ABS]],
     [IPC_CHANNELS.revealConfigSource, [ABS, 'rel']],
     [IPC_CHANNELS.revealConfigSource, ['rel', ABS]],
