@@ -149,7 +149,7 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 
 - An ink `Workflow` on the rail, between Skills and Plugins; the orange tile stays on the agent itself (AgentDetail header, ⌘K rows).
 - **Sidebar:** All agents, User, the shared Projects tree, then Plugins, each with a count pill.
-- **Table:** Name, Description, Source (User, the project, or the plugin), Runs, Last run, on the ledger table's fixed rows and gliding highlight. Description goes below 1000px. A status pill follows the name only when something is wrong: `Power` dormant for Disabled (its plugin is off everywhere), `CircleX` destructive for Skipped, `TriangleAlert` warning for "Settings not read", `CircleHelp` muted for "Not checked".
+- **Table:** Name, Description, Source (User, the project, or the plugin), Runs, Last run, on the ledger table's fixed rows and gliding highlight. Description goes below 1000px. A status pill follows the name only when something is wrong: `Power` dormant for Disabled (no copy of its plugin that is on has it), `CircleX` destructive for Skipped, `TriangleAlert` warning for "Settings not read", `CircleHelp` muted for "Not checked".
 - **Also ran**, under All agents only: runs of built-in agents and of names without one file, on a `--muted` panel with the reason in words. Its rows are static, since there is nothing to open. The line on which agents Megatron can't see always follows.
 - **Detail:** the description, Findings, a stats card (Runs, Sessions, Last run, Tokens), Projects and Latest runs side by side, Settings, File, then Instructions as rendered Markdown in an outline card. Tokens always carry the line that they are part of the session totals.
 

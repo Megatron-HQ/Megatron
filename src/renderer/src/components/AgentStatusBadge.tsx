@@ -12,7 +12,7 @@ const STATUS: Record<
     Icon: Power,
     iconClass: 'text-dormant',
     label: 'Disabled',
-    meaning: 'Its plugin is disabled, so Claude Code doesn’t load this agent.'
+    meaning: 'Claude Code doesn’t load this agent, because no plugin that is on has it.'
   },
   skipped: {
     Icon: CircleX,
