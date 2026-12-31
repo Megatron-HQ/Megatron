@@ -36,6 +36,9 @@ names the agents it loaded, and `--debug-file` says why it left a file out.
 - **Accepted, unlike in strict YAML:** a repeated key (the last one counts) and a tab as indentation.
 - **An unusable `model`, `permissionMode` or `memory` is ignored and the agent still loads.** The
   valid values change with Claude Code, so they are stored as written.
+- **A tool list is split at commas and spaces** outside parentheses, whether written on one line or as
+  a YAML list. `tools:` with nothing after it means no tools; `*`, or no `tools` at all, means every
+  tool. Checked by starting a session as each agent and counting its tools.
 - **A plugin's agent always loads,** under its file name when the file gives no usable name.
 - Folders whose name starts with a dot and linked folders are read. `.MD` is not.
 
@@ -51,8 +54,8 @@ names the agents it loaded, and `--debug-file` says why it left a file out.
   The instructions are never stored.
 - **An unfamiliar setting is never called a mistake.** The list would fall behind Claude Code.
 - **Rows survive only what couldn't be read.** A file or folder that fails to read, or a project a
-  cut-short walk didn't reach, keeps its last rows and makes the scan partial. A deleted, hidden,
-  revoked or refused one loses them at once.
+  cut-short walk didn't reach, or one on a drive that is offline, keeps its last rows and makes the
+  scan partial. A deleted, hidden, revoked or refused one loses them at once.
 - **A linked folder or file inside `agents/` needs its target allowed,** and is otherwise reported,
   even in the user's own folder. Only `~/.claude/agents` itself may point anywhere. This is stricter
   than for a skill, where each top-level entry may (`docs/security-hardening.md`). Revisit if people

@@ -64,3 +64,19 @@ e2eTest(
     assert.deepEqual(fixture.cliCalls(), [])
   }
 )
+
+e2eTest(
+  'keeps the user’s agents when no plugin is installed',
+  {
+    prepare: ({ config }) =>
+      writeAgent(join(config, 'agents', 'alone.md'), 'name: alone', 'description: ok')
+  },
+  async (session) => {
+    await session.scansSettled()
+    const agents = await session.window.evaluate(() => window.api.listAgents())
+    assert.deepEqual(
+      agents.map(({ name }) => name),
+      ['alone']
+    )
+  }
+)

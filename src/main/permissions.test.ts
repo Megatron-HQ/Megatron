@@ -474,7 +474,8 @@ describe('directory entry types', () => {
       grantPath(approved)
       expect(permissions.readAllowedDirectoryEntries(linked)).toEqual({
         status: 'unavailable',
-        entries: []
+        entries: [],
+        unapprovedTarget: realpathSync(outside)
       })
       grantPath(outside)
       expect(permissions.readAllowedDirectoryEntries(linked)).toEqual({

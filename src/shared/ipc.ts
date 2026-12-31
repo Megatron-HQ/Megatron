@@ -518,7 +518,7 @@ export interface AgentRow {
   status: AgentStatus
   problem: AgentProblem | null
   model: string | null
-  // Null when not declared: the agent then has every tool. Credentials are hidden.
+  // Null: every tool, because none are declared or `*` is. Empty: no tools. Credentials are hidden.
   tools: string[] | null
   disallowed_tools: string[] | null
   skills: string[] | null

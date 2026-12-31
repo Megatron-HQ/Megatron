@@ -105,6 +105,37 @@ describe('what an agent file declares', () => {
     })
   })
 
+  // Counted from the tools Claude Code 2.1.358 gave a session started as each agent.
+  it.each([
+    ['tools: Read Grep Edit', ['Read', 'Grep', 'Edit']],
+    ['tools: Read Bash(git log:*), Edit', ['Read', 'Bash(git log:*)', 'Edit']],
+    ['tools:\n  - Read Grep', ['Read', 'Grep']],
+    ['color: a: b\ntools: [Read, Grep]', ['Read', 'Grep']],
+    ['tools:', []],
+    ['tools: ""', []],
+    ['tools: 5', []],
+    ['tools: "*"', null],
+    ['color: red', null]
+  ])('reads %j as Claude Code does', (setting, tools) => {
+    expect(parseAgentFile(file('name: a', 'description: ok', setting))?.tools).toEqual(tools)
+  })
+
+  it('hides a password in a rule too long to keep whole', () => {
+    const rule = `Bash(mysql -u root -phunter2 -e "${'SELECT 1; '.repeat(40)}")`
+    const agent = parseAgentFile(
+      file('name: a', 'description: ok', 'tools:', `  - ${JSON.stringify(rule)}`)
+    )
+    expect(agent?.tools?.[0]).toContain('mysql')
+    expect(JSON.stringify(agent)).not.toContain('hunter2')
+  })
+
+  it('takes only a plain word for a setting’s name', () => {
+    const agent = parseAgentFile(
+      file('name: a', 'description: ok', '? { KEY: SENTINEL }', ': x', 'futureSetting: 1')
+    )
+    expect(agent?.fields).toEqual(['name', 'description', 'futureSetting'])
+  })
+
   it('tells an absent list, which inherits every tool, from an empty one', () => {
     const agent = parseAgentFile(file('name: a', 'description: ok', 'disallowedTools: []'))
     expect(agent).toMatchObject({ tools: null, disallowedTools: [] })

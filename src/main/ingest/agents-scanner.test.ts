@@ -1,5 +1,13 @@
 import Database from 'better-sqlite3'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +19,7 @@ import { grantPath, resetGrantedPaths, revokePath, setClaudeConfig } from '../pe
 import { AGENT_WALK_LIMITS, scanAgents } from './agents-scanner'
 import { discoverProjects, PROJECT_DISCOVERY_LIMITS } from './project-discovery'
 import { createGitRepos } from './git-repos'
+import { scanPluginRegistry } from './plugin-registry'
 
 let db: Database.Database
 let root: string
@@ -129,6 +138,15 @@ describe('where agents are found', () => {
     expect(names()).toEqual([])
   })
 
+  it('leaves out a hidden folder that belongs to a project around it', () => {
+    const plain = join(root, 'work', 'plain')
+    agent(join(plain, '.claude', 'agents', 'a.md'), 'a')
+    scan()
+    expect(names()).toEqual(['a'])
+    scan({ hidden: [plain] })
+    expect(names()).toEqual([])
+  })
+
   it('does not change which folders are listed as projects', () => {
     const plain = join(root, 'work', 'plain')
     agent(join(plain, '.claude', 'agents', 'a.md'), 'a')
@@ -153,9 +171,43 @@ describe('links', () => {
     const result = scan()
     expect(names()).toEqual([])
     expect(result.status).toBe('partial')
-    expect(result.issues?.map((issue) => issue.path)).toEqual([
-      join(repo, '.claude', 'agents', 'linked')
+    expect(result.issues).toEqual([
+      {
+        code: 'link_unapproved',
+        path: join(repo, '.claude', 'agents', 'linked'),
+        target: join(root, 'elsewhere')
+      }
     ])
+  })
+
+  it('drops the agents behind a link once access to its target is revoked', () => {
+    const shared = join(root, 'shared')
+    agent(join(shared, 'a.md'), 'a')
+    linkFolder(shared, join(config, 'agents', 'team'))
+    grantPath(shared)
+    scan()
+    expect(names('user')).toEqual(['a'])
+    revokePath(shared)
+    scan()
+    expect(names('user')).toEqual([])
+  })
+
+  it('lists a file once, under its own path, when a link leads to it as well', () => {
+    const real = agent(join(config, 'agents', 'zone', 'a.md'), 'a')
+    linkFolder(join(config, 'agents', 'zone'), join(config, 'agents', 'alias'))
+    scan()
+    expect(listAgents(db).map((row) => row.source_path)).toEqual([real])
+  })
+
+  it('lists a file once when a file link beside it leads to it', (context) => {
+    const real = agent(join(config, 'agents', 'z.md'), 'a')
+    try {
+      symlinkSync(real, join(config, 'agents', 'alias.md'), 'file')
+    } catch {
+      context.skip() // Windows without the right to create file links.
+    }
+    scan()
+    expect(listAgents(db).map((row) => row.source_path)).toEqual([real])
   })
 
   it('reads a folder once when a link loops back to it', () => {
@@ -215,6 +267,33 @@ describe('scanning again', () => {
     expect(result.status).toBe('partial')
     expect(result.issues).toEqual([{ code: 'source_unavailable', path }])
     expect(names()).toEqual(['a', 'b'])
+  })
+
+  it('keeps the agents of a granted folder that is offline', () => {
+    agent(join(repo, '.claude', 'agents', 'a.md'), 'a')
+    scan()
+    renameSync(join(root, 'work'), join(root, 'unplugged'))
+    expect(scan().status).toBe('partial')
+    expect(names()).toEqual(['a'])
+    renameSync(join(root, 'unplugged'), join(root, 'work'))
+    expect(scan().status).toBe('complete')
+  })
+
+  it('leaves user and project agents alone when no plugin is installed', () => {
+    agent(join(config, 'agents', 'a.md'), 'a')
+    agent(join(repo, '.claude', 'agents', 'b.md'), 'b')
+    scan()
+    mkdirSync(join(config, 'plugins'))
+    writeFileSync(join(config, 'plugins', 'installed_plugins.json'), '{"version":2,"plugins":{}}')
+    scanPluginRegistry(db)
+    expect(names()).toEqual(['a', 'b'])
+  })
+
+  it('reports a step for each file, so a slow disk does not read as a stuck scan', () => {
+    for (const name of ['a', 'b', 'c']) agent(join(config, 'agents', `${name}.md`), name)
+    const onStep = vi.fn()
+    scanAgents(db, { discovery: discoverProjects(), hiddenProjects: [], onStep })
+    expect(onStep.mock.calls.length).toBeGreaterThanOrEqual(3)
   })
 
   it('keeps project agents a cut-short walk did not reach', () => {

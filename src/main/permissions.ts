@@ -446,11 +446,14 @@ export function readAllowedDirectoryEntries(
   status: AllowedDirectoryRead['status']
   // The approved real path the entries were read from, set when status is 'ok'.
   canonical?: string
+  // Where a link leads when that is why the folder wasn't read: a grant would fix it.
+  unapprovedTarget?: string
 } {
   if (!isPathAllowed(dirPath)) return { entries: [], status: 'unavailable' }
   try {
     const canonical = realpathSync(dirPath)
-    if (!isCanonicalAllowed(dirPath, canonical)) return { entries: [], status: 'unavailable' }
+    if (!isCanonicalAllowed(dirPath, canonical))
+      return { entries: [], status: 'unavailable', unapprovedTarget: canonical }
     const directory = opendirSync(canonical)
     const entries: AllowedDirectoryEntry[] = []
     const sorted = (): AllowedDirectoryEntry[] =>

@@ -33,6 +33,8 @@ const MAX_LIST_ITEMS = 100
 const MAX_FIELDS = 64
 
 const SETTING_LINE = /^([a-zA-Z_-]+):[ \t]+(.+)$/
+// YAML lets a whole map stand as a key, and its text could hold a value.
+const SETTING_NAME = /^[\w.-]{1,100}$/
 const NEEDS_QUOTES = /[{}[\]*&#!|>%@`]|: /
 
 function isQuoted(value: string): boolean {
@@ -90,8 +92,8 @@ function text(value: unknown, maximumChars = MAX_VALUE_CHARS): string | null {
     : null
 }
 
-// A comma inside parentheses belongs to the rule: Bash(git log, git diff).
-function splitList(value: string): string[] {
+// Splits where the separator stands outside parentheses: Bash(git log, git diff) is one rule.
+function splitList(value: string, separator: RegExp): string[] {
   const items: string[] = []
   let depth = 0
   let start = 0
@@ -99,7 +101,7 @@ function splitList(value: string): string[] {
     const character = value[index]
     if (character === '(') depth++
     else if (character === ')') depth = Math.max(0, depth - 1)
-    else if (character === ',' && depth === 0) {
+    else if (depth === 0 && separator.test(character)) {
       items.push(value.slice(start, index))
       start = index + 1
     }
@@ -107,13 +109,38 @@ function splitList(value: string): string[] {
   return [...items, value.slice(start)]
 }
 
-function list(value: unknown): string[] | null {
-  if (typeof value !== 'string' && !Array.isArray(value)) return null
-  const items = typeof value === 'string' ? splitList(value) : value.slice(0, MAX_LIST_ITEMS)
-  return items
-    .flatMap((item) => text(item) ?? [])
+function list(value: unknown, separator: RegExp): string[] {
+  const written = Array.isArray(value) ? value.slice(0, MAX_LIST_ITEMS) : [value]
+  return written
+    .flatMap((item) => (typeof item === 'string' ? splitList(item, separator) : []))
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
     .slice(0, MAX_LIST_ITEMS)
-    .map((item) => redactRule(item).text)
+}
+
+// The repair above turns a flow list into text, and Claude Code still reads it as a list.
+const withoutBrackets = (value: unknown): unknown =>
+  typeof value === 'string' ? value.replace(/^\s*\[([\s\S]*)\]\s*$/, '$1') : value
+
+// Null when nothing is declared. A setting left empty is a list of nothing, which Claude Code takes
+// at its word: `tools:` alone leaves an agent without any tool.
+function toolRules(value: unknown): string[] | null {
+  if (value === undefined) return null
+  return (
+    list(withoutBrackets(value), /[\s,]/)
+      // Before shortening: a rule cut in half no longer shows which of its words is a password.
+      .map((rule) => redactRule(rule).text.slice(0, MAX_VALUE_CHARS))
+  )
+}
+
+function allowedTools(value: unknown): string[] | null {
+  const tools = toolRules(value)
+  return tools?.includes('*') ? null : tools
+}
+
+function skillNames(value: unknown): string[] | null {
+  if (value === undefined) return null
+  return list(withoutBrackets(value), /,/).map((name) => name.slice(0, MAX_VALUE_CHARS))
 }
 
 function definition(
@@ -128,14 +155,14 @@ function definition(
     status,
     problem,
     model: text(values.model),
-    tools: list(values.tools),
-    disallowedTools: list(values.disallowedTools),
-    skills: list(values.skills),
+    tools: allowedTools(values.tools),
+    disallowedTools: toolRules(values.disallowedTools),
+    skills: skillNames(values.skills),
     permissionMode: text(values.permissionMode),
     memory: text(values.memory),
     fields: Object.keys(values)
+      .filter((field) => SETTING_NAME.test(field))
       .slice(0, MAX_FIELDS)
-      .map((field) => field.slice(0, MAX_VALUE_CHARS))
   }
 }
 

@@ -700,10 +700,14 @@ export function scanPluginRegistry(
         )
       }
     }
-    for (const table of ['plugin_components', 'agents'])
-      db.prepare(
-        `DELETE FROM ${table} WHERE install_path NOT IN (SELECT install_path FROM plugin_registry)`
-      ).run()
+    db.prepare(
+      'DELETE FROM plugin_components WHERE install_path NOT IN (SELECT install_path FROM plugin_registry)'
+    ).run()
+    // Only a plugin's: with no plugin installed, NULL NOT IN () is true and would match every row.
+    db.prepare(
+      `DELETE FROM agents WHERE scope = 'plugin'
+       AND install_path NOT IN (SELECT install_path FROM plugin_registry)`
+    ).run()
 
     if (pluginSkillScanIsAuthoritative) {
       writeSkillScanAuthoritative(db, 'plugin', skillRows)

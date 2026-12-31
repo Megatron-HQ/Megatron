@@ -8,6 +8,7 @@ import {
   allowedRealpathSync,
   allowedStatSync,
   claudeConfig,
+  getGrantedPaths,
   isPathAllowed,
   isWithinGrant,
   readAllowedDirectory,
@@ -26,6 +27,7 @@ export interface AgentScanInput {
   discovery: ProjectDiscovery | null
   hiddenProjects: readonly string[]
   limits?: typeof AGENT_WALK_LIMITS
+  onStep?: () => void
 }
 
 interface AgentWalk {
@@ -37,46 +39,61 @@ interface AgentWalk {
 
 // Every .md file in a folder and its subfolders. Claude Code follows links and dot folders too, but
 // not an .MD extension.
-function walkAgentFolder(root: string, limits: typeof AGENT_WALK_LIMITS): AgentWalk {
+function walkAgentFolder(
+  root: string,
+  limits: typeof AGENT_WALK_LIMITS,
+  onStep: () => void
+): AgentWalk {
   const walk: AgentWalk = { files: [], unread: [], issues: [] }
-  const seen = new Set<string>()
-  const isNew = (path: string): boolean => {
-    const canonical = allowedRealpathSync(path)
-    if (canonical === null || seen.has(canonical)) return false
-    seen.add(canonical)
-    return true
-  }
+  const seenFolders = new Set<string>()
+  // By real path: a file that a link leads to as well is one agent, listed where it really is.
+  const files = new Map<string, { path: string; isLink: boolean }>()
   const stopAtLimit = (): void => {
     if (walk.issues.some((issue) => issue.code === 'scan_limit')) return
     walk.unread.push(root)
     walk.issues.push({ code: 'scan_limit', path: root })
   }
+  const addFile = (path: string, isLink: boolean): void => {
+    const canonical = allowedRealpathSync(path) ?? path
+    const known = files.get(canonical)
+    if (known === undefined && files.size >= limits.maxFiles) stopAtLimit()
+    else if (known === undefined || (known.isLink && !isLink))
+      files.set(canonical, { path, isLink })
+  }
   const visit = (folder: string, depth: number): void => {
+    onStep()
     const listing = readAllowedDirectoryEntries(folder)
     if (listing.status === 'missing') return
+    if (listing.unapprovedTarget !== undefined) {
+      walk.issues.push({ code: 'link_unapproved', path: folder, target: listing.unapprovedTarget })
+      return
+    }
     if (listing.status !== 'ok') {
       walk.unread.push(folder)
       const issue = scanIssueForRead(folder, listing)
       if (issue) walk.issues.push(issue)
       return
     }
-    if (!isNew(folder)) return
-    for (const { name, type } of listing.entries) {
+    const canonical = listing.canonical ?? folder
+    if (seenFolders.has(canonical)) return
+    seenFolders.add(canonical)
+    // Links last, so a folder is entered under its own path before a link to it is met.
+    const links = listing.entries.filter(({ type }) => type === 'symlink')
+    for (const { name, type } of [
+      ...listing.entries.filter((entry) => entry.type !== 'symlink'),
+      ...links
+    ]) {
       const path = join(folder, name)
-      const isFolder =
-        type === 'directory' || (type === 'symlink' && isLinkToFolder(path, name.endsWith('.md')))
-      if (isFolder) {
+      const isLink = type === 'symlink'
+      const isAgentFile = name.endsWith('.md')
+      if (type === 'directory' || (isLink && isLinkToFolder(path, isAgentFile))) {
         if (depth >= limits.maxDepth) stopAtLimit()
         else visit(path, depth + 1)
-      } else if (name.endsWith('.md') && type !== 'other' && !isRepeatedLink(path, type)) {
-        if (walk.files.length >= limits.maxFiles) return stopAtLimit()
-        walk.files.push(path)
-      }
+      } else if (isAgentFile && type !== 'other') addFile(path, isLink)
     }
   }
-  const isRepeatedLink = (path: string, type: string): boolean =>
-    type === 'symlink' && allowedRealpathSync(path) !== null && !isNew(path)
   visit(root, 0)
+  walk.files = [...files.values()].map(({ path }) => path)
   return walk
 }
 
@@ -94,28 +111,33 @@ function isUserFolder(root: AgentRoot): boolean {
   )
 }
 
-// Whether a project agent this Scan didn't meet may still be there: discovery stopped early, and
-// nothing says its folder is gone or left out on purpose.
-function mayStillExist(
+// Why a project agent this Scan didn't meet may still be there. Null when nothing says so, or its
+// folder is gone or left out on purpose.
+function whyKept(
   path: string,
   discovery: ProjectDiscovery | null,
-  hiddenProjects: readonly string[]
-): boolean {
-  if (discovery !== null && !discovery.incomplete) return false
+  hiddenProjects: readonly string[],
+  offlineGrants: string[]
+): 'offline' | 'not-reached' | null {
   const leftOut = [
     ...hiddenProjects,
     ...(discovery === null ? [] : [...discovery.ignoredFolders, ...discovery.skippedWorktrees])
   ]
-  return (
-    isPathAllowed(path) &&
-    !isHiddenProject(path, leftOut) &&
-    readAllowedDirectory(dirname(path)).status !== 'missing'
-  )
+  if (!isPathAllowed(path) || isHiddenProject(path, leftOut)) return null
+  // An unplugged drive is no evidence that its files were deleted.
+  if (offlineGrants.some((grant) => isWithinGrant(path, grant))) return 'offline'
+  if (discovery !== null && !discovery.incomplete) return null
+  return readAllowedDirectory(dirname(path)).status === 'missing' ? null : 'not-reached'
 }
 
 export function scanAgents(
   db: Database.Database,
-  { discovery, hiddenProjects, limits = AGENT_WALK_LIMITS }: AgentScanInput
+  {
+    discovery,
+    hiddenProjects,
+    limits = AGENT_WALK_LIMITS,
+    onStep = () => undefined
+  }: AgentScanInput
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const roots = [
@@ -128,10 +150,11 @@ export function scanAgents(
   const unread: string[] = []
   const issues: ScanIssue[] = []
   for (const root of roots) {
-    const walk = walkAgentFolder(root.dir, limits)
+    const walk = walkAgentFolder(root.dir, limits, onStep)
     unread.push(...walk.unread)
     issues.push(...walk.issues)
     for (const path of walk.files) {
+      onStep()
       const read = readAllowedFile(path)
       if (read.status !== 'ok' || read.contents === null) {
         const issue = scanIssueForRead(path, read)
@@ -155,10 +178,16 @@ export function scanAgents(
   }
 
   const readFolders = roots.map((root) => root.dir)
+  const offlineGrants = getGrantedPaths().filter(
+    (grant) => readAllowedDirectory(grant).status !== 'ok'
+  )
+  let keptOffline = false
   const isKept = ({ scope, source_path: path }: AgentFile): boolean => {
     if (unread.some((place) => isWithinGrant(path, place))) return true
     if (scope === 'user' || readFolders.some((folder) => isWithinGrant(path, folder))) return false
-    return mayStillExist(path, discovery, hiddenProjects)
+    const reason = whyKept(path, discovery, hiddenProjects, offlineGrants)
+    if (reason === 'offline') keptOffline = true
+    return reason !== null
   }
   const foundKeys = new Set(found.map(({ place }) => `${place.scope}\0${place.source_path}`))
   const stale = listAgentFiles(db).filter(
@@ -169,7 +198,7 @@ export function scanAgents(
     deleteAgentFiles(db, stale)
     writeAgents(db, found)
   })()
-  const isPartial = issues.length > 0 || discovery === null || discovery.incomplete
+  const isPartial = issues.length > 0 || keptOffline || discovery === null || discovery.incomplete
   return {
     status: isPartial ? 'partial' : 'complete',
     ...(issues.length > 0 ? { issues } : {})

@@ -111,7 +111,7 @@ try {
       {
         name: 'scanAgents',
         run: (db: Database.Database) =>
-          scanAgents(db, { discovery: projectDiscovery, hiddenProjects })
+          scanAgents(db, { discovery: projectDiscovery, hiddenProjects, onStep })
       },
       // Full Scans only: Claude Code rewrites .claude.json constantly, so it is never watched (#67).
       { name: 'scanClaudeSkillUsage', run: (db: Database.Database) => scanClaudeSkillUsage(db) },

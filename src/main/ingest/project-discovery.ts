@@ -477,7 +477,7 @@ export function discoverProjects(
   return {
     projects: [...projects.values()],
     skillRoots: [...roots.values()],
-    agentRoots: agentRoots.filter((root) => !isExcluded(root.projectRoot)),
+    agentRoots: agentRoots.filter((root) => !isExcluded(root.projectRoot) && !isExcluded(root.dir)),
     incomplete,
     worktrees: findings.worktrees,
     // Only a checkout listed as a repository; a stand-in or hidden folder proves nothing.
