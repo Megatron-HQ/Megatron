@@ -15,6 +15,7 @@ const summary = (overrides: Partial<ArchiveSummary>): ArchiveSummary => ({
   responses: 0,
   skillUses: 0,
   mcpCalls: 0,
+  agentRuns: 0,
   ...overrides
 })
 

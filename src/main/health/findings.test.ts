@@ -413,7 +413,10 @@ describe('agents', () => {
     expect(findings[1]).toMatchObject({
       details: ['It has no description. (/home/a/.claude/agents/silent.md)'],
       resource: { kind: 'agent' },
-      target: { kind: 'agent-file', path: '/home/a/.claude/agents/silent.md' },
+      target: {
+        kind: 'resource',
+        ref: { kind: 'agent', key: 'user:/home/a/.claude/agents/silent.md' }
+      },
       coverage: 'checked'
     })
   })
@@ -494,7 +497,7 @@ describe('agents', () => {
     ])
   })
 
-  it('judges only the copy of a plugin’s agent that is in use, and opens that one', () => {
+  it('judges only the copy of a plugin’s agent that is in use', () => {
     const newer = '/plugins/demo/2.0.0/agents/helper.md'
     const agents = [
       pluginAgent({ memory: 'old' }),
@@ -505,7 +508,7 @@ describe('agents', () => {
       install({ install_path: '/plugins/demo/2.0.0', installed_version: '1.2.0' })
     ]
     expect(found({ agents, plugins: [plugin('demo', installs)] })).toMatchObject([
-      { details: ['memory: new'], target: { kind: 'agent-file', path: newer } }
+      { details: ['memory: new'], target: { ref: { key: 'plugin:demo@market:helper' } } }
     ])
   })
 

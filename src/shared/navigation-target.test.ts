@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { navigationTargetFor, type NavigationInventory } from './navigation-target'
-import { mcpServerRef, pluginRef, skillRef } from './resource'
+import { agentRef, mcpServerRef, pluginRef, skillRef } from './resource'
 
 const globalSkill = {
   id: 1,
@@ -17,7 +17,15 @@ const projectSkill = {
   plugin_name: null
 } as const
 
+const agent = {
+  name: 'review',
+  scope: 'user',
+  source_path: 'C:\\Users\\a\\.claude\\agents\\review.md',
+  plugin: null
+} as const
+
 const inventory: NavigationInventory = {
+  agents: [agent],
   skills: [globalSkill, projectSkill],
   plugins: [
     { name: 'kit', marketplace: 'other' },
@@ -61,9 +69,15 @@ describe('navigationTargetFor', () => {
     })
   })
 
+  it('opens an agent by its key, which outlives a rebuild', () => {
+    const { key } = agentRef(agent)
+    expect(navigationTargetFor(agentRef(agent), inventory)).toEqual({ kind: 'agent', key })
+  })
+
   it('returns null for anything no longer in the inventory', () => {
-    const empty: NavigationInventory = { skills: [], plugins: [], mcpServers: [] }
+    const empty: NavigationInventory = { skills: [], agents: [], plugins: [], mcpServers: [] }
     expect(navigationTargetFor(skillRef(globalSkill), empty)).toBeNull()
+    expect(navigationTargetFor(agentRef(agent), empty)).toBeNull()
     expect(navigationTargetFor(pluginRef(inventory.plugins[0]), empty)).toBeNull()
     expect(navigationTargetFor(mcpServerRef({ id: 'configured:docs' }), empty)).toBeNull()
   })

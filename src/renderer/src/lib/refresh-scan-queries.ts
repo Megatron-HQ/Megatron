@@ -8,6 +8,10 @@ const SCAN_QUERY_KEYS = [
   'projects',
   'skill-meta',
   'skill-files',
+  'agents',
+  'agent-activity',
+  'agent-run-detail',
+  'agent-instructions',
   'plugins',
   'plugin-detail',
   // MCP rows hold call counts too, so they refresh after every scan, not only full ones.

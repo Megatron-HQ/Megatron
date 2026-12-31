@@ -141,6 +141,35 @@ export function knownSubagentRunsSql(db: Database.Database): string {
                       WHERE a.agent_id = r.agent_id))`
 }
 
+const AGENT_TOKENS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_creation_tokens']
+const NOT_IN_INDEX = ['logical_turn_key', 'source_uuid']
+  .map((key) => `NOT EXISTS (SELECT 1 FROM turn_usage tu WHERE tu.${key} = a.${key})`)
+  .join(' AND ')
+
+// A parenthesized subquery with session_id, agent_id and the token counts: every response an agent
+// run got, once, with the larger count of the two. The index row leads, because a response keeps
+// the session it was first archived under while knownSubagentRunsSql gives the current one.
+export function knownAgentResponsesSql(db: Database.Database): string {
+  if (!hasUsageArchive(db))
+    return `(SELECT session_id, agent_id, ${AGENT_TOKENS.join(', ')}
+             FROM turn_usage WHERE agent_id IS NOT NULL)`
+  const largerCounts = AGENT_TOKENS.map(
+    (tokens) => `MAX(tu.${tokens}, COALESCE(a.${tokens}, same.${tokens}, 0)) AS ${tokens}`
+  )
+  return `(SELECT tu.session_id, tu.agent_id, ${largerCounts.join(', ')}
+    FROM turn_usage tu
+    LEFT JOIN ${ARCHIVE_SCHEMA}.history_turns a ON a.logical_turn_key = tu.logical_turn_key
+    LEFT JOIN ${ARCHIVE_SCHEMA}.history_turns same ON a.logical_turn_key IS NULL
+      AND same.source_uuid = tu.source_uuid
+      AND NOT EXISTS (SELECT 1 FROM turn_usage k WHERE k.logical_turn_key = same.logical_turn_key)
+    WHERE tu.agent_id IS NOT NULL
+    UNION ALL
+    SELECT a.session_id, f.agent_id, ${AGENT_TOKENS.map((tokens) => `a.${tokens}`).join(', ')}
+    FROM ${ARCHIVE_SCHEMA}.history_turns a
+    JOIN ${ARCHIVE_SCHEMA}.history_turn_facts f ON f.logical_turn_key = a.logical_turn_key
+    WHERE f.agent_id IS NOT NULL AND ${NOT_IN_INDEX})`
+}
+
 const INDEX_RESPONSES = `
   SELECT tu.model, tu.effort, tu.output_tokens, tu.invoked_at FROM turn_usage tu`
 

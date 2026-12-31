@@ -16,7 +16,11 @@ function populatedClient(): QueryClient {
     'mcp-servers',
     'mcp-detail',
     'health',
-    'config'
+    'config',
+    'agents',
+    'agent-activity',
+    'agent-run-detail',
+    'agent-instructions'
   ]) {
     client.setQueryData([key], { available: true })
   }
@@ -42,6 +46,9 @@ describe('scan query refresh scope', () => {
     expect(client.getQueryState(['plugins'])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['skill-files'])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['health'])?.isInvalidated).toBe(true)
+    // A changed file changes which agent a run belongs to.
+    for (const key of ['agents', 'agent-activity', 'agent-run-detail', 'agent-instructions'])
+      expect(client.getQueryState([key])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['usage'])?.isInvalidated).toBe(false)
     expect(client.getQueryState(['skill-history'])?.isInvalidated).toBe(false)
     expect(client.getQueryState(['usage-skill-invocations'])?.isInvalidated).toBe(false)

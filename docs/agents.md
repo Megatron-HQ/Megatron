@@ -1,11 +1,12 @@
 # Agents
 
 Owns where Megatron finds agent definitions (Claude Code calls them subagents), how it reads one,
-how one is identified, what is stored about it, and which one a recorded run belongs to. The page
-that lists them is #129.
+how one is identified, what is stored about it, which one a recorded run belongs to, and what its
+page may claim.
 
 Implementation: `src/main/ingest/agent-parser.ts` (one file), `agents-scanner.ts` (user and project
-folders), `plugin-components.ts` (a plugin's), `src/main/db/agents.ts`, `agent-activity.ts` (runs).
+folders), `plugin-components.ts` (a plugin's), `src/main/db/agents.ts`, `agent-activity.ts` (runs),
+`src/main/agent-instructions.ts`, and the views `AgentInventory.tsx` and `AgentDetail.tsx`.
 
 ## Sources
 
@@ -64,6 +65,9 @@ deleted after they ran.
 - **Accepted:** a file created after a run of the same name gets that run. Nothing recorded tells them
   apart.
 - **Skills that fork are not agent runs.** They count as uses of the skill.
+- **Tokens are part of the session's total,** and the page says so. They are never added to it, and
+  there is no cost per agent: Claude Code records cost only for a session.
+- **Runs that belong to no single file have no page.** They are listed below the agents, with the reason.
 
 ## Locked decisions
 
@@ -78,7 +82,10 @@ deleted after they ran.
 - **Only names are kept of settings without a column of their own.** `hooks` and `mcpServers` can hold
   credentials, and a setting Claude Code adds later could too. A tool rule goes through `redact.ts`, and
   what follows a rule whose parentheses can't be followed is dropped.
-  The instructions are never stored.
+  The instructions are never stored. An agent's page reads them when it opens, without the settings
+  above them; when those settings have no closing line, nothing is shown.
+- **A plugin's agent is one line and one page,** however many copies of the plugin are installed. Claude
+  Code records only its name, so the copies' runs can't be told apart.
 - **An unfamiliar setting is never called a mistake.** The list would fall behind Claude Code.
 - **Rows survive only what couldn't be read.** A file or folder that fails to read, or a project a
   cut-short walk didn't reach, or one on a drive that is offline, keeps its last rows and makes the

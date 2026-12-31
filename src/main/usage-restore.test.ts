@@ -121,7 +121,8 @@ describe('checking a chosen file', () => {
       sessions: 1,
       responses: 1,
       skillUses: 1,
-      mcpCalls: 1
+      mcpCalls: 1,
+      agentRuns: 0
     })
   })
 

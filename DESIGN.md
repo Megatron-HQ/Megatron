@@ -98,7 +98,7 @@ Rendered markdown in the file viewer has its own scale: h1 20px, h2 16px, h3 14p
 
 ## Layout
 
-A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 56px icon rail switches sections (Overview, Skills, Plugins, MCP servers, Configuration, Usage), with the logo at its head, Settings at its foot, and a project/filter sidebar inside each section. The wordmark and the sidebar toggle sit above the sidebar filters, and the sidebar can collapse to leave the rail alone (see Sidebar collapse). A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
+A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 56px icon rail switches sections (Overview, Skills, Agents, Plugins, MCP servers, Configuration, Usage), with the logo at its head, Settings at its foot, and a project/filter sidebar inside each section. The wordmark and the sidebar toggle sit above the sidebar filters, and the sidebar can collapse to leave the rail alone (see Sidebar collapse). A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
 
 Content is fluid width everywhere except rendered markdown prose (`72ch`). The command palette (`⌘K`) is a modal overlay, not primary navigation, and doesn't reopen the decision against a sidebar search box.
 
@@ -135,7 +135,7 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 ### Entity glyph
 
 - **`EntityGlyph`** is the entity mark outside Resident Tax: a `rounded-lg` tile tinted with the entity's hue at 10%, holding the glyph in the full hue. The tile is part of the mark, not a row background.
-- **Where:** the leading slot of ⌘K skill and MCP server rows, the SkillDetail and McpDetail headers, and PluginDetail's MCP server and agent rows. Memory renders once it has a surface of its own; plugins can't ship it. Plugins aren't an entity and get no tile; their ⌘K rows keep a muted `Blocks` in a slot of the same width so text lines up.
+- **Where:** the leading slot of ⌘K skill, agent and MCP server rows, the SkillDetail, AgentDetail and McpDetail headers, and PluginDetail's MCP server and agent rows. Memory renders once it has a surface of its own; plugins can't ship it. Plugins aren't an entity and get no tile; their ⌘K rows keep a muted `Blocks` in a slot of the same width so text lines up.
 - **PluginDetail components** sit between the stats card and Installs, each under an 11px uppercase caption with its count (`Agents · 3`). MCP servers and agents are two-line rows led by the tile; commands and LSP servers are dense one-line mono rows on a `--muted` panel; hooks are outline chips, one per event. Names read as the user types them, with the plugin prefix dimmed (`/vercel:deploy`, `vercel:ai-architect`). A list over five shows five and a caption-quiet "Show all N" that expands in place. Rows are static: no hover, selection, or focus stop.
 - Always beside text that names the entity, so the glyph is `aria-hidden` and identity is never color alone. Disabled skills, and the components of a plugin disabled in every scoped install, get a neutral tile (`--muted` fill, muted glyph); the header status pill names that state.
 - Never on the frame and never as a section icon: the rail, onboarding's overview cards, and the Usage panel list keep an ink `BrainCircuit`.
@@ -144,6 +144,14 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 
 - Fixed row height and `table-fixed` columns, with Description filling the remainder: no horizontal scroll, no variable row height.
 - Hover and selection share one absolutely-positioned highlight box that glides between rows on a spring instead of each row repainting; full-bleed and unrounded, matching the flat elevation.
+
+### Agents section
+
+- An ink `Workflow` on the rail, between Skills and Plugins; the orange tile stays on the agent itself (AgentDetail header, ⌘K rows).
+- **Sidebar:** All agents, User, the shared Projects tree, then Plugins, each with a count pill.
+- **Table:** Name, Description, Source (User, the project, or the plugin), Runs, Last run, on the ledger table's fixed rows and gliding highlight. Description goes below 1000px. A status pill follows the name only when something is wrong: `CircleX` destructive for Skipped, `TriangleAlert` warning for "Settings not read", `CircleHelp` muted for "Not checked".
+- **Also ran**, under All agents only: runs of built-in agents and of names without one file, on a `--muted` panel with the reason in words. Its rows are static, since there is nothing to open. The line on which agents Megatron can't see always follows.
+- **Detail:** the description, Findings, a stats card (Runs, Sessions, Last run, Tokens), Projects and Latest runs side by side, Settings, File, then Instructions as rendered Markdown in an outline card. Tokens always carry the line that they are part of the session totals.
 
 ### MCP section
 

@@ -22,6 +22,7 @@ describe('readArchiveContents', () => {
       responses: 0,
       skillUses: 0,
       mcpCalls: 0,
+      agentRuns: 0,
       firstActivityAt: null,
       lastActivityAt: null,
       promptCoverage: { ranges: 0, startAt: null, endAt: null },

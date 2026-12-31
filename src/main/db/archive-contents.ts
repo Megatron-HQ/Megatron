@@ -8,6 +8,7 @@ export interface ArchiveActivity {
   responses: number
   skillUses: number
   mcpCalls: number
+  agentRuns: number
   firstActivityAt: string | null
   lastActivityAt: string | null
 }
@@ -45,6 +46,7 @@ export function readArchiveActivity(
     responses: count('history_turns'),
     skillUses: count('history_skill_invocations'),
     mcpCalls: count('history_mcp_calls'),
+    agentRuns: count('history_subagent_runs'),
     firstActivityAt: activity.first,
     lastActivityAt: activity.last
   }

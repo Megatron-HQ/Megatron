@@ -1,12 +1,20 @@
 import Database from 'better-sqlite3'
 import { isDeepStrictEqual } from 'util'
-import type { AgentRow, InventorySkillRow, LintFindingRow, McpServerList } from '../shared/ipc'
+import type {
+  AgentActivityList,
+  AgentRow,
+  AgentRunDetail,
+  InventorySkillRow,
+  LintFindingRow,
+  McpServerList
+} from '../shared/ipc'
 import {
   readProjectIdentity,
   type ProjectIdentity,
   type ProjectIdentitySnapshot
 } from '../shared/project-identity'
 import { createCommandLookup, type CommandLookup } from './command-lookup'
+import { getAgentRunDetail, listAgentActivity } from './db/agent-activity'
 import { listAgents } from './db/agents'
 import { attachUsageArchive, usageHistorySince } from './db/known-calls'
 import { listMcpFindings, listMcpServers, type McpServerFindings } from './db/mcp-queries'
@@ -53,6 +61,14 @@ interface UsageReadShapes {
   'mcp-usage': {
     request: { identity: ProjectIdentitySnapshot }
     result: ReturnType<typeof getMcpUsageStats>
+  }
+  'agent-activity': {
+    request: { identity: ProjectIdentitySnapshot }
+    result: AgentActivityList
+  }
+  'agent-run-detail': {
+    request: { key: string; identity: ProjectIdentitySnapshot }
+    result: AgentRunDetail
   }
   'mcp-servers': {
     request: { check: Parameters<typeof listMcpServers>[1] }
@@ -133,6 +149,10 @@ export function createUsageAnswers(
         return getProjectUsageDay(archive(), request.date, identityOf(request.identity), now)
       case 'mcp-usage':
         return getMcpUsageStats(index, identityOf(request.identity), now)
+      case 'agent-activity':
+        return listAgentActivity(index, identityOf(request.identity))
+      case 'agent-run-detail':
+        return getAgentRunDetail(index, identityOf(request.identity), request.key)
       case 'mcp-servers':
         return listMcpServers(index, request.check, mcpCommandLookup())
     }

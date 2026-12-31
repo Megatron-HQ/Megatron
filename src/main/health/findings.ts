@@ -490,8 +490,7 @@ function agentObservations(input: HealthInput, checked: Checked): Observation[] 
   ): Observation => ({
     ...fact,
     subject,
-    resource: agentRef(agent),
-    target: { kind: 'agent-file', path: agent.source_path },
+    ...onResource(agentRef(agent)),
     resourceName: agent.name,
     scope: agentScope(agent),
     observedAt: checked.checkedAt('agents'),

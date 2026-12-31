@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAgentFile, parsePluginAgentFile } from './agent-parser'
+import { agentInstructions, parseAgentFile, parsePluginAgentFile } from './agent-parser'
 
 const file = (...lines: string[]): string => `---\n${lines.join('\n')}\n---\nInstructions`
 
@@ -253,5 +253,26 @@ describe('parsePluginAgentFile', () => {
       status: 'loaded',
       problem: 'settings-unreadable'
     })
+  })
+})
+
+describe('an agent’s instructions', () => {
+  it('are what follows the settings, and never the settings', () => {
+    const settings = 'name: a\nmcpServers: { db: { env: { KEY: secret } } }'
+    expect(agentInstructions(`---\n${settings}\n---\nCheck it.\n\n---\n\nThen stop.\n`)).toBe(
+      'Check it.\n\n---\n\nThen stop.\n'
+    )
+    expect(agentInstructions(`\uFEFF---\r\n${settings}\r\n--- \r\nCheck it.\r\n`)).toBe(
+      'Check it.\n'
+    )
+    expect(agentInstructions(`---\n${settings}\n---`)).toBe('')
+  })
+
+  it('are the whole file when it has no settings', () => {
+    expect(agentInstructions('Check it.\n')).toBe('Check it.\n')
+  })
+
+  it('can’t be told apart from settings that never end', () => {
+    expect(agentInstructions('---\nname: a\nKEY: secret\n\nCheck it.')).toBeNull()
   })
 })

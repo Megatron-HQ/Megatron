@@ -14,6 +14,7 @@ import {
   CommandList
 } from '@/components/ui/command'
 import { mcpSourceLabel } from '@/lib/mcp-filter'
+import { agentSourceLabel, type AgentListRow } from '@/lib/agent-filter'
 import type { McpServerRow, PluginRow, SkillRow } from '../../../shared/ipc'
 import type { NavigationTarget } from '../../../shared/navigation-target'
 import { pluginKey } from '../../../shared/resource'
@@ -22,6 +23,7 @@ interface CommandPaletteProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   skills: SkillRow[]
+  agents: AgentListRow[]
   plugins: PluginRow[]
   mcpServers: McpServerRow[]
   onOpenTarget: (target: NavigationTarget) => void
@@ -31,6 +33,7 @@ export function CommandPalette({
   open,
   onOpenChange,
   skills,
+  agents,
   plugins,
   mcpServers,
   onOpenTarget
@@ -44,10 +47,10 @@ export function CommandPalette({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Jump to skill, plugin, or MCP server"
-      description="Search skills, plugins, and MCP servers by name or description"
+      title="Jump to skill, agent, plugin, or MCP server"
+      description="Search skills, agents, plugins, and MCP servers by name or description"
     >
-      <CommandInput placeholder="Search skills, plugins, MCP servers, projects..." />
+      <CommandInput placeholder="Search skills, agents, plugins, MCP servers, projects..." />
       <CommandList>
         <CommandEmpty>
           <span role="status">Nothing found.</span>
@@ -97,6 +100,42 @@ export function CommandPalette({
               </div>
             </CommandItem>
           ))}
+        </CommandGroup>
+        <CommandGroup heading="Agents">
+          {agents.map(({ key, agent }) => {
+            const sourceName = agentSourceLabel(agent, resolveProjectLabel)
+            return (
+              <CommandItem
+                key={key}
+                value={`${agent.name} ${agent.description ?? ''} agent ${sourceName} ${key}`}
+                onSelect={() => openAndClose({ kind: 'agent', key })}
+              >
+                <EntityGlyph entity="agents" disabled={agent.status === 'skipped'} />
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate">{agent.name}</span>
+                    <span className="flex min-w-0 items-center text-[11px] text-muted-foreground">
+                      ·&nbsp;
+                      {agent.scope === 'project' ? (
+                        <ProjectName label={sourceName} />
+                      ) : (
+                        <span className="truncate">{sourceName}</span>
+                      )}
+                    </span>
+                    {/* Labels the neutral tile, so "skipped" is never carried by color alone. */}
+                    {agent.status === 'skipped' && (
+                      <span className="shrink-0 text-[11px] text-muted-foreground">· Skipped</span>
+                    )}
+                  </div>
+                  {agent.description && (
+                    <span className="truncate text-xs text-muted-foreground">
+                      {agent.description}
+                    </span>
+                  )}
+                </div>
+              </CommandItem>
+            )
+          })}
         </CommandGroup>
         <CommandGroup heading="Skills">
           {skills.map((skill) => {
