@@ -57,6 +57,7 @@ export const IPC_CHANNELS = {
   usageUnlinkProject: 'usage:projects:unlink',
   usageSkillInvocations: 'usage:skillInvocations',
   usageMcp: 'usage:mcp',
+  inspectConfig: 'config:inspect',
   getHealth: 'health:get',
   dismissHealthFinding: 'health:dismiss',
   restoreHealthFinding: 'health:restore',

@@ -1,4 +1,5 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from './usage-archive'
+import type { ConfigInspection } from './config-inspector'
 import type { HealthReport, HealthSnoozeDays } from './health'
 import type { SupportReportSave } from './support-report'
 import type { UsageProjectCatalog } from './usage-projects'
@@ -91,6 +92,8 @@ export interface Api {
   getUsageDay: (date: string) => Promise<UsageDayDetails>
   getUsageSkillInvocations: (input: SkillInvocationSliceInput) => Promise<SkillInvocationRecord[]>
   getUsageMcp: () => Promise<McpUsageStats>
+  // Null for the user's own settings; otherwise a folder Megatron has access to.
+  inspectConfig: (projectPath: string | null) => Promise<ConfigInspection>
   getHealth: () => Promise<HealthReport>
   // Hides what the last report showed, for good (null) or for some days.
   dismissHealthFinding: (id: string, snoozeDays: HealthSnoozeDays | null) => Promise<void>

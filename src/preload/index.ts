@@ -1,6 +1,7 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from '../shared/usage-archive'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/api'
+import type { ConfigInspection } from '../shared/config-inspector'
 import type { HealthReport, HealthSnoozeDays } from '../shared/health'
 import type { SupportReportSave } from '../shared/support-report'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
@@ -127,6 +128,8 @@ const api = {
   getUsageSkillInvocations: (input: SkillInvocationSliceInput): Promise<SkillInvocationRecord[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.usageSkillInvocations, input),
   getUsageMcp: (): Promise<McpUsageStats> => ipcRenderer.invoke(IPC_CHANNELS.usageMcp),
+  inspectConfig: (projectPath: string | null): Promise<ConfigInspection> =>
+    ipcRenderer.invoke(IPC_CHANNELS.inspectConfig, projectPath),
   getHealth: (): Promise<HealthReport> => ipcRenderer.invoke(IPC_CHANNELS.getHealth),
   dismissHealthFinding: (id: string, snoozeDays: HealthSnoozeDays | null): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.dismissHealthFinding, id, snoozeDays),
