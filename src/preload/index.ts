@@ -1,7 +1,7 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from '../shared/usage-archive'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/api'
-import type { ConfigInspection } from '../shared/config-inspector'
+import type { ConfigCopyTarget, ConfigInspection } from '../shared/config-inspector'
 import type { HealthReport, HealthSnoozeDays } from '../shared/health'
 import type { SupportReportSave } from '../shared/support-report'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
@@ -130,6 +130,10 @@ const api = {
   getUsageMcp: (): Promise<McpUsageStats> => ipcRenderer.invoke(IPC_CHANNELS.usageMcp),
   inspectConfig: (projectPath: string | null): Promise<ConfigInspection> =>
     ipcRenderer.invoke(IPC_CHANNELS.inspectConfig, projectPath),
+  revealConfigSource: (projectPath: string | null, path: string): Promise<boolean> =>
+    ipcRenderer.invoke(IPC_CHANNELS.revealConfigSource, projectPath, path),
+  copyConfigText: (projectPath: string | null, target: ConfigCopyTarget): Promise<boolean> =>
+    ipcRenderer.invoke(IPC_CHANNELS.copyConfigText, projectPath, target),
   getHealth: (): Promise<HealthReport> => ipcRenderer.invoke(IPC_CHANNELS.getHealth),
   dismissHealthFinding: (id: string, snoozeDays: HealthSnoozeDays | null): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.dismissHealthFinding, id, snoozeDays),

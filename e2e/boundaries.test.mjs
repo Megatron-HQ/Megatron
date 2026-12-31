@@ -67,7 +67,14 @@ e2eTest(
     assert.equal(claudeFolder.options.find(({ active }) => active).path, fixture.config)
     assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), fixture.profile)
 
-    for (const section of ['Overview', 'Plugins', 'MCP servers', 'Usage', 'Skills'])
+    for (const section of [
+      'Overview',
+      'Plugins',
+      'MCP servers',
+      'Configuration',
+      'Usage',
+      'Skills'
+    ])
       await openSection(window, section)
     await window.evaluate(() => window.api.rescan())
     await session.scansSettled()

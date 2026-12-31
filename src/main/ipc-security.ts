@@ -62,6 +62,20 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     input.length > 0 &&
     input.length <= MAX_IPC_STRING_LENGTH &&
     !input.includes('\0')
+  // Null is the user's own settings.
+  const isProjectChoice = (input: unknown): boolean =>
+    input === null || (text(input) && isAbsolute(input))
+  const isConfigCopyTarget = (input: unknown): boolean => {
+    const target = input as Record<string, unknown> | null
+    if (typeof target !== 'object' || target === null) return false
+    if (!text(target.path) || !isAbsolute(target.path)) return false
+    if (target.kind === 'setting') return text(target.key)
+    return (
+      target.kind === 'rule' &&
+      ['deny', 'ask', 'allow'].includes(target.list as string) &&
+      text(target.rule)
+    )
+  }
   let valid: boolean
   switch (channel) {
     case IPC_CHANNELS.usageLinkProjects: {
@@ -178,7 +192,13 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       break
     // Null: the user's own settings. A path: one granted folder, refused in main if it isn't.
     case IPC_CHANNELS.inspectConfig:
-      valid = args.length === 1 && (value === null || (text(value) && isAbsolute(value)))
+      valid = args.length === 1 && isProjectChoice(value)
+      break
+    case IPC_CHANNELS.revealConfigSource:
+      valid = args.length === 2 && isProjectChoice(value) && text(args[1]) && isAbsolute(args[1])
+      break
+    case IPC_CHANNELS.copyConfigText:
+      valid = args.length === 2 && isProjectChoice(value) && isConfigCopyTarget(args[1])
       break
     case IPC_CHANNELS.resetMcpProjectChoices:
     case IPC_CHANNELS.hideProject:

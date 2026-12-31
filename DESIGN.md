@@ -98,7 +98,7 @@ Rendered markdown in the file viewer has its own scale: h1 20px, h2 16px, h3 14p
 
 ## Layout
 
-A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 56px icon rail switches sections (Overview, Skills, Plugins, MCP servers, Usage), with the logo at its head, Settings at its foot, and a project/filter sidebar inside each section. The wordmark and the sidebar toggle sit above the sidebar filters, and the sidebar can collapse to leave the rail alone (see Sidebar collapse). A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
+A dense, Linear-style sidebar + list/detail shell, not a spacious admin dashboard. The window is a flat **frame** holding one raised **content sheet**. A persistent 56px icon rail switches sections (Overview, Skills, Plugins, MCP servers, Configuration, Usage), with the logo at its head, Settings at its foot, and a project/filter sidebar inside each section. The wordmark and the sidebar toggle sit above the sidebar filters, and the sidebar can collapse to leave the rail alone (see Sidebar collapse). A full-width top strip provides the macOS `hiddenInset` drag region and space for its traffic lights; Windows keeps its native titlebar above a thin gutter. The sheet fills the rest with the `xl` radius, a rule-line border, and `--sheet-shadow`; its top edge is the visible content edge. The scan banner, when shown, is the sheet's first row. The file viewer replaces the table when a row opens rather than layering over it. Usage renders one panel at a time in the same shell.
 
 Content is fluid width everywhere except rendered markdown prose (`72ch`). The command palette (`⌘K`) is a modal overlay, not primary navigation, and doesn't reopen the decision against a sidebar search box.
 
@@ -168,6 +168,15 @@ Claude app chats (folderless Claude desktop chats) fold into one "Claude app cha
 - **Finding rows** are ledger rows: a disclosure (chevron, severity icon, title, then kind · name · project) with an `xs` outline **Open** beside it. Errors are danger, warnings are warning, and suggestions are ink-muted `Info`, because the info tone means an update and nothing else.
 - Open, a row shows what was found, what to do, when it was checked, then **Acknowledge** (outline) and three **Snooze** lengths (ghost), visible rather than in a menu. Hiding a finding moves focus to the next row and shows a toast with Undo. Back from what a finding opened returns to its row, open and focused.
 - **Sidebar:** Needs attention, then only the types and projects that have findings, then Hidden while something is. A filter whose last finding goes falls back to Needs attention.
+
+### Configuration (settings inspector)
+
+- `SlidersHorizontal` on the rail, between MCP servers and Usage. The gear stays Megatron's own Settings.
+- **Sidebar:** two panels, Settings and Permissions, under the lime stamp. Below them, "Show settings for" lists Every project (the user's own file), then each project. The chosen one takes ledger ink and a trailing `Check`, never lime, because the panel already holds the one stamp.
+- **Settings files** head both panels: scope badge, path in mono, status, then "Reveal file", highest precedence first. A missing file is muted; one that can't be read takes the warning tone. The line on what Megatron doesn't read is always there.
+- **Setting rows** are ledger rows: key, value in effect, and the files it comes from. Values are mono; words of Megatron's own ("Unknown", "No effect", "Set, value hidden") are muted sans, so they never pass for a value. Open, a row shows every file that sets it as In effect, Overridden, No effect or Undecided. **Compare** adds a column with the value every other project gets.
+- **Permission rows** group under Deny, Ask and Allow, the order Claude Code checks them. A pill carries at most one note, always muted: this page explains rules and never judges them, so nothing here is a warning or a success.
+- **Read-only:** no edit controls. Copy sits beside "Reveal file" on each value and rule, and copies the redacted text shown; a hidden value has no Copy.
 
 ### Rail (section switcher)
 

@@ -17,7 +17,9 @@ import { useScanBanner } from '@/lib/use-scan-banner'
 import { refreshScanQueries } from '@/lib/refresh-scan-queries'
 import { Sidebar } from '@/components/Sidebar'
 import { UsageSidebar, type UsagePanel } from '@/components/UsageSidebar'
+import { ConfigurationSidebar } from '@/components/ConfigurationSidebar'
 import { OverviewSidebar } from '@/components/OverviewSidebar'
+import { offeredProject, type ConfigPanel } from '@/lib/config-view'
 import type { HealthFilter, HealthLevel } from '@/lib/health-view'
 import {
   SkillInvocationDialog,
@@ -62,6 +64,7 @@ import { PluginInventory } from './views/PluginInventory'
 import { McpDetail } from './views/McpDetail'
 import { McpInventory } from './views/McpInventory'
 import { UsageView, type ActivityWindowKey } from './views/UsageView'
+import { ConfigurationView } from './views/ConfigurationView'
 import { OverviewView } from './views/OverviewView'
 import type {
   AppSection,
@@ -147,6 +150,8 @@ function App(): React.JSX.Element {
   const [skillBackTarget, setSkillBackTarget] = useState<BackTarget>('inventory')
   const [mcpBackTarget, setMcpBackTarget] = useState<BackTarget>('inventory')
   const [pluginBackTarget, setPluginBackTarget] = useState<BackTarget>('inventory')
+  const [configPanel, setConfigPanel] = useState<ConfigPanel>('settings')
+  const [configProject, setConfigProject] = useState<string | null>(null)
   const [healthFilter, setHealthFilter] = useState<HealthFilter>({ kind: 'all' })
   const [healthLevel, setHealthLevel] = useState<HealthLevel>('all')
   // The finding whose resource is open, for Back to return to.
@@ -824,9 +829,19 @@ function App(): React.JSX.Element {
         onFilterSnap={setMcpFilter}
         onHideProject={handleHideProjectFromSidebar}
       />
+    ) : target === 'configuration' ? (
+      <ConfigurationSidebar
+        panel={configPanel}
+        onPanelChange={pickIn(target, setConfigPanel)}
+        projects={projectCatalog}
+        project={configProject}
+        onProjectChange={pickIn(target, setConfigProject)}
+      />
     ) : (
       <UsageSidebar panel={usagePanel} onPanelChange={pickIn(target, setUsagePanel)} />
     )
+
+  const shownConfigProject = offeredProject(configProject, projectCatalog)
 
   const content =
     section === 'overview' ? (
@@ -846,6 +861,13 @@ function App(): React.JSX.Element {
         onOpenSearch={() => setPaletteOpen(true)}
         onHidden={(message, undo) => showPluginActionToast(message, { label: 'Undo', run: undo })}
         returnFindingId={returnFindingId}
+      />
+    ) : section === 'configuration' ? (
+      <ConfigurationView
+        panel={configPanel}
+        project={shownConfigProject}
+        onManageFolders={manageFolders}
+        onOpenSearch={() => setPaletteOpen(true)}
       />
     ) : section === 'skills' ? (
       view.kind === 'detail' ? (
@@ -1055,7 +1077,7 @@ function App(): React.JSX.Element {
             ? mcpView.kind === 'list'
               ? { key: 'mcp:list', depth: 0 }
               : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
-            : { key: 'usage', depth: 0 }
+            : { key: section, depth: 0 }
   useScreenFocus(`${screen.key} ${filterPicks}`)
 
   const shell = (

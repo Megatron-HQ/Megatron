@@ -162,6 +162,9 @@ their contents can hold credentials.
 - **Nothing leaves the main process unredacted.** Environment values, commands, hooks and marketplace
   entries are never sent, only that they are set. Other text goes through `redact.ts`, which hides a
   word when in doubt. An unlisted key shows its name only.
+- **The window never supplies the text or file to act on.** Copy and Reveal file name a setting, rule
+  or path, and the main process looks it up in a fresh report, so only redacted text reaches the
+  clipboard and only that project's own settings files can be shown.
 
 ## Usage project identity
 
