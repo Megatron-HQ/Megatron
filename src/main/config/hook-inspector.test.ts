@@ -149,6 +149,20 @@ describe('whether a hook runs', () => {
     expect(states(null)).toEqual(['active', 'after-skill', 'after-skill'])
   })
 
+  it('knows a nested skill by the name its settings use, not the longer one it is listed by', () => {
+    const folder = join(project, 'apps', 'web', '.claude', 'skills', 'deploy')
+    addSkill('deploy', SKILL_HOOKS, { projectPath: project })
+    write(join(folder, 'SKILL.md'), `---\nname: deploy\n${SKILL_HOOKS}\n---\nBody`)
+    owners.skills.push({
+      skill: 'apps/web:deploy',
+      folder,
+      plugin: null,
+      projectPath: project
+    })
+    write(projectFile, { skillOverrides: { deploy: 'off' } })
+    expect(inspect().hooks.map(({ state }) => state)).toEqual(['skill-off', 'skill-off'])
+  })
+
   it('does not claim to know when a file that decides it cannot be read', () => {
     write(userFile, { hooks: on('Stop', run('from-user')) })
     write(projectFile, '{ broken')
@@ -156,7 +170,11 @@ describe('whether a hook runs', () => {
     expect(hooks.map(({ state }) => state)).toEqual(['unknown'])
     expect(complete).toBe(false)
     expect(unread).toEqual([
-      { source: { kind: 'settings', scope: 'project', path: projectFile }, status: 'invalid' }
+      {
+        source: { kind: 'settings', scope: 'project', path: projectFile },
+        status: 'invalid',
+        state: 'unknown'
+      }
     ])
   })
 
@@ -181,6 +199,38 @@ describe('sources that cannot be read', () => {
       ['plugin', 'invalid'],
       ['skill', 'invalid']
     ])
+  })
+
+  it('misses nothing by a file whose plugin or skill is off, and still lists it', () => {
+    write(join(plugin, 'hooks', 'hooks.json'), '{ broken')
+    installPlugin()
+    addSkill('guard', 'hooks: [unclosed')
+    write(projectFile, {
+      enabledPlugins: { 'demo@team': false },
+      skillOverrides: { guard: 'off' }
+    })
+    expect(inspect()).toMatchObject({
+      complete: true,
+      unread: [{ state: 'plugin-off' }, { state: 'skill-off' }]
+    })
+    expect(inspect(null)).toMatchObject({
+      complete: false,
+      unread: [{ state: 'active' }, { state: 'after-skill' }]
+    })
+  })
+
+  it('names a marketplace whose hooks for a plugin could not be read', () => {
+    const unreadPath = join(root, 'marketplace.json')
+    owners.plugins.push({
+      plugin: 'demo@team',
+      installPath: plugin,
+      projectPath: null,
+      entry: { unreadPath, status: 'over-limit' }
+    })
+    expect(inspect()).toMatchObject({
+      complete: false,
+      unread: [{ source: { plugin: 'demo@team', path: unreadPath }, status: 'over-limit' }]
+    })
   })
 
   it('needs access to the project, and notices when it is gone', () => {

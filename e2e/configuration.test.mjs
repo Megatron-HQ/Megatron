@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { e2eTest, readJson, writeJson } from './harness.mjs'
 import { button, openSection, text } from './screen.mjs'
@@ -108,5 +108,38 @@ e2eTest(
     await session.scansSettled()
     await setting(window, 'model').filter({ hasText: 'haiku' }).waitFor()
     assert.equal(await project(window, fixture).count(), 0)
+  }
+)
+
+e2eTest(
+  'doesn’t report the user’s settings as unset while the Claude Code folder is gone',
+  {
+    prepare: (fixture) => {
+      writeJson(join(fixture.config, 'settings.json'), { model: 'haiku' })
+      // Windows won't move a folder the app watches, but a link to it can go.
+      fixture.configLink = join(fixture.root, 'linked-config')
+      symlinkSync(fixture.config, fixture.configLink, 'junction')
+      fixture.environment.CLAUDE_CONFIG_DIR = fixture.configLink
+    }
+  },
+  async (session) => {
+    const { window, fixture } = session
+    await session.scansSettled()
+    await openSection(window, 'Configuration')
+    await setting(window, 'model').waitFor()
+
+    unlinkSync(fixture.configLink)
+    await button(window, 'Refresh').click()
+    await text(
+      window,
+      'Megatron can’t find your Claude Code folder right now, so it can’t read your settings.'
+    ).waitFor()
+    const refused = { ok: false, reason: 'unavailable' }
+    assert.deepEqual(await window.evaluate(() => window.api.inspectConfig(null)), refused)
+    assert.deepEqual(await window.evaluate(() => window.api.inspectHooks(null)), refused)
+
+    symlinkSync(fixture.config, fixture.configLink, 'junction')
+    await button(window, 'Refresh').click()
+    await setting(window, 'model').filter({ hasText: 'haiku' }).waitFor()
   }
 )

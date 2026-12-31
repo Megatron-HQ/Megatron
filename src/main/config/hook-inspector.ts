@@ -1,20 +1,23 @@
 import { homedir } from 'os'
 import { isAbsolute, join } from 'path'
 import { parseBoundedFrontmatter } from '../../shared/frontmatter'
-import type {
-  HookRow,
-  HookScript,
-  HookSource,
-  HookSourceRead,
-  HooksInspection,
-  HookState
+import {
+  SWITCHED_OFF,
+  type HookRow,
+  type HookScript,
+  type HookSource,
+  type HookSourceRead,
+  type HooksInspection,
+  type HookState
 } from '../../shared/hook-inspector'
 import { normalizeProjectPath } from '../../shared/project-path'
 import type { ReadStatus } from '../../shared/resource'
 import { isRecord, readPluginEnablement, readSkillOverrides } from '../ingest/claude-settings'
 import { readPluginHookSources, type MarketplaceEntryRef } from '../ingest/plugin-components'
+import { isUnreadManifest, type UnreadManifest } from '../ingest/plugin-registry'
 import { readStatusOf } from '../ingest/read-status'
 import { extractFrontmatterBlock } from '../ingest/skill-parser'
+import { nestedSkillFolder } from '../ingest/skills-scanner'
 import {
   allowedPathLocationSync,
   allowedStatSync,
@@ -39,7 +42,8 @@ export interface HookPluginOwner {
   installPath: string
   // Null for a user-scope install.
   projectPath: string | null
-  entry: MarketplaceEntryRef | null
+  // A marketplace's file that couldn't be read may declare hooks for this plugin.
+  entry: MarketplaceEntryRef | UnreadManifest | null
 }
 
 export interface HookSkillOwner {
@@ -59,59 +63,76 @@ interface HookFile {
   status: ReadStatus
   hooks: ParsedHook[]
   pluginRoot: string | null
+  // A skill's name in `skillOverrides`.
+  overrideName: string | null
 }
 
 function hookFile(
   source: HookSource,
   status: ReadStatus,
   events: unknown,
-  pluginRoot: string | null = null
+  { pluginRoot = null, overrideName = null }: Partial<HookFile> = {}
 ): HookFile {
   const isMisshapen = status === 'read' && events !== undefined && !isRecord(events)
   return {
     source,
     status: isMisshapen ? 'invalid' : status,
     hooks: parseHooks(events, source.kind === 'skill'),
-    pluginRoot
+    pluginRoot,
+    overrideName
   }
 }
 
-function pluginFiles({ plugin, installPath, entry }: HookPluginOwner): HookFile[] {
+function pluginFiles({ plugin, installPath, entry: found }: HookPluginOwner): HookFile[] {
+  const unreadEntry = isUnreadManifest(found) ? found : null
+  const entry = isUnreadManifest(found) ? null : found
+  const owner = { pluginRoot: installPath }
   const { manifestPath, manifest, sources } = readPluginHookSources(installPath, entry)
   const manifestStatus = readStatusOf(manifestPath, manifest)
   const files = sources.flatMap(({ path, inline, declared }) => {
     const source: HookSource = { kind: 'plugin', plugin, path }
-    if (inline) return [hookFile(source, 'read', inline, installPath)]
+    if (inline) return [hookFile(source, 'read', inline, owner)]
     const { status, settings } = readSettingsObject(path)
     if (status === 'missing' && !declared) return []
     // Claude Code refuses a hooks file without the wrapper, so a bare event map runs nothing.
-    return [hookFile(source, status, settings.hooks ?? null, installPath)]
+    return [hookFile(source, status, settings.hooks ?? null, owner)]
   })
-  return manifestStatus === 'read' || manifestStatus === 'missing'
-    ? files
-    : [
-        hookFile({ kind: 'plugin', plugin, path: manifestPath }, manifestStatus, undefined),
-        ...files
-      ]
+  const unread = (path: string, status: ReadStatus): HookFile =>
+    hookFile({ kind: 'plugin', plugin, path }, status, undefined)
+  return [
+    ...(unreadEntry === null ? [] : [unread(unreadEntry.unreadPath, unreadEntry.status)]),
+    ...(isUnread({ status: manifestStatus }) ? [unread(manifestPath, manifestStatus)] : []),
+    ...files
+  ]
 }
 
-function skillFile({ skill, folder, plugin }: HookSkillOwner): HookFile[] {
+// The Scan puts a nested skill's folder before a name that another skill in the project has.
+// Settings use the name from its frontmatter.
+function overrideNameOf({ skill, folder, projectPath }: HookSkillOwner): string {
+  const nested = projectPath === null ? '' : nestedSkillFolder(projectPath, folder)
+  return nested !== '' && skill.startsWith(`${nested}:`) ? skill.slice(nested.length + 1) : skill
+}
+
+function skillFile(skillOwner: HookSkillOwner): HookFile[] {
+  const { skill, folder, plugin } = skillOwner
+  const owner = { overrideName: overrideNameOf(skillOwner) }
   const path = join(folder, 'SKILL.md')
   const source: HookSource = { kind: 'skill', skill, plugin, path }
   const read = readAllowedFile(path)
   const status = readStatusOf(path, read)
   if (status === 'missing') return []
-  if (status !== 'read' || read.contents === null) return [hookFile(source, status, undefined)]
+  if (status !== 'read' || read.contents === null)
+    return [hookFile(source, status, undefined, owner)]
   const block = extractFrontmatterBlock(read.contents.toString('utf8'))
   if (block === null || !block.includes('hooks')) return []
   try {
     const frontmatter = parseBoundedFrontmatter(block)
     return isRecord(frontmatter) && frontmatter.hooks !== undefined
-      ? [hookFile(source, 'read', frontmatter.hooks)]
+      ? [hookFile(source, 'read', frontmatter.hooks, owner)]
       : []
   } catch {
     // Broken frontmatter without a hooks key is the skill linter's finding, not a hook's.
-    return HOOKS_KEY.test(block) ? [hookFile(source, 'invalid', undefined)] : []
+    return HOOKS_KEY.test(block) ? [hookFile(source, 'invalid', undefined, owner)] : []
   }
 }
 
@@ -199,16 +220,17 @@ export function inspectHooks(
     ...owners.skills.filter(loadsHere).flatMap(skillFile)
   ]
 
-  const stateOf = (source: HookSource, hook: ParsedHook): HookState => {
+  const stateOf = ({ source, overrideName }: HookFile, hook: ParsedHook | null): HookState => {
     if (off === true) return 'hooks-off'
     const plugin = source.kind === 'settings' ? null : source.plugin
     if (plugin !== null && enablement.known && enablement.disabled.has(plugin)) return 'plugin-off'
     const isOwnSkill = source.kind === 'skill' && plugin === null
-    if (isOwnSkill && !isSettingsUnread && overrides.get(source.skill) === 'off') return 'skill-off'
+    if (isOwnSkill && !isSettingsUnread && overrides.get(overrideName ?? source.skill) === 'off')
+      return 'skill-off'
     if (off === 'unknown') return 'unknown'
     if (plugin !== null && !enablement.known) return 'unknown'
     if (isOwnSkill && isSettingsUnread) return 'unknown'
-    if (hook.target.type === 'http' && mayLimitHttp) return 'unknown'
+    if (hook?.target.type === 'http' && mayLimitHttp) return 'unknown'
     return source.kind === 'skill' ? 'after-skill' : 'active'
   }
 
@@ -221,7 +243,7 @@ export function inspectHooks(
     return {
       ...shown,
       source: file.source,
-      state: stateOf(file.source, hook),
+      state: stateOf(file, hook),
       script,
       problems: [
         ...problems,
@@ -234,7 +256,11 @@ export function inspectHooks(
     .filter(({ source, status }) =>
       source.kind === 'settings' ? isUnread({ status }) : status !== 'read'
     )
-    .map(({ source, status }) => ({ source, status }))
+    .map((file) => ({
+      source: file.source,
+      status: file.status,
+      state: stateOf(file, null)
+    }))
   return {
     ok: true,
     report: {
@@ -242,7 +268,9 @@ export function inspectHooks(
       hooks,
       unread,
       turnedOffBy,
-      complete: !unread.some(isUnread) && found.length <= MAX_HOOKS
+      complete:
+        !unread.some((read) => isUnread(read) && !SWITCHED_OFF.includes(read.state)) &&
+        found.length <= MAX_HOOKS
     }
   }
 }

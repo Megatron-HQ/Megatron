@@ -11,12 +11,14 @@ import {
   isPathAllowed,
   readAllowedDirectory
 } from '../permissions'
+import type { ReadStatus } from '../../shared/resource'
 import { isRecord, readJson, readPluginEnablement } from './claude-settings'
 import {
   resolvePluginComponents,
   type MarketplaceEntryRef,
   type PluginComponentsRead
 } from './plugin-components'
+import { readStatusOf } from './read-status'
 import { parseSkillDirectory } from './skill-parser'
 import { isSemanticVersion } from '../../shared/version'
 import { isHiddenProject } from '../../shared/project-path'
@@ -108,11 +110,19 @@ interface MarketplaceManifest {
   plugins: unknown[]
 }
 
-// 'unavailable' only when no copy could be read and one exists but couldn't be.
+// A marketplace's file that exists but couldn't be read.
+export interface UnreadManifest {
+  unreadPath: string
+  status: ReadStatus
+}
+export const isUnreadManifest = (found: object | null): found is UnreadManifest =>
+  found !== null && 'unreadPath' in found
+
+// Unread only when no copy could be read and one exists but couldn't be.
 function readMarketplaceManifest(
   installLocation: string
-): MarketplaceManifest | 'unavailable' | null {
-  let unavailable = false
+): MarketplaceManifest | UnreadManifest | null {
+  let unread: UnreadManifest | null = null
   for (const path of [
     join(installLocation, '.claude-plugin', 'marketplace.json'),
     join(installLocation, 'marketplace.json')
@@ -122,9 +132,10 @@ function readMarketplaceManifest(
       return isRecord(manifest.value) && Array.isArray(manifest.value.plugins)
         ? { path, plugins: manifest.value.plugins }
         : null
-    if (manifest.status === 'unavailable') unavailable = true
+    if (manifest.status === 'unavailable')
+      unread ??= { unreadPath: path, status: readStatusOf(path, manifest) }
   }
-  return unavailable ? 'unavailable' : null
+  return unread
 }
 
 function resolveMarketplaceAvailableVersion(
@@ -294,21 +305,21 @@ function readSyncedPluginSkills(pluginsDir: string): SyncedPluginSkills {
 type MarketplaceLookup = (
   marketplace: string,
   name: string
-) => { location: string; entry: MarketplaceEntryRef } | 'unavailable' | null
+) => { location: string; entry: MarketplaceEntryRef } | UnreadManifest | null
 
 // One read per marketplace, shared by every plugin it lists. An ungranted location is null,
 // not unavailable: it was never readable, so there's no cached answer to protect.
 export function createMarketplaceLookup(
   marketplaces: Record<string, MarketplaceEntry>
 ): MarketplaceLookup {
-  const manifests = new Map<string, MarketplaceManifest | 'unavailable' | null>()
+  const manifests = new Map<string, MarketplaceManifest | UnreadManifest | null>()
   return (marketplace, name) => {
     const config = marketplaces[marketplace]
     const location = typeof config?.installLocation === 'string' ? config.installLocation : null
     if (!location || !isPathAllowed(location)) return null
     if (!manifests.has(marketplace)) manifests.set(marketplace, readMarketplaceManifest(location))
     const manifest = manifests.get(marketplace)!
-    if (manifest === null || manifest === 'unavailable') return manifest
+    if (manifest === null || isUnreadManifest(manifest)) return manifest
     const value = manifest.plugins.find((p) => isRecord(p) && p.name === name)
     return isRecord(value) ? { location, entry: { value, path: manifest.path } } : null
   }
@@ -427,10 +438,9 @@ export function scanPluginRegistry(
     marketplaceEntry: ReturnType<typeof getMarketplaceEntry>
   ): string | null {
     if (hookEventsByPath.has(installPath)) return hookEventsByPath.get(installPath)!
-    const read: PluginComponentsRead =
-      marketplaceEntry === 'unavailable'
-        ? { status: 'unavailable', components: [] }
-        : resolvePluginComponents(installPath, marketplaceEntry?.entry ?? null)
+    const read: PluginComponentsRead = isUnreadManifest(marketplaceEntry)
+      ? { status: 'unavailable', components: [] }
+      : resolvePluginComponents(installPath, marketplaceEntry?.entry ?? null)
     let events: string[]
     if (read.status === 'ok') {
       deleteComponents.run(installPath)
@@ -475,7 +485,7 @@ export function scanPluginRegistry(
       const repo = marketplaceRepository(marketplaceEntries[marketplace]?.source)
       const marketplaceEntry = getMarketplaceEntry(marketplace, name)
       const availableVersion =
-        marketplaceEntry === null || marketplaceEntry === 'unavailable'
+        marketplaceEntry === null || isUnreadManifest(marketplaceEntry)
           ? null
           : resolveMarketplaceAvailableVersion(
               marketplaceEntry.location,

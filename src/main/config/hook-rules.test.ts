@@ -106,6 +106,14 @@ describe('parseHooks', () => {
     expect(codes(one('Stop', { ...command, if: 'Bash(git *)' }))).toEqual(['if-never-runs'])
     expect(codes(one('PreSkillShellCommand', { ...command, if: 'Bash(git *)' }))).toEqual([])
     expect(codes(one('BrandNewEvent', { ...command, if: 'Bash' }))).toEqual(['unknown-event'])
+    // Its shape may be new as well.
+    expect(codes(one('BrandNewEvent', { type: 'command' }))).toEqual(['unknown-event'])
+    expect(parse({ BrandNewEvent: { some: 'object' } }).map(codes)).toEqual([['unknown-event']])
+    // Nothing for the inspector to add a problem from.
+    expect(one('BrandNewEvent', { ...command, command: 'bash /x/gone.sh' })).toMatchObject({
+      scriptPath: null,
+      identity: null
+    })
   })
 
   it('reports once only where it has no effect', () => {

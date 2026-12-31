@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, sep } from 'path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { applySchema } from '../db/schema'
 import { grantPath, resetGrantedPaths } from '../permissions'
@@ -80,6 +80,68 @@ it('lists every installed plugin with its marketplace entry, and every skill', (
     ]
   })
 })
+
+it('gives a plugin’s skill to the projects its plugin is installed for', () => {
+  const [one, two] = [join(root, 'one'), join(root, 'two')]
+  addInstall('scoped', 'team', one)
+  addInstall('scoped', 'team', two)
+  addInstall('both', 'team', '')
+  addInstall('both', 'team', one)
+  for (const plugin of ['scoped', 'both', 'synced'])
+    addSkill(`${plugin}/skills/a`, 'plugin', `${plugin}@team`, null)
+  expect(
+    listHookOwners(db, root).skills.map(({ plugin, projectPath }) => [plugin, projectPath])
+  ).toEqual([
+    ['both@team', null],
+    ['scoped@team', one],
+    ['scoped@team', two],
+    ['synced@team', null]
+  ])
+})
+
+it('matches installs however their folders are spelled', () => {
+  const project = join(root, 'repo')
+  addInstall('demo', 'team', project)
+  addInstall('demo', 'team', `${project}${sep}`)
+  db.prepare('UPDATE plugin_registry SET install_path = ?').run(
+    `${join(root, 'demo').replaceAll(sep, '/')}/`
+  )
+  addSkill('demo/skills/a', 'plugin', 'demo@team', null)
+  expect(listHookOwners(db, root).skills.map(({ projectPath }) => projectPath)).toEqual([project])
+})
+
+it('keeps each version of a plugin’s skill with the installs that load it', () => {
+  const project = join(root, 'repo')
+  addInstall('demo', 'team', '')
+  addInstall('demo', 'team', project)
+  db.prepare(`UPDATE plugin_registry SET install_path = ? WHERE project_path <> ''`).run(
+    join(root, 'demo-old')
+  )
+  addSkill('demo/skills/a', 'plugin', 'demo@team', null)
+  addSkill('demo-old/skills/a', 'plugin', 'demo@team', null)
+  expect(listHookOwners(db, root).skills.map(({ projectPath }) => projectPath)).toEqual([
+    project,
+    null
+  ])
+})
+
+it.each([[['.claude-plugin', 'marketplace.json']], [['marketplace.json']]])(
+  'names the marketplace file that may declare hooks and can’t be read: %j',
+  (location) => {
+    const manifest = join(root, 'market', ...location)
+    // A folder in the file's place can't be read as one, on every system.
+    mkdirSync(manifest, { recursive: true })
+    writeFileSync(
+      join(root, 'known_marketplaces.json'),
+      JSON.stringify({ team: { installLocation: join(root, 'market') } })
+    )
+    addInstall('format', 'team', '')
+    expect(listHookOwners(db, root).plugins[0].entry).toEqual({
+      unreadPath: manifest,
+      status: 'unreadable'
+    })
+  }
+)
 
 it('still lists plugins when the marketplace list is missing or broken', () => {
   addInstall('format', 'team', '')

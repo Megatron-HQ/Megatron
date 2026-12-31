@@ -513,6 +513,8 @@ export const scenarios = [
         await openPermissionRules(window)
         await window.getByRole('button', { name: /^Bash\(git push origin main\)/ }).click()
         await window.getByRole('button', { name: /^PowerShell/ }).click()
+        await window.getByRole('button', { name: /^Bash\(make/ }).click()
+        await window.getByText('There are too many rules here').scrollIntoViewIfNeeded()
       }
     },
     {
@@ -598,6 +600,11 @@ export const scenarios = [
     name: 'configuration-needs-access',
     screen: 'configuration',
     run: (window, app) => openConfiguration(window, app, 'config-needs-access')
+  },
+  {
+    name: 'configuration-unavailable',
+    screen: 'configuration',
+    run: (window, app) => openConfiguration(window, app, 'config-unavailable', { project: null })
   },
   {
     name: 'configuration-loading',

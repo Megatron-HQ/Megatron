@@ -1,4 +1,4 @@
-import type { SettingsScope } from './config-inspector'
+import type { InspectionRefusal, SettingsScope } from './config-inspector'
 import type { ReadStatus } from './resource'
 
 export type HookType = 'command' | 'http' | 'mcp_tool' | 'prompt' | 'agent'
@@ -61,6 +61,8 @@ export type HookState =
   // An HTTP allowlist or a file that couldn't be read decides it.
   | 'unknown'
 
+export const SWITCHED_OFF: readonly HookState[] = ['hooks-off', 'plugin-off', 'skill-off']
+
 export type HookScript = 'found' | 'missing' | 'not-checked'
 
 export interface HookRow {
@@ -83,6 +85,8 @@ export interface HookRow {
 export interface HookSourceRead {
   source: HookSource
   status: ReadStatus
+  // Whether hooks in it would run. Nothing is missed by a file that is switched off.
+  state: HookState
 }
 
 export interface HooksReport {
@@ -93,12 +97,12 @@ export interface HooksReport {
   unread: HookSourceRead[]
   // The file whose disableAllHooks turns every hook here off, or null.
   turnedOffBy: string | null
-  // False when a file or a count kept this report from being the whole answer.
+  // False when a file that isn't switched off or a count kept this report from being the whole answer.
   complete: boolean
 }
 
 export type HooksInspection =
-  { ok: true; report: HooksReport } | { ok: false; reason: 'needs-access' | 'missing' }
+  { ok: true; report: HooksReport } | { ok: false; reason: InspectionRefusal }
 
 export function describeHookProblem({ code, field }: HookProblem): string {
   switch (code) {

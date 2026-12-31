@@ -16,7 +16,13 @@ describe('redactText', () => {
     'git push -u origin main',
     'git log --author=me',
     'find . -path ./src -print0',
-    'docker run -p 80:80 app'
+    'docker run -p 80:80 app',
+    'mysql -p db',
+    'psql -U me db',
+    'curl -u $USER:$PASSWORD api',
+    'curl --user=$USER:$PASSWORD api',
+    'tool --bypass cache',
+    'mkdir -p build'
   ])('keeps %s as written', (text) => {
     expect(redactText(text)).toEqual({ text, redacted: false })
   })
@@ -49,6 +55,29 @@ describe('redactText', () => {
     ['curl api.example/v1?token=SENTINEL'],
     ['deploy --token "SENTINEL'],
     ['sshpass -pSENTINEL ssh host'],
+    ['sshpass -p SENTINEL ssh host'],
+    ['gpg --batch --passphrase SENTINEL -d file.gpg'],
+    ['gpg --passphrase=SENTINEL -d file.gpg'],
+    ['deploy "passphrase: SENTINEL"'],
+    ['openssl rsa -passin pass:SENTINEL -in key.pem'],
+    ['curl --cert c.pem --pass SENTINEL api'],
+    ['curl --pass=SENTINEL api'],
+    ['curl --proxy-pass SENTINEL api'],
+    ['keytool -list -storepass SENTINEL'],
+    ['keytool -list -keypass=SENTINEL'],
+    ['curl --proxy-user me:SENTINEL api'],
+    ['curl -u $USER:SENTINEL api'],
+    ['curl --proxy-user=$USER:SENTINEL api'],
+    ['curl -fsSu me:SENTINEL api'],
+    ['curl -fsSume:SENTINEL api'],
+    ['docker login -u me -p SENTINEL'],
+    ['docker login -u me -pSENTINEL'],
+    ['zip -P SENTINEL a.zip a'],
+    ['unzip -PSENTINEL a.zip'],
+    ['7z x -pSENTINEL a.7z'],
+    ['curl --proxy-user=me:SENTINEL api'],
+    ['curl -U me:SENTINEL api'],
+    ['curl -Ume:SENTINEL api'],
     ['curl -uroot:SENTINEL api'],
     ['curl --user=root:SENTINEL api']
   ])('withholds the secret in %s', (text) => {

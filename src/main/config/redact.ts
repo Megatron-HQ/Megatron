@@ -23,24 +23,42 @@ const URL_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^\s"'`]*)/gi
 const WORDS = /\s+|(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+|["'][\s\S]*/g
 const QUOTED = /"(?:\\.|[^"\\])*"|'[^']*'|["'][\s\S]*/g
 const LONG_RUN = /[A-Za-z0-9+]{32,}/
-const PASSWORD_IN_SHORT_FLAG = /(?:^|[\\/])(?:mysql\w*|mariadb[\w-]*|sshpass)(?:\.exe)?$/i
+const PASSWORD_IN_SHORT_FLAG = /(?:^|[\\/])(?:mysql\w*|mariadb[\w-]*|sshpass|7z\w*)(?:\.exe)?$/i
+// `docker login -p x`; elsewhere docker's -p is a port.
+const PASSWORD_AFTER_DASH_P = /^login$|(?:^|[\\/])sshpass(?:\.exe)?$/i
+const PASSWORD_AFTER_CAPITAL_P = /(?:^|[\\/])(?:un)?zip(?:\.exe)?$/i
+const CURL = /(?:^|[\\/])curl(?:\.exe)?$/i
 const PASSWORD_AFTER_DASH_A = /(?:^|[\\/])(?:redis-cli|valkey-cli)(?:\.exe)?$/i
+
+// Flags that take `user:password`, curl's among them, also at the end of joined ones: `-fsSu`.
+const USER_PASSWORD_FLAG = /^(?:-[a-zA-Z]*[uU]|--(?:proxy-)?user)$/
+// The MCP list, and names only a command line has: `gpg --passphrase x`, `keytool -storepass x`.
+const CREDENTIAL_WORD = new RegExp(
+  `${CREDENTIAL_NAME.source}|passphrase|^--?[\\w-]*(?<!by)pass(?:in|out)?$`,
+  'i'
+)
 
 // A credential's name, then a value: `token=x`, `"password": "x"`, `Authorization: x`.
 const LABELLED_CREDENTIAL = new RegExp(
-  `(?:${CREDENTIAL_NAME.source})[\\w-]*["'\\\\]*\\s*[:=]\\s*["'\\\\]*[^\\s"'\\\\*$%]`,
+  `(?:${CREDENTIAL_NAME.source}|passphrase)[\\w-]*["'\\\\]*\\s*[:=]\\s*["'\\\\]*[^\\s"'\\\\*$%]`,
   'i'
 )
 // A config key or variable whose value is the next word: `user.password x`, `setx API_TOKEN x`.
 const CREDENTIAL_KEY =
-  /[\w./:]*[._:](?:token|secret|passw(?:or)?d|api[-_]?key|access[-_]?key)$|authToken$/i
+  /[\w./:]*[._:](?:token|secret|passw(?:or)?d|passphrase|api[-_]?key|access[-_]?key)$|authToken$/i
 
 // `--author` would otherwise read as an `auth` flag.
 const withoutAuthor = (text: string): string => text.replace(/author(?!iz)/gi, '')
-const namesCredential = (name: string): boolean => CREDENTIAL_NAME.test(withoutAuthor(name))
+const namesCredential = (name: string): boolean => CREDENTIAL_WORD.test(withoutAuthor(name))
 const labelsCredential = (text: string): boolean => LABELLED_CREDENTIAL.test(withoutAuthor(text))
 
 const isPlaceholder = (value: string): boolean => /^["']?(?:\*|[$%])/.test(value)
+// `$USER:$PASSWORD` names no secret, and `$USER:hunter2` does.
+const holdsUserPassword = (value: string): boolean =>
+  value.includes(':') &&
+  !(isPlaceholder(value) && isPlaceholder(value.slice(value.indexOf(':') + 1)))
+const isOneOf = (programs: string[], known: RegExp): boolean =>
+  programs.some((program) => known.test(program))
 
 function holdsToken(word: string): boolean {
   if (looksLikeToken(word)) return true
@@ -72,10 +90,9 @@ function redactWord(word: string, nesting: number): string {
   const assignment = /^(--?[\w-]+|[A-Za-z_]\w*)=([\s\S]+)$/.exec(word)
   if (assignment) {
     const [, name, value] = assignment
-    if (isPlaceholder(value)) return word
-    const holdsUserPassword = name === '--user' && value.includes(':')
-    if (!name.startsWith('-') || namesCredential(name) || holdsUserPassword)
-      return `${name}=${HIDDEN}`
+    const isUserPassword = USER_PASSWORD_FLAG.test(name) && holdsUserPassword(value)
+    if (isPlaceholder(value) && !isUserPassword) return word
+    if (!name.startsWith('-') || namesCredential(name) || isUserPassword) return `${name}=${HIDDEN}`
     return `${name}=${redactWord(value, nesting + 1)}`
   }
   const shown = redactUrls(word.replace(QUOTED, (quoted) => redactQuoted(quoted, nesting)))
@@ -84,7 +101,9 @@ function redactWord(word: string, nesting: number): string {
 
 function announcesSecret(word: string, programs: string[]): boolean {
   if (/^(?:bearer|basic)$/i.test(word)) return true
-  if (word === '-a') return programs.some((program) => PASSWORD_AFTER_DASH_A.test(program))
+  if (word === '-p') return isOneOf(programs, PASSWORD_AFTER_DASH_P)
+  if (word === '-P') return isOneOf(programs, PASSWORD_AFTER_CAPITAL_P)
+  if (word === '-a') return isOneOf(programs, PASSWORD_AFTER_DASH_A)
   if (/^--?[\w-]+$|^[\w-]+:$/.test(word)) return namesCredential(word)
   return CREDENTIAL_KEY.test(word)
 }
@@ -103,13 +122,17 @@ function redactNested(text: string, nesting: number): RedactedText {
       result += word
       continue
     }
-    const isUserPassword = /^(?:-u|--user)$/.test(previous) && word.includes(':')
-    const isGluedUserPassword = /^-u[^\s:]+:/.test(word)
+    const isUserPassword = USER_PASSWORD_FLAG.test(previous) && holdsUserPassword(word)
+    const isGluedUserPassword =
+      /^-[uU][^\s:]+:/.test(word) ||
+      (/^-[a-zA-Z]+[uU][^\s:]+:/.test(word) && isOneOf(programs, CURL))
     const isShortFlagPassword =
-      /^-p./.test(word) && programs.some((program) => PASSWORD_IN_SHORT_FLAG.test(program))
-    if ((hideNext || isUserPassword) && !isPlaceholder(word) && word !== '=') result += HIDDEN
-    else if (isShortFlagPassword) result += `-p${HIDDEN}`
-    else if (isGluedUserPassword) result += `-u${HIDDEN}`
+      (/^-p./.test(word) &&
+        (isOneOf(programs, PASSWORD_IN_SHORT_FLAG) || isOneOf(programs, PASSWORD_AFTER_DASH_P))) ||
+      (/^-P./.test(word) && isOneOf(programs, PASSWORD_AFTER_CAPITAL_P))
+    if (isUserPassword || (hideNext && !isPlaceholder(word) && word !== '=')) result += HIDDEN
+    else if (isShortFlagPassword) result += word.slice(0, 2) + HIDDEN
+    else if (isGluedUserPassword) result += word.slice(0, 2) + HIDDEN
     else result += redactWord(word, nesting)
     // Checked on a hidden word too: `--no-auth --token x` must still hide x.
     // `$env:TOKEN = x` keeps waiting past the equals sign.

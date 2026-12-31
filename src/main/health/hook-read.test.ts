@@ -68,3 +68,82 @@ it('is incomplete when a project can’t be read, but not when it is gone', asyn
   writeFileSync(join(broken, '.claude', 'settings.json'), '{ broken')
   expect(await complete([broken])).toBe(false)
 })
+
+it('reads a shared hook again in a project that turns it on', async () => {
+  const plugin = join(root, 'plugin')
+  const skill = join(root, 'skills', 'guard')
+  write(join(plugin, 'hooks', 'hooks.json'), { hooks: hooks('from-plugin') })
+  mkdirSync(skill, { recursive: true })
+  writeFileSync(
+    join(skill, 'SKILL.md'),
+    `---\nname: guard\nhooks: ${JSON.stringify(hooks('from-skill'))}\n---\n`
+  )
+  owners = {
+    plugins: [{ plugin: 'demo@m', installPath: plugin, projectPath: null, entry: null }],
+    skills: [{ skill: 'guard', folder: skill, plugin: null, projectPath: null }]
+  }
+  write(userFile, {
+    hooks: hooks('from-user'),
+    enabledPlugins: { 'demo@m': false },
+    skillOverrides: { guard: 'off' }
+  })
+  const plain = addProject('plain', {})
+  const on = addProject('on', {
+    enabledPlugins: { 'demo@m': true },
+    skillOverrides: { guard: 'on' }
+  })
+  const shared = [
+    [null, 'from-user'],
+    [null, 'from-plugin'],
+    [null, 'from-skill']
+  ]
+  expect(await read([plain, on])).toEqual([...shared, [on, 'from-plugin'], [on, 'from-skill']])
+
+  // A project whose settings can't be read turned nothing on that Megatron knows of.
+  const broken = addProject('broken', {})
+  writeFileSync(join(broken, '.claude', 'settings.json'), '{ broken')
+  expect(await read([broken])).toEqual(shared)
+
+  write(userFile, { hooks: hooks('from-user'), disableAllHooks: true })
+  expect(await read([broken])).toEqual(shared)
+  write(join(on, '.claude', 'settings.json'), { disableAllHooks: false })
+  expect(await read([plain, on])).toEqual([
+    ...shared,
+    [on, 'from-user'],
+    [on, 'from-plugin'],
+    [on, 'from-skill']
+  ])
+})
+
+it('is complete when the only file it can’t read belongs to a plugin that is off', async () => {
+  const plugin = join(root, 'plugin')
+  mkdirSync(join(plugin, 'hooks'), { recursive: true })
+  writeFileSync(join(plugin, 'hooks', 'hooks.json'), '{ broken')
+  owners.plugins = [{ plugin: 'demo@m', installPath: plugin, projectPath: null, entry: null }]
+  write(userFile, { enabledPlugins: { 'demo@m': false } })
+  const on = addProject('on', { enabledPlugins: { 'demo@m': true } })
+  const broken = addProject('broken', {})
+  writeFileSync(join(broken, '.claude', 'settings.json'), '{ broken')
+  expect((await readHooksForHealth([], owners, userFile)).complete).toBe(true)
+  const { complete, unread } = await readHooksForHealth([on, broken], owners, userFile)
+  expect(complete).toBe(false)
+  expect(unread.map(({ project, source, state }) => [project, source.kind, state])).toEqual([
+    [null, 'plugin', 'plugin-off'],
+    [on, 'plugin', 'active'],
+    [broken, 'settings', 'unknown']
+  ])
+})
+
+it('reads a web hook that a project turns on, though an allowlist may stop it', async () => {
+  const plugin = join(root, 'plugin')
+  write(join(plugin, 'hooks', 'hooks.json'), { hooks: { Stop: [{ hooks: [{ type: 'http' }] }] } })
+  owners.plugins = [{ plugin: 'demo@m', installPath: plugin, projectPath: null, entry: null }]
+  write(userFile, { allowedHttpHookUrls: [], enabledPlugins: { 'demo@m': false } })
+  const on = addProject('on', { enabledPlugins: { 'demo@m': true } })
+  const plain = addProject('plain', {})
+  const { hooks: found } = await readHooksForHealth([on, plain], owners, userFile)
+  expect(found.map(({ project, hook }) => [project, hook.state])).toEqual([
+    [null, 'plugin-off'],
+    [on, 'unknown']
+  ])
+})

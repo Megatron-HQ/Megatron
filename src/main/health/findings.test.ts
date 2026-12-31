@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HEALTH_FINDING_ID } from '../../shared/health'
-import type { HookRow, HookSource } from '../../shared/hook-inspector'
+import type { HookRow, HookSource, HookState } from '../../shared/hook-inspector'
 import type {
   InventorySkillRow,
   LintFindingRow,
@@ -413,13 +413,56 @@ describe('hooks', () => {
     expect(rules(hooksWith({ hooks: [...notes, ...off] }))).toEqual([])
   })
 
+  it('keeps the mistakes of two plugins apart when one marketplace file declares both', () => {
+    const declaredBy = (plugin: string): { project: null; hook: HookRow } => ({
+      project: null,
+      hook: hook({ source: { kind: 'plugin', plugin, path: '/m/marketplace.json' } })
+    })
+    const findings = found(hooksWith({ hooks: [declaredBy('a@m'), declaredBy('b@m')] }))
+    expect(findings.map(({ resourceName }) => resourceName)).toEqual(['a', 'b'])
+    expect(new Set(findings.map(({ id }) => id)).size).toBe(2)
+  })
+
+  it('blames a plugin only for a file that is broken, and in use', () => {
+    const unread = (
+      status: 'invalid' | 'needs-access' | 'unreadable',
+      state: HookState = 'active'
+    ): object[] =>
+      found(
+        hooksWith({
+          unread: [
+            {
+              project: null,
+              source: { kind: 'plugin', plugin: 'demo@market', path: '/p/hooks.json' },
+              status,
+              state
+            }
+          ]
+        })
+      )
+    expect(unread('invalid')).toMatchObject([{ ruleId: 'hook-file-unreadable' }])
+    expect(unread('invalid', 'plugin-off')).toEqual([])
+    expect(unread('needs-access')).toMatchObject([
+      { ruleId: 'scan-needs-access', details: ['/p/hooks.json'] }
+    ])
+    expect(unread('unreadable')).toMatchObject([
+      { ruleId: 'scan-unreadable', details: ['/p/hooks.json'] }
+    ])
+  })
+
   it('reports a settings file it could not read beside the scan’s own, once', () => {
     const unread = [
-      { project: null, source: USER_SETTINGS, status: 'invalid' as const },
+      {
+        project: null,
+        source: USER_SETTINGS,
+        status: 'invalid' as const,
+        state: 'active' as const
+      },
       {
         project: null,
         source: { kind: 'plugin' as const, plugin: 'demo@market', path: '/p/hooks.json' },
-        status: 'invalid' as const
+        status: 'invalid' as const,
+        state: 'active' as const
       }
     ]
     const over = {

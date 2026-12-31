@@ -65,6 +65,8 @@ export type PermissionNote =
   | 'allows-every-command'
   // Not `Tool` or `Tool(content)`; Claude Code skips it.
   | 'unrecognized'
+  // The files hold too many or too long rules to compare this one with every earlier rule.
+  | 'not-compared'
 
 export interface PermissionOverlap {
   list: PermissionList
@@ -81,7 +83,7 @@ export interface PermissionRuleRow {
   path: string
   scope: SettingsScope
   notes: PermissionNote[]
-  // Rules checked before this one that match the same calls, the first 20 of them.
+  // Rules checked before this one that match the same calls: 20 at most, those that overrule first.
   overlaps: PermissionOverlap[]
 }
 
@@ -99,8 +101,10 @@ export interface ConfigReport {
   permissions: PermissionRuleRow[]
 }
 
+// `unavailable`: Megatron can't find the Claude Code folder, so the user's own files are unknown.
+export type InspectionRefusal = 'needs-access' | 'missing' | 'unavailable'
 export type ConfigInspection =
-  { ok: true; report: ConfigReport } | { ok: false; reason: 'needs-access' | 'missing' }
+  { ok: true; report: ConfigReport } | { ok: false; reason: InspectionRefusal }
 
 // Names what to copy, never the text itself: main looks it up, already redacted.
 export type ConfigCopyTarget =

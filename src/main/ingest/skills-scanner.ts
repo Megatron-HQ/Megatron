@@ -100,6 +100,15 @@ function scanSkillEntry(
   }
 }
 
+// Where a project's skill is nested, always with forward slashes: `apps/web` for one in
+// apps/web/.claude/skills, and empty at the project's top level.
+export function nestedSkillFolder(projectRoot: string, sourcePath: string): string {
+  // A skill's own `.claude/skills` dir is dirname(sourcePath); its package dir is one level above
+  // that pair.
+  const packageDir = dirname(dirname(dirname(sourcePath)))
+  return relative(projectRoot, packageDir).split(sep).join('/')
+}
+
 // A nested skill whose bare name collides with another skill in the same repo is invoked
 // under Claude Code's own directory-qualified name (e.g. `apps/web:deploy`) — confirmed against
 // real transcript data (three headless invocations, see docs/skill-scanner.md), not assumed
@@ -136,16 +145,13 @@ function qualifyCollidingNestedSkillNames(
       if (preservedPaths.has(row.source_path)) continue
       if ((countsByName.get(row.name) ?? 0) < 2) continue
 
-      // A skill's own `.claude/skills` dir is dirname(source_path); its package dir is one
-      // level above that pair. Empty relative path means the top-level `.claude/skills` —
-      // that one keeps its bare name even while colliding (confirmed by probe).
-      const packageDir = dirname(dirname(dirname(row.source_path)))
-      const relFromRoot = relative(projectRoot, packageDir)
-      if (relFromRoot === '') continue
+      // The top-level `.claude/skills` keeps its bare name even while colliding (confirmed by probe).
+      const folder = nestedSkillFolder(projectRoot, row.source_path)
+      if (folder === '') continue
 
       // Always forward-slash, regardless of host OS — this has to match the literal string
       // Claude Code itself records, which is a qualified-name syntax, not a filesystem path.
-      row.name = `${relFromRoot.split(sep).join('/')}:${row.name}`
+      row.name = `${folder}:${row.name}`
     }
   }
 }
