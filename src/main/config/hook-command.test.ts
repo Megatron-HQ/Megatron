@@ -55,6 +55,38 @@ describe('describeCommand', () => {
     expect(describeCommand('prettier', undefined).scriptPath).toBeNull()
   })
 
+  it.each([
+    '[ -f /x/local.sh ] && bash /x/local.sh',
+    'test -x /x/local.sh && /x/local.sh',
+    'cp /x/a.sh /x/b.sh',
+    'python3 -m build /x/setup.py',
+    'node -e "run()" /x/out.js',
+    'bash -lc "make" /x/a.sh',
+    'bash && cat /x/a.sh',
+    'bash /x/run-hook /x/generated.sh',
+    'node /x/bin/cli /x/bundle.js',
+    'deno eval "run()" /x/a.ts',
+    'pwsh -Command "run" /x/a.ps1',
+    'perl -ne "print" /x/a.pl'
+  ])('claims no script to check for %s, which may work without it', (command) => {
+    expect(describeCommand(command, undefined).scriptPath).toBeNull()
+  })
+
+  it.each([
+    '/x/run.sh',
+    'python3.12 -u /x/run.sh',
+    '"C:\\Program Files\\nodejs\\node.exe" /x/run.sh',
+    'LEVEL=2 bash /x/run.sh fast && echo done',
+    'powershell -NoProfile -ExecutionPolicy Bypass -File /x/run.sh',
+    'bash -e /x/run.sh',
+    'bash -o pipefail /x/run.sh',
+    'python3 -E -P -W ignore /x/run.sh',
+    'node --import tsx /x/run.sh',
+    'bun run /x/run.sh'
+  ])('finds the script %s runs', (command) => {
+    expect(describeCommand(command, undefined).scriptPath).toBe('/x/run.sh')
+  })
+
   it('reads a very long command quickly', () => {
     const started = performance.now()
     for (const part of ['"', "'", 'a ', '"\\', 'a.sh ', '='])

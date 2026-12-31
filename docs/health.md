@@ -38,7 +38,9 @@ it, with the severity.
   to read.
 - Unused skills are `not-checked` when the prompt history is too short, has gaps or lacks
   transcripts. An empty list would read as "all used".
-- Hooks are `partial` when any file that can hold one couldn't be read. A mistake counts only in a hook
-  that is switched on; an event or type Megatron doesn't know is never a finding.
+- Hooks are `partial` when any file that can hold one couldn't be read, unless its plugin or skill is
+  switched off. A mistake counts only in a hook that is switched on; an event or type Megatron
+  doesn't know is never a finding. A shared hook that is off for the user is read again in each
+  project, which may turn it on.
 - When the whole Claude Code folder is unavailable, that one finding replaces every other scan
   finding: they all have the same cause.

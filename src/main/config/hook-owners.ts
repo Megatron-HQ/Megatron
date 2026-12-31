@@ -1,15 +1,39 @@
 import type Database from 'better-sqlite3'
 import { join } from 'path'
+import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import { isRecord, readJson } from '../ingest/claude-settings'
-import { createMarketplaceLookup, type MarketplaceEntry } from '../ingest/plugin-registry'
+import {
+  createMarketplaceLookup,
+  isUnreadManifest,
+  type MarketplaceEntry
+} from '../ingest/plugin-registry'
 import { claudeConfig } from '../permissions'
-import type { HookOwners } from './hook-inspector'
+import type { HookOwners, HookPluginOwner, HookSkillOwner } from './hook-inspector'
 
 interface InstallRow {
   name: string
   marketplace: string
   installPath: string
   projectPath: string | null
+}
+
+// A plugin's skill is indexed once, with no project, so its installs say where it loads. A plugin
+// synced from claude.ai has none and loads everywhere.
+function placeSkill(skill: HookSkillOwner, plugins: HookPluginOwner[]): HookSkillOwner[] {
+  if (skill.plugin === null) return [skill]
+  const places = plugins
+    .filter(
+      ({ plugin, installPath }) =>
+        plugin === skill.plugin && isWithinProjectPath(skill.folder, installPath)
+    )
+    .map(({ projectPath }) => projectPath)
+  const projects = places.filter((place) => place !== null)
+  if (projects.length === 0 || projects.length < places.length) return [skill]
+  // One folder can be recorded in several spellings.
+  const folders = projects.map(normalizeProjectPath)
+  return projects
+    .filter((_path, index) => folders.indexOf(folders[index]) === index)
+    .map((projectPath) => ({ ...skill, projectPath }))
 }
 
 // The installed plugins and skills the last Scan found: everything besides settings that can
@@ -19,9 +43,13 @@ export function listHookOwners(
   pluginsDirectory: string = claudeConfig().plugins
 ): HookOwners {
   const marketplaces = readJson(join(pluginsDirectory, 'known_marketplaces.json')).value
-  const entryOf = createMarketplaceLookup(
+  const lookUp = createMarketplaceLookup(
     isRecord(marketplaces) ? (marketplaces as Record<string, MarketplaceEntry>) : {}
   )
+  const entryOf = (marketplace: string, name: string): HookPluginOwner['entry'] => {
+    const found = lookUp(marketplace, name)
+    return found === null || isUnreadManifest(found) ? found : found.entry
+  }
   const installs = db
     .prepare(
       `SELECT name, marketplace, install_path AS installPath,
@@ -29,22 +57,18 @@ export function listHookOwners(
        FROM plugin_registry ORDER BY name, marketplace, project_path`
     )
     .all() as InstallRow[]
-  return {
-    plugins: installs.map(({ name, marketplace, installPath, projectPath }) => {
-      const found = entryOf(marketplace, name)
-      return {
-        plugin: `${name}@${marketplace}`,
-        installPath,
-        projectPath,
-        entry: found === null || found === 'unavailable' ? null : found.entry
-      }
-    }),
-    skills: db
-      .prepare(
-        `SELECT name AS skill, source_path AS folder, plugin_name AS plugin,
-                project_root AS projectPath
-         FROM skills ORDER BY name, source_path`
-      )
-      .all() as HookOwners['skills']
-  }
+  const plugins = installs.map(({ name, marketplace, installPath, projectPath }) => ({
+    plugin: `${name}@${marketplace}`,
+    installPath,
+    projectPath,
+    entry: entryOf(marketplace, name)
+  }))
+  const skills = db
+    .prepare(
+      `SELECT name AS skill, source_path AS folder, plugin_name AS plugin,
+              project_root AS projectPath
+       FROM skills ORDER BY name, source_path`
+    )
+    .all() as HookSkillOwner[]
+  return { plugins, skills: skills.flatMap((skill) => placeSkill(skill, plugins)) }
 }

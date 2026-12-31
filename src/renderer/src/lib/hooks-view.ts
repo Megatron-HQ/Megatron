@@ -1,5 +1,6 @@
 import {
   HOOK_PROBLEM_SEVERITY,
+  SWITCHED_OFF,
   type HookProblemCode,
   type HookRow,
   type HookSource,
@@ -134,7 +135,6 @@ const PROBLEM_TAGS: Record<HookProblemCode, string> = {
   'once-ignored': '“once” ignored',
   'runs-once-with-copy': 'Repeated'
 }
-const SWITCHED_OFF: readonly HookState[] = ['hooks-off', 'plugin-off', 'skill-off']
 const SEVERITIES = ['error', 'warning', 'info'] as const
 
 export interface HookTag {

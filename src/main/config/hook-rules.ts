@@ -100,9 +100,7 @@ function targetOf(handler: Record<string, unknown>): HookTarget {
 
 function matcherProblem(event: string, matcher: unknown): HookProblem | null {
   if (matcher === undefined || matcher === '*' || matcher === '') return null
-  const support = HOOK_EVENTS.get(event)
-  if (support === undefined) return null
-  if (support === 'ignores') return problem('matcher-ignored')
+  if (HOOK_EVENTS.get(event) === 'ignores') return problem('matcher-ignored')
   if (typeof matcher !== 'string') return problem('invalid-matcher')
   if ((NARROW_LIST_EVENTS.has(event) ? NARROW_NAME_LIST : NAME_LIST).test(matcher)) return null
   try {
@@ -124,7 +122,7 @@ function handlerProblems(
   else if (required === undefined) problems.push(problem('unknown-type'))
   for (const field of required ?? [])
     if (textOf(handler[field]) === null) problems.push(problem('missing-field', field))
-  if (HOOK_EVENTS.has(event) && handler.if !== undefined && !EVENTS_READING_IF.has(event))
+  if (handler.if !== undefined && !EVENTS_READING_IF.has(event))
     problems.push(problem('if-never-runs'))
   if (handler.once === true && !isSkill) problems.push(problem('once-ignored'))
   return problems
@@ -155,7 +153,7 @@ function parseHandler(
   const fields = isRecord(handler) ? handler : {}
   const isCommand = fields.type === 'command'
   const condition = textOf(fields.if)
-  const eventProblems = HOOK_EVENTS.has(event) ? [] : [problem('unknown-event')]
+  const isKnownEvent = HOOK_EVENTS.has(event)
   const found = matcherProblem(event, matcher)
   return {
     event: safeName(event),
@@ -166,17 +164,18 @@ function parseHandler(
       typeof fields.timeout === 'number' && Number.isFinite(fields.timeout) ? fields.timeout : null,
     runsInBackground:
       isCommand && event !== 'Interrupt' && (fields.async === true || fields.asyncRewake === true),
-    problems: isRecord(handler)
-      ? [
-          ...eventProblems,
-          ...(found === null ? [] : [found]),
-          ...handlerProblems(event, handler, isSkill)
-        ]
-      : [problem('malformed')],
-    identity: identityOf(event, matcherText, fields),
-    scriptPath: isCommand
-      ? describeCommand(textOf(fields.command) ?? '', fields.args).scriptPath
-      : null
+    // Nothing else is judged about an event that may be newer than this list, here or by the
+    // inspector, which needs an identity and a script path to add a problem.
+    problems: !isKnownEvent
+      ? [problem('unknown-event')]
+      : isRecord(handler)
+        ? [...(found === null ? [] : [found]), ...handlerProblems(event, handler, isSkill)]
+        : [problem('malformed')],
+    identity: isKnownEvent ? identityOf(event, matcherText, fields) : null,
+    scriptPath:
+      isKnownEvent && isCommand
+        ? describeCommand(textOf(fields.command) ?? '', fields.args).scriptPath
+        : null
   }
 }
 

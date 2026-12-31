@@ -102,6 +102,7 @@ const RULES = [
   rule('allow', 'Edit', SHARED, { notes: ['waits-for-trust'] }),
   rule('allow', 'PowerShell', USER, { notes: ['allows-every-command'] }),
   rule('allow', 'Bash(ls) x', USER, { notes: ['unrecognized'] }),
+  rule('allow', 'Bash(make *)', USER, { notes: ['not-compared'] }),
   rule(
     'allow',
     'Bash(node scripts/a-very-long-command-name.mjs --with many --different arguments --that never --seem to --end *)',
@@ -222,9 +223,9 @@ function hooksFixture(projectPath, mode) {
         })),
         turnedOffBy: LOCAL,
         unread: [
-          { source: inFile(SHARED), status: 'invalid' },
-          { source: { ...RELEASE_SKILL, skill: 'old' }, status: 'invalid' },
-          { source: { ...FORMATTER, plugin: 'other@team' }, status: 'missing' }
+          { source: inFile(SHARED), status: 'invalid', state: 'hooks-off' },
+          { source: { ...RELEASE_SKILL, skill: 'old' }, status: 'invalid', state: 'hooks-off' },
+          { source: { ...FORMATTER, plugin: 'other@team' }, status: 'missing', state: 'hooks-off' }
         ],
         complete: false
       })
@@ -238,6 +239,8 @@ function hooksFixture(projectPath, mode) {
 export function configFixture(channel, args, mode) {
   if (channel === 'projects:list')
     return PROJECTS.map((path) => ({ path, kind: 'repository', status: 'available' }))
+  // The whole Claude Code folder is gone, so no project has an answer either.
+  if (mode === 'config-unavailable') return { ok: false, reason: 'unavailable' }
   const [projectPath] = args
   if (channel === 'config:hooks') return hooksFixture(projectPath, mode)
   if (projectPath === null)

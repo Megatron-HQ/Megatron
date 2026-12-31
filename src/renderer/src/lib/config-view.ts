@@ -116,23 +116,32 @@ export function definitionState(
 export type Comparison = 'same' | 'different' | 'different-file' | 'not-set' | 'unknown'
 
 // `own` is the same setting with no project, undefined when the user's file doesn't set it.
-export function compareWithOwn(project: ConfigSetting, own: ConfigSetting | undefined): Comparison {
-  if (own === undefined) return 'not-set'
-  const values = [effectiveValue(project), effectiveValue(own)]
-  if (values.includes(null)) return 'unknown'
-  if (values.some((value) => value?.kind === 'withheld')) {
-    // Hidden values can't be compared, so only one that comes from the same files is the same.
-    const [a, b] = [project, own].map((setting) => deciding(setting).map(({ path }) => path))
-    return a.join('\n') === b.join('\n') ? 'same' : 'different-file'
-  }
-  return JSON.stringify(values[0]) === JSON.stringify(values[1]) ? 'same' : 'different'
+export function compareWithOwn(
+  project: ConfigSetting,
+  own: ConfigSetting | undefined,
+  // False when the user's file couldn't be read, so a missing setting proves nothing.
+  isOwnComplete = true
+): Comparison {
+  if (own === undefined) return isOwnComplete ? 'not-set' : 'unknown'
+  const [a, b] = [effectiveValue(project), effectiveValue(own)]
+  if (a === null || b === null) return 'unknown'
+  const isWithheld = a.kind === 'withheld' || b.kind === 'withheld'
+  if (!isWithheld && JSON.stringify(a) !== JSON.stringify(b)) return 'different'
+  if (!hidesPart(a) && !hidesPart(b)) return 'same'
+  // What isn't shown can't be compared, so only a value from the same files is the same.
+  const [from, ownFrom] = [project, own].map((setting) => deciding(setting).map(({ path }) => path))
+  return from.join('\n') === ownFrom.join('\n') ? 'same' : 'different-file'
 }
+
+const hidesPart = (display: SettingDisplay): boolean =>
+  display.kind === 'withheld' || display.kind === 'names' || display.redacted
 
 export function permissionTag({ notes, overlaps }: PermissionRuleRow): string | null {
   if (notes.includes('unrecognized')) return 'Not recognized'
   if (overlaps.some(({ extent }) => extent === 'overruled')) return 'Overruled'
   if (notes.includes('allows-every-command')) return 'Allows every command'
   if (overlaps.length > 0) return 'Partly overruled'
+  if (notes.includes('not-compared')) return 'Not compared'
   return notes.includes('waits-for-trust') ? 'Once trusted' : null
 }
 

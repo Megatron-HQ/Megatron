@@ -161,6 +161,11 @@ export function ConfigurationView({
         <Message>
           {data.reason === 'missing' ? (
             <p>This folder is no longer there.</p>
+          ) : data.reason === 'unavailable' ? (
+            <p>
+              Megatron can’t find your Claude Code folder right now, so it can’t read your{' '}
+              {isHooks ? 'hooks' : 'settings'}.
+            </p>
           ) : (
             <>
               <p>
@@ -333,6 +338,7 @@ function SettingsPanel({
             project={report.projectPath}
             columns={columns}
             own={ownSettings ? (ownSettings.get(setting.key) ?? 'not-set') : null}
+            isOwnComplete={own?.complete}
           />
         ))}
       </ul>
@@ -344,17 +350,20 @@ function SettingRow({
   setting,
   project,
   columns,
-  own
+  own,
+  isOwnComplete
 }: {
   setting: ConfigSetting
   project: string | null
   columns: string
   // Null when not comparing.
   own: ConfigSetting | 'not-set' | null
+  isOwnComplete: boolean | undefined
 }): React.JSX.Element {
   const { result, definitions } = setting
   const summary = settingSummary(setting)
-  const comparison = own && compareWithOwn(setting, own === 'not-set' ? undefined : own)
+  const comparison =
+    own && compareWithOwn(setting, own === 'not-set' ? undefined : own, isOwnComplete)
   const ownValue = own && own !== 'not-set' ? effectiveValue(own) : null
   const ownText = comparison && (COMPARISONS[comparison] ?? (ownValue && displayText(ownValue)))
   return (
@@ -527,6 +536,9 @@ function PermissionRow({
           This names no command, so it allows every one that no deny or ask rule matches. Check that
           you meant it.
         </p>
+      )}
+      {row.notes.includes('not-compared') && (
+        <p>There are too many rules here, or too long ones, to compare this with each of them.</p>
       )}
       {row.notes.includes('waits-for-trust') && <p>{SETTING_NOTES['waits-for-trust']}</p>}
       {row.overlaps.length > 0 && (

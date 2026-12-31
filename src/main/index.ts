@@ -1015,13 +1015,15 @@ app.whenReady().then(() => {
     })
   })
 
+  // Without the Claude Code folder its files read as missing, which would claim they set nothing.
+  const folderUnavailable = { ok: false, reason: 'unavailable' } as const
   // Reads only `.claude/settings.json` and `settings.local.json` of a granted folder.
   secureIpc.handle(IPC_CHANNELS.inspectConfig, (_event, projectPath: string | null) =>
-    inspectConfig(projectPath)
+    claudeFolder.paused() ? folderUnavailable : inspectConfig(projectPath)
   )
   // Also reads the hooks files of installed plugins and the frontmatter of indexed skills.
   secureIpc.handle(IPC_CHANNELS.inspectHooks, (_event, projectPath: string | null) =>
-    inspectHooks(projectPath, listHookOwners(getDb()))
+    claudeFolder.paused() ? folderUnavailable : inspectHooks(projectPath, listHookOwners(getDb()))
   )
   secureIpc.handle(
     IPC_CHANNELS.revealConfigSource,

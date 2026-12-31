@@ -159,9 +159,14 @@ their contents can hold credentials.
 - **Permission overlaps are facts about the text of two rules**, never a verdict that a rule is
   unsafe. Claude Code checks deny, then ask, then allow, across all files, and a more specific rule
   gains nothing. Only shell patterns are compared closely enough to say one overrules another.
+  A cloned repository can bring rules built to be slow, so one report compares a limited amount and
+  marks the rest `not-compared`.
 - **Nothing leaves the main process unredacted.** Environment values, commands, hooks and marketplace
   entries are never sent, only that they are set. Other text goes through `redact.ts`, which hides a
-  word when in doubt. An unlisted key shows its name only.
+  word when in doubt. An unlisted key shows its name only. A comparison with the user's own value
+  says "same" for text with a hidden part, or for names alone, only when both come from one file.
+- **A missing Claude Code folder is `unavailable`,** never an empty report: its files would read as
+  missing, which claims they set nothing.
 - **The window never supplies the text or file to act on.** Copy and Reveal file name a setting, rule
   or path, and the main process looks it up in a fresh report, so only redacted text reaches the
   clipboard and only that project's own settings files can be shown.
@@ -179,6 +184,10 @@ hooks themselves are read when asked and never stored, because a command can hol
   until the folder is trusted, which the inspector doesn't check. A skill's hooks are `after-skill`:
   they register once the skill is used. An unread file that could decide, or an HTTP allowlist, makes
   the state `unknown`.
+- **A plugin's skill loads where its plugin is installed.** Its index row has no project, so
+  `hook-owners.ts` takes the projects from the installs that share its folder.
+- **A script is `missing` only if the command certainly runs it:** the program itself, or the first
+  file an interpreter is given, with nothing but flags before it. `[ -f x.sh ]` names a file that needn't exist.
 - **An unfamiliar event or handler type is not an error.** The lists in `hook-rules.ts` come from the
   hooks reference (2026-12-30) and will fall behind Claude Code.
 - **Only the program and script name of a command are sent**, with a flag that more is hidden. An HTTP

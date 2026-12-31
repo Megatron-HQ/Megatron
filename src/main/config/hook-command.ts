@@ -4,7 +4,8 @@ export interface CommandSummary {
   program: string
   script: string | null
   hidesMore: boolean
-  // The script as the command writes it, for checking that it exists. Never sent to the window.
+  // The script the command certainly runs, as written, for checking that it exists. Never sent to
+  // the window.
   scriptPath: string | null
 }
 
@@ -14,6 +15,35 @@ const WORDS = /(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+/g
 const QUOTES = /"((?:\\.|[^"\\])*)"|'([^']*)'/g
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
 const SCRIPT_FILE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|mts|rb|pl|php|ps1|bat|cmd)$/i
+
+interface Interpreter {
+  name: RegExp
+  // The code comes from the command line or a module, so a file after it is only an argument.
+  runsNoFile: RegExp
+  // The next word belongs to the flag.
+  takesValue: RegExp
+}
+const NONE = /(?!)/
+const INTERPRETERS: readonly Interpreter[] = [
+  {
+    name: /^(?:sh|bash|dash|zsh|ksh|fish)$/i,
+    runsNoFile: /^-[a-z]*[cs][a-z]*$/,
+    takesValue: /^-[oO]$/
+  },
+  { name: /^python[\d.]*$/i, runsNoFile: /^-[a-zA-Z]*[cm]$/, takesValue: /^-[WX]$/ },
+  {
+    name: /^(?:node|bun|deno)$/i,
+    runsNoFile: /^(?:-e|-p|-pe|--eval|--print)$/,
+    takesValue: /^(?:-r|-C|--require|--import|--loader|--conditions|--env-file)$/
+  },
+  { name: /^(?:ruby|perl)$/i, runsNoFile: /^-[a-zA-Z]*[eE]$/, takesValue: NONE },
+  { name: /^php$/i, runsNoFile: /^-[rBRE]$/, takesValue: /^-[cd]$/ },
+  {
+    name: /^(?:pwsh|powershell)$/i,
+    runsNoFile: /^-(?:c|com[a-z]*|e|ec|enc[a-z]*)$/i,
+    takesValue: /^-(?:ep|ex[a-z]*|w|windowstyle|inputformat|outputformat|version)$/i
+  }
+]
 
 // A quoted word can be a whole command line, or an assignment, rather than one file.
 const NOT_A_FILE_NAME = /[\s;&|<>()=`'"]/
@@ -27,6 +57,21 @@ function isScript(word: string, previous: string): boolean {
   if (word.startsWith('-') || word.includes('://') || !SCRIPT_FILE.test(word)) return false
   if (NOT_A_FILE_NAME.test(fileName(word))) return false
   return !redactText(`${previous} ${fileName(word)}`).redacted
+}
+
+// Whether a script after the words `before` is certainly the one that runs. Other programs can name
+// a file that needn't exist: `[ -f x.sh ]`, `cp a.sh b.sh`. After a word that isn't a flag, so can
+// an interpreter: `node cli out.js`.
+function runsScript(program: string, before: string[]): boolean {
+  const name = program.replace(/\.exe$/i, '')
+  const interpreter = INTERPRETERS.find((known) => known.name.test(name))
+  if (interpreter === undefined) return false
+  const { runsNoFile, takesValue } = interpreter
+  return before.every((word, index) => {
+    if (word.startsWith('-')) return !runsNoFile.test(word)
+    if (index === 0) return word === 'run' && /^(?:bun|deno)$/i.test(name)
+    return takesValue.test(before[index - 1])
+  })
 }
 
 // Hook commands hold tokens in arguments, variables and addresses, so only the program and the
@@ -44,14 +89,15 @@ export function describeCommand(command: string, args: unknown): CommandSummary 
   const scriptIndex = isScript(program, '')
     ? -1
     : rest.findIndex((word, index) => isScript(word, rest[index - 1] ?? ''))
-  const scriptPath = scriptIndex >= 0 ? rest[scriptIndex] : isScript(program, '') ? program : null
+  const script = scriptIndex >= 0 ? rest[scriptIndex] : isScript(program, '') ? program : null
   const programName = fileName(program)
+  const isRun = scriptIndex === -1 || runsScript(programName, rest.slice(0, scriptIndex))
   const isProgramHidden = programName === '' || NOT_A_FILE_NAME.test(programName)
   return {
     program: isProgramHidden ? HIDDEN : safeName(programName),
-    script: scriptPath === null ? null : safeName(fileName(scriptPath)),
+    script: script === null ? null : safeName(fileName(script)),
     hidesMore:
       isProgramHidden || rest.length > (scriptIndex >= 0 ? 1 : 0) || command.length > MAX_READ,
-    scriptPath
+    scriptPath: isRun ? script : null
   }
 }

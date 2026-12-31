@@ -129,6 +129,33 @@ describe('compareWithOwn', () => {
     expect(compareWithOwn(inEffect(value('a')), inEffect(value('a')))).toBe('same')
     expect(compareWithOwn(inEffect(value('a')), inEffect(value('b')))).toBe('different')
     expect(compareWithOwn(inEffect(value('a')), undefined)).toBe('not-set')
+    // The file that would say so couldn't be read.
+    expect(compareWithOwn(inEffect(value('a')), undefined, false)).toBe('unknown')
+  })
+
+  it.each<[string, SettingDisplay]>([
+    ['names without their values', { kind: 'names', names: ['Stop'] }],
+    ['a value with a hidden part', { kind: 'value', text: 'https://a/…', redacted: true }],
+    ['a list with a hidden part', { kind: 'list', items: ['x …'], redacted: true }]
+  ])('does not call %s the same unless one file sets both', (_case, display) => {
+    const own = inEffect(display)
+    const project = setting(
+      { state: 'in-effect', from: ['/project', '/user'] },
+      definition('/project', display),
+      definition('/user', display)
+    )
+    expect(compareWithOwn(project, own)).toBe('different-file')
+    expect(compareWithOwn(own, own)).toBe('same')
+    expect(compareWithOwn(inEffect(value('b')), own)).toBe('different')
+  })
+
+  it('does not call a shortened value from another file the same', () => {
+    const shown: SettingDisplay = { kind: 'value', text: 'https://a/…', redacted: true }
+    const project = setting(
+      { state: 'in-effect', from: ['/project'] },
+      definition('/project', shown)
+    )
+    expect(compareWithOwn(project, inEffect(shown))).toBe('different-file')
   })
 
   it('does not call two hidden values the same, nor one it cannot decide', () => {
@@ -183,6 +210,7 @@ describe('permissionTag', () => {
       'Allows every command'
     )
     expect(permissionTag(rule({ overlaps: [overlap('possible')] }))).toBe('Partly overruled')
+    expect(permissionTag(rule({ notes: ['waits-for-trust', 'not-compared'] }))).toBe('Not compared')
     expect(permissionTag(rule({ notes: ['waits-for-trust'] }))).toBe('Once trusted')
   })
 })

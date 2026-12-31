@@ -11,9 +11,9 @@ import {
 import {
   describeHookProblem,
   HOOK_PROBLEM_SEVERITY,
+  SWITCHED_OFF,
   type HookProblemCode,
-  type HookSource,
-  type HookState
+  type HookSource
 } from '../../shared/hook-inspector'
 import type { InventorySkillRow, LintFindingRow, PluginRow, ScanIssue } from '../../shared/ipc'
 import {
@@ -357,7 +357,6 @@ const HOOK_RULES: Partial<Record<HookProblemCode, RuleId>> = {
   'if-never-runs': 'hook-never-runs',
   'script-missing': 'hook-script-missing'
 }
-const SWITCHED_OFF: readonly HookState[] = ['hooks-off', 'plugin-off', 'skill-off']
 
 function hookOwner(
   source: HookSource,
@@ -393,7 +392,8 @@ function hookObservations({ hooks: read }: HealthInput, checked: Checked): Obser
   ): Observation => ({
     ruleId,
     severity,
-    subject: [source.path],
+    // One marketplace file can declare the hooks of several plugins.
+    subject: source.kind === 'plugin' ? [source.path, source.plugin] : [source.path],
     detail,
     resource: null,
     ...hookOwner(source, project),
@@ -410,10 +410,15 @@ function hookObservations({ hooks: read }: HealthInput, checked: Checked): Obser
       return [observe(rule, HOOK_PROBLEM_SEVERITY[problem.code], project, hook.source, detail)]
     })
   })
-  const unreadable = read.unread.flatMap(({ project, source, status }): Observation[] => {
-    if (source.kind === 'plugin')
+  const unreadable = read.unread.flatMap(({ project, source, status, state }): Observation[] => {
+    if (SWITCHED_OFF.includes(state)) return []
+    if (source.kind === 'plugin' && status === 'needs-access')
+      return [scanObservation('scan-needs-access', 'info', source.path, read.readAt, 'partial')]
+    // Reinstalling helps a file that is broken or gone, not one the computer won't open.
+    if (source.kind === 'plugin' && status !== 'unreadable')
       return [observe('hook-file-unreadable', 'warning', project, source, source.path)]
-    // Folders without access are the scan's finding, and broken frontmatter is the skill linter's.
+    // Project folders without access are the scan's finding, and broken frontmatter is the skill
+    // linter's.
     if (source.kind === 'skill' || status === 'needs-access') return []
     return [scanObservation('scan-unreadable', 'warning', source.path, read.readAt, 'partial')]
   })
