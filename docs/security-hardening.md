@@ -199,6 +199,8 @@ inside the folder. The scan worker runs it too, over recorded folders no grant c
 above, and Claude app chat folders, excluded), so a folder proven gone (`ENOENT`, `ENOTDIR`, or now
 a file) leaves the folder suggestions. Only that one bit reaches the renderer, as a `missing`
 status on a path it already has from Claude Code's records; any other error counts as not gone.
+The agents scan asks the same of a granted folder it can't read, and of the folder around it, to tell
+an unplugged drive from a deleted folder.
 It runs in the worker because a stat on an unreachable network share blocks until the OS gives
 up. macOS TCC does not prompt for it: a fresh, consentless app `stat`ed folders inside
 `~/Documents`, `~/Desktop` and `~/Downloads` with no prompt, while listing `~/Documents` prompted

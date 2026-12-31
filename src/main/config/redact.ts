@@ -9,7 +9,7 @@ export interface RedactedText {
   redacted: boolean
 }
 
-const HIDDEN = '…'
+export const HIDDEN = '…'
 const MAX_TEXT = 300
 // Read past what is shown, so a credential cut in two is still recognized, and no further: the
 // patterns below take quadratic time on text built to be slow.

@@ -453,7 +453,9 @@ export function readAllowedDirectoryEntries(
   try {
     const canonical = realpathSync(dirPath)
     if (!isCanonicalAllowed(dirPath, canonical))
-      return { entries: [], status: 'unavailable', unapprovedTarget: canonical }
+      return statSync(canonical).isDirectory()
+        ? { entries: [], status: 'unavailable', unapprovedTarget: canonical }
+        : { entries: [], status: 'missing' }
     const directory = opendirSync(canonical)
     const entries: AllowedDirectoryEntry[] = []
     const sorted = (): AllowedDirectoryEntry[] =>

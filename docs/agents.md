@@ -50,12 +50,14 @@ names the agents it loaded, and `--debug-file` says why it left a file out.
   and a plugin's name carries the plugin's. Two files with one name in one folder are: one loads, and
   Claude Code doesn't say which. Precedence is worked out when asked, never stored.
 - **Only names are kept of settings without a column of their own.** `hooks` and `mcpServers` can hold
-  credentials, and a setting Claude Code adds later could too. A tool rule goes through `redact.ts`.
+  credentials, and a setting Claude Code adds later could too. A tool rule goes through `redact.ts`, and
+  what follows a rule whose parentheses can't be followed is dropped.
   The instructions are never stored.
 - **An unfamiliar setting is never called a mistake.** The list would fall behind Claude Code.
 - **Rows survive only what couldn't be read.** A file or folder that fails to read, or a project a
   cut-short walk didn't reach, or one on a drive that is offline, keeps its last rows and makes the
-  scan partial. A deleted, hidden, revoked or refused one loses them at once.
+  scan partial. A deleted, hidden, revoked or refused one loses them at once. A granted folder that is
+  missing counts as deleted while the folder around it is still there.
 - **A linked folder or file inside `agents/` needs its target allowed,** and is otherwise reported,
   even in the user's own folder. Only `~/.claude/agents` itself may point anywhere. This is stricter
   than for a skill, where each top-level entry may (`docs/security-hardening.md`). Revisit if people

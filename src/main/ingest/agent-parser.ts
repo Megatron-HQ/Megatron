@@ -1,6 +1,6 @@
 import { FrontmatterLimitError, parseBoundedFrontmatter } from '../../shared/frontmatter'
 import type { AgentProblem, AgentStatus } from '../../shared/ipc'
-import { redactRule } from '../config/redact'
+import { HIDDEN, redactRule } from '../config/redact'
 import { extractFrontmatterBlock } from './skill-parser'
 
 // Reads an agent file the way Claude Code does: docs/agents.md, How a file is read.
@@ -35,6 +35,8 @@ const MAX_FIELDS = 64
 const SETTING_LINE = /^([a-zA-Z_-]+):[ \t]+(.+)$/
 // YAML lets a whole map stand as a key, and its text could hold a value.
 const SETTING_NAME = /^[\w.-]{1,100}$/
+// A tool's name, or a rule closed by its last character.
+const TOOL_RULE = /^[A-Za-z_*][\w.*:-]*(?:\([\s\S]*\))?$/
 const NEEDS_QUOTES = /[{}[\]*&#!|>%@`]|: /
 
 function isQuoted(value: string): boolean {
@@ -97,37 +99,49 @@ function splitList(value: string, separator: RegExp): string[] {
   const items: string[] = []
   let depth = 0
   let start = 0
-  for (let index = 0; index < value.length && items.length < MAX_LIST_ITEMS; index++) {
+  for (let index = 0; index <= value.length && items.length < MAX_LIST_ITEMS; index++) {
     const character = value[index]
     if (character === '(') depth++
     else if (character === ')') depth = Math.max(0, depth - 1)
-    else if (depth === 0 && separator.test(character)) {
-      items.push(value.slice(start, index))
+    else if (index === value.length || (depth === 0 && separator.test(character))) {
+      const item = value.slice(start, index).trim()
+      if (item !== '') items.push(item)
       start = index + 1
     }
   }
-  return [...items, value.slice(start)]
-}
-
-function list(value: unknown, separator: RegExp): string[] {
-  const written = Array.isArray(value) ? value.slice(0, MAX_LIST_ITEMS) : [value]
-  return written
-    .flatMap((item) => (typeof item === 'string' ? splitList(item, separator) : []))
-    .map((item) => item.trim())
-    .filter((item) => item !== '')
-    .slice(0, MAX_LIST_ITEMS)
+  return items
 }
 
 // The repair above turns a flow list into text, and Claude Code still reads it as a list.
-const withoutBrackets = (value: unknown): unknown =>
-  typeof value === 'string' ? value.replace(/^\s*\[([\s\S]*)\]\s*$/, '$1') : value
+function written(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value.slice(0, MAX_LIST_ITEMS)
+  if (typeof value !== 'string' || !/^\s*\[[\s\S]*\]\s*$/.test(value)) return [value]
+  try {
+    const list = parseBoundedFrontmatter(value)
+    return Array.isArray(list) ? list.slice(0, MAX_LIST_ITEMS) : [value]
+  } catch {
+    return [value.trim().slice(1, -1)]
+  }
+}
+
+// A parenthesis inside a quoted argument looks like the end of its rule, which leaves the rest of
+// the command as loose words that no longer show which one is a password. So nothing is kept from
+// the first word that isn't a tool or a whole rule.
+function wholeRules(items: string[]): string[] {
+  const broken = items.findIndex((item) => !TOOL_RULE.test(item))
+  if (broken < 0) return items
+  const tool = /^([A-Za-z_][\w.:-]*)\(/.exec(items[broken])?.[1]
+  return [...items.slice(0, broken), tool === undefined ? HIDDEN : `${tool}(${HIDDEN})`]
+}
 
 // Null when nothing is declared. A setting left empty is a list of nothing, which Claude Code takes
 // at its word: `tools:` alone leaves an agent without any tool.
 function toolRules(value: unknown): string[] | null {
   if (value === undefined) return null
   return (
-    list(withoutBrackets(value), /[\s,]/)
+    written(value)
+      .flatMap((item) => (typeof item === 'string' ? wholeRules(splitList(item, /[\s,]/)) : []))
+      .slice(0, MAX_LIST_ITEMS)
       // Before shortening: a rule cut in half no longer shows which of its words is a password.
       .map((rule) => redactRule(rule).text.slice(0, MAX_VALUE_CHARS))
   )
@@ -140,7 +154,10 @@ function allowedTools(value: unknown): string[] | null {
 
 function skillNames(value: unknown): string[] | null {
   if (value === undefined) return null
-  return list(withoutBrackets(value), /,/).map((name) => name.slice(0, MAX_VALUE_CHARS))
+  return written(value)
+    .flatMap((item) => (typeof item === 'string' ? splitList(item, /,/) : []))
+    .slice(0, MAX_LIST_ITEMS)
+    .map((name) => name.slice(0, MAX_VALUE_CHARS))
 }
 
 function definition(

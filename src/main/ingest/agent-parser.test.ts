@@ -111,6 +111,8 @@ describe('what an agent file declares', () => {
     ['tools: Read Bash(git log:*), Edit', ['Read', 'Bash(git log:*)', 'Edit']],
     ['tools:\n  - Read Grep', ['Read', 'Grep']],
     ['color: a: b\ntools: [Read, Grep]', ['Read', 'Grep']],
+    ['color: a: b\ntools: ["Read", \'Grep\']', ['Read', 'Grep']],
+    ['color: a: b\ntools: ["*"]', null],
     ['tools:', []],
     ['tools: ""', []],
     ['tools: 5', []],
@@ -127,6 +129,31 @@ describe('what an agent file declares', () => {
     )
     expect(agent?.tools?.[0]).toContain('mysql')
     expect(JSON.stringify(agent)).not.toContain('hunter2')
+  })
+
+  it.each([
+    'Bash(echo ":)" && deploy --token hunter2)',
+    'Bash(echo :) hunter2)',
+    'Bash(echo :) TOKEN=hunter2 deploy)',
+    'Bash(deploy --token hunter2'
+  ])('hides what follows a rule whose parentheses it cannot follow: %s', (rule) => {
+    const agent = parseAgentFile(
+      file('name: a', 'description: ok', 'tools:', `  - ${JSON.stringify(rule)}`, '  - Read')
+    )
+    expect(agent?.tools).toContain('Read')
+    expect(JSON.stringify(agent)).not.toContain('hunter2')
+  })
+
+  it('keeps each of many tools written with a comma and a space', () => {
+    const tools = Array.from({ length: 80 }, (_, index) => `mcp__x__${index}`)
+    const agent = parseAgentFile(file('name: a', 'description: ok', `tools: ${tools.join(', ')}`))
+    expect(agent?.tools).toEqual(tools)
+  })
+
+  it('drops what is past its limit rather than joining it into one tool', () => {
+    const tools = Array.from({ length: 150 }, (_, index) => `T${index}`)
+    const agent = parseAgentFile(file('name: a', 'description: ok', `tools: ${tools.join(', ')}`))
+    expect(agent?.tools).toEqual(tools.slice(0, 100))
   })
 
   it('takes only a plain word for a setting’s name', () => {

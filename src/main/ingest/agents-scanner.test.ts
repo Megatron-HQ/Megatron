@@ -199,6 +199,24 @@ describe('links', () => {
     expect(listAgents(db).map((row) => row.source_path)).toEqual([real])
   })
 
+  it('prefers a folder’s own path over a link met earlier in another folder', () => {
+    const real = agent(join(config, 'agents', 'zone', 'a.md'), 'a')
+    linkFolder(join(config, 'agents', 'zone'), join(config, 'agents', 'alpha', 'shared'))
+    scan()
+    expect(listAgents(db).map((row) => row.source_path)).toEqual([real])
+  })
+
+  it('ignores a link to a file that is not an agent', (context) => {
+    agent(join(config, 'agents', 'a.md'), 'a')
+    writeFileSync(join(root, 'LICENSE'), 'text')
+    try {
+      symlinkSync(join(root, 'LICENSE'), join(config, 'agents', 'LICENSE'), 'file')
+    } catch {
+      context.skip() // Windows without the right to create file links.
+    }
+    expect(scan().status).toBe('complete')
+  })
+
   it('lists a file once when a file link beside it leads to it', (context) => {
     const real = agent(join(config, 'agents', 'z.md'), 'a')
     try {
@@ -269,14 +287,27 @@ describe('scanning again', () => {
     expect(names()).toEqual(['a', 'b'])
   })
 
-  it('keeps the agents of a granted folder that is offline', () => {
+  it('keeps the agents of a granted folder whose drive is offline, and names the folder', () => {
+    const drive = join(root, 'drive')
+    const folder = join(drive, 'work')
+    agent(join(folder, '.claude', 'agents', 'a.md'), 'a')
+    grantPath(folder)
+    scan()
+    renameSync(drive, join(root, 'unplugged'))
+    const result = scan()
+    expect(result.status).toBe('partial')
+    expect(result.issues).toEqual([{ code: 'source_unavailable', path: folder }])
+    expect(names()).toEqual(['a'])
+    renameSync(join(root, 'unplugged'), drive)
+    expect(scan().status).toBe('complete')
+  })
+
+  it('drops the agents of a granted folder the user deleted', () => {
     agent(join(repo, '.claude', 'agents', 'a.md'), 'a')
     scan()
-    renameSync(join(root, 'work'), join(root, 'unplugged'))
-    expect(scan().status).toBe('partial')
-    expect(names()).toEqual(['a'])
-    renameSync(join(root, 'unplugged'), join(root, 'work'))
+    rmSync(join(root, 'work'), { recursive: true })
     expect(scan().status).toBe('complete')
+    expect(names()).toEqual([])
   })
 
   it('leaves user and project agents alone when no plugin is installed', () => {
@@ -309,6 +340,20 @@ describe('scanning again', () => {
     agent(join(config, 'agents', 'b.md'), 'b')
     expect(scanAgents(db, { discovery: null, hiddenProjects: [] }).status).toBe('partial')
     expect(names()).toEqual(['a', 'b'])
+  })
+
+  it('stops walking a tree with too many folders', () => {
+    for (let index = 0; index < 20; index++)
+      mkdirSync(join(config, 'agents', `f${index}`), { recursive: true })
+    const onStep = vi.fn()
+    const result = scanAgents(db, {
+      discovery: discoverProjects(),
+      hiddenProjects: [],
+      limits: { ...AGENT_WALK_LIMITS, maxFolders: 5 },
+      onStep
+    })
+    expect(result.issues).toEqual([{ code: 'scan_limit', path: join(config, 'agents') }])
+    expect(onStep.mock.calls.length).toBeLessThan(10)
   })
 
   it('stops at its limits, reports that, and keeps the rows it did not reach', () => {
