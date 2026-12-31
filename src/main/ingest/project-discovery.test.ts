@@ -9,7 +9,7 @@ import {
   writeFileSync
 } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as permissions from '../permissions'
 import { grantPath, resetGrantedPaths, revokePath } from '../permissions'
@@ -405,6 +405,45 @@ describe('project discovery continuity', () => {
     expect(discoverProjects([root], malformed).projects).toEqual([
       { path: root, kind: 'folder', status: 'available' }
     ])
+  })
+
+  it('lists a folder whose only Claude Code content is agents', () => {
+    const plain = join(root, 'plain')
+    const nested = join(root, 'repo', 'vendored')
+    for (const folder of [plain, nested])
+      mkdirSync(join(folder, '.claude', 'agents'), { recursive: true })
+    for (const folder of [dirname(nested), nested]) mkdirSync(join(folder, '.git'))
+    for (const folder of [dirname(nested), nested])
+      writeFileSync(join(folder, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+    const { projects, agentRoots } = discoverProjects([root])
+    expect(projects.filter(({ kind }) => kind === 'repository').map(({ path }) => path)).toEqual([
+      plain,
+      dirname(nested),
+      nested
+    ])
+    expect(agentRoots).toContainEqual({ dir: join(plain, '.claude', 'agents'), projectRoot: plain })
+  })
+
+  it('names an agents folder by its project’s real path when a link led there', () => {
+    const real = join(root, 'z-real', 'app')
+    mkdirSync(join(real, '.claude', 'agents'), { recursive: true })
+    symlinkSync(real, join(root, 'a-link'), 'junction')
+    expect(discoverProjects([root]).agentRoots).toEqual([
+      { dir: join(real, '.claude', 'agents'), projectRoot: real }
+    ])
+  })
+
+  it('leaves the folders inside one that holds only agents on their own', () => {
+    const work = join(root, 'work')
+    const site = join(work, 'site')
+    mkdirSync(join(work, '.claude', 'agents'), { recursive: true })
+    mkdirSync(join(site, '.claude'), { recursive: true })
+    writeFileSync(join(site, '.claude', 'settings.json'), '{}')
+    expect(
+      discoverProjects([root])
+        .projects.filter(({ kind }) => kind === 'repository')
+        .map(({ path }) => path)
+    ).toEqual([work, site])
   })
 
   it('keeps nested Claude packages within their unversioned owning project', () => {

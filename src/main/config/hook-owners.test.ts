@@ -30,6 +30,19 @@ function addInstall(name: string, marketplace: string, projectPath: string): voi
      VALUES (?, ?, '1.0.0', ?, ?, '2026-12-30T00:00:00Z', ?)`
   ).run(name, marketplace, projectPath === '' ? 'user' : 'project', join(root, name), projectPath)
 }
+function addAgent(name: string, scope: string, status: string, fields: string[]): void {
+  db.prepare(
+    `INSERT INTO agents (scope, source_path, project_path, name, status, fields)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    scope,
+    join(root, `${name}.md`),
+    scope === 'project' ? join(root, 'repo') : null,
+    name,
+    status,
+    JSON.stringify(fields)
+  )
+}
 function addSkill(name: string, type: string, plugin: string | null, project: string | null): void {
   db.prepare(
     `INSERT INTO skills (name, source_type, source_path, plugin_name, project_root, last_scanned_at)
@@ -77,7 +90,8 @@ it('lists every installed plugin with its marketplace entry, and every skill', (
         projectPath: join(root, 'repo')
       },
       { skill: 'tidy', folder: join(root, 'tidy'), plugin: 'format@team', projectPath: null }
-    ]
+    ],
+    agents: []
   })
 })
 
@@ -148,4 +162,22 @@ it('still lists plugins when the marketplace list is missing or broken', () => {
   expect(listHookOwners(db, root).plugins).toHaveLength(1)
   writeFileSync(join(root, 'known_marketplaces.json'), '{ broken')
   expect(listHookOwners(db, root).plugins[0].entry).toBeNull()
+})
+
+it('lists the agents Claude Code loads, but no plugin’s, whose hooks it ignores', () => {
+  addAgent('review', 'project', 'loaded', ['name', 'hooks'])
+  addAgent('plain', 'user', 'loaded', ['name'])
+  addAgent('huge', 'user', 'unknown', [])
+  addAgent('torn', 'user', 'skipped', ['hooks'])
+  addAgent('helper', 'plugin', 'loaded', ['hooks'])
+  expect(listHookOwners(db, root).agents).toEqual([
+    { agent: 'huge', path: join(root, 'huge.md'), projectPath: null, mayHaveHooks: true },
+    { agent: 'plain', path: join(root, 'plain.md'), projectPath: null, mayHaveHooks: false },
+    {
+      agent: 'review',
+      path: join(root, 'review.md'),
+      projectPath: join(root, 'repo'),
+      mayHaveHooks: true
+    }
+  ])
 })

@@ -10,8 +10,10 @@ export type HealthTarget =
   | { kind: 'settings'; pane: SettingsPane }
   // The Hooks panel in Configuration. Null project: the user's own settings.
   | { kind: 'hooks'; project: string | null }
+  // Shown in its folder, until agents have a screen (#129).
+  | { kind: 'agent-file'; path: string }
 
-export type HealthSourceName = 'skills' | 'plugins' | 'mcp' | 'hooks' | 'unused-skills'
+export type HealthSourceName = 'skills' | 'agents' | 'plugins' | 'mcp' | 'hooks' | 'unused-skills'
 // partial: read, but something in it could not be. not-checked: nothing can be said from it.
 export type HealthSourceState = 'checked' | 'partial' | 'not-checked'
 export interface HealthSource {

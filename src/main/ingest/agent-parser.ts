@@ -190,6 +190,14 @@ function definition(
   }
 }
 
+// The hooks an agent declares. Their values reach only the hooks inspector, which hides credentials.
+export function readAgentHooks(content: string): { readable: boolean; hooks: unknown } {
+  const settings = readSettings(content)
+  return settings.state === 'read'
+    ? { readable: true, hooks: settings.values.hooks }
+    : { readable: settings.state === 'none', hooks: undefined }
+}
+
 function nameProblem(name: string): AgentProblem | null {
   return name.startsWith('-') || name.includes(':') || name.length > MAX_AGENT_NAME_CHARS
     ? 'invalid-name'

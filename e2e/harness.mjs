@@ -293,6 +293,11 @@ class Session {
     await this.scansSettled()
   }
 
+  // What was opened outside the app since the last call; quit() fails on any left unread.
+  externalOpens() {
+    return this.app.evaluate(() => globalThis.megatronE2eObserved.externalOpens.splice(0))
+  }
+
   // The scripts of the terminals opened since the last call; quit() fails on any left unread.
   takeTerminals() {
     return this.app.evaluate(() => globalThis.megatronE2eObserved.terminals.splice(0))

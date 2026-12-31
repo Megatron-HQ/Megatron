@@ -3,7 +3,6 @@ import { DisclosureRow, FileActions } from '@/components/ConfigurationParts'
 import { SegmentedControl } from '@/components/SegmentedControl'
 import { TextLink } from '@/components/TextLink'
 import { Badge } from '@/components/ui/badge'
-import { SOURCE_STATUS } from '@/lib/config-view'
 import {
   fromSource,
   groupByEvent,
@@ -15,6 +14,7 @@ import {
   sourceName,
   STATE_REASONS,
   targetText,
+  unreadLabel,
   type HookSourceFilter
 } from '@/lib/hooks-view'
 import { cn } from '@/lib/utils'
@@ -58,8 +58,8 @@ export function HooksPanel({
   return (
     <>
       <section aria-label="About these hooks" className="border-b border-border px-4 py-3">
-        <div className="flex items-start justify-between gap-4">
-          <p className="text-[13px] text-muted-foreground">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <p className="min-w-0 flex-1 basis-80 text-[13px] text-muted-foreground">
             Commands Claude Code runs by itself during a session. Hooks from every source add up.
             Arguments are hidden because they can hold credentials.
           </p>
@@ -100,9 +100,7 @@ export function HooksPanel({
                     {source.path}
                   </span>
                   <span className="ml-auto shrink-0 text-xs text-warning">
-                    {status === 'invalid' && source.kind === 'skill'
-                      ? 'Not valid YAML'
-                      : SOURCE_STATUS[status]}
+                    {unreadLabel({ source, status })}
                   </span>
                   {status === 'needs-access' ? (
                     <TextLink onClick={onManageFolders} className="shrink-0 text-[11px]">
@@ -119,8 +117,8 @@ export function HooksPanel({
           </div>
         )}
         <p className="mt-2 text-xs text-muted-foreground">
-          Not shown: organization-managed hooks, and hooks in subagents or in plugins synced from
-          claude.ai. Claude Code also waits until you trust a folder before it runs any.
+          Not shown: organization-managed hooks, and hooks in plugins synced from claude.ai. Claude
+          Code also waits until you trust a folder before it runs any.
         </p>
       </section>
       {report.hooks.length === 0 ? (

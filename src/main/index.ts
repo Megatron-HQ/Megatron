@@ -58,7 +58,7 @@ import { createSupportReport } from './support-report-service'
 import { createProblemLog } from './problem-log'
 import { createScanRecord } from './scan-record'
 import { probeClaudeCli } from './claude-probe'
-import { deleteUnreadableAgents, listAgents } from './db/agents'
+import { deleteUnreadableAgents, isAgentFile, listAgents } from './db/agents'
 import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
 import { usageProjectCatalog, usageSessionPaths, readClaudeAppChats } from './usage-projects'
@@ -98,6 +98,7 @@ import {
 } from './db/queries'
 import {
   allowedLinkTargetSync,
+  allowedStatSync,
   canonicalGrantPath,
   claudeConfig,
   getGrantedPaths,
@@ -1054,6 +1055,11 @@ app.whenReady().then(() => {
   secureIpc.handle(IPC_CHANNELS.restoreHealthFinding, (_event, id: string) => health.restore(id))
 
   secureIpc.handle(IPC_CHANNELS.listAgents, () => listAgents(getDb()))
+  secureIpc.handle(IPC_CHANNELS.revealAgent, (_event, path: string) => {
+    if (!isAgentFile(getDb(), path) || allowedStatSync(path) === null) return false
+    shell.showItemInFolder(path)
+    return true
+  })
   secureIpc.handle(IPC_CHANNELS.listPlugins, () => listPlugins(getDb()))
 
   secureIpc.handle(IPC_CHANNELS.getPluginDetail, (_event, name: string, marketplace: string) =>

@@ -136,6 +136,11 @@ const RELEASE_SKILL = {
   plugin: null,
   path: at('.claude', 'skills', 'release-notes-for-customers', 'SKILL.md')
 }
+const REVIEW_AGENT = {
+  kind: 'agent',
+  agent: 'release-checker',
+  path: at('.claude', 'agents', 'release-checker.md')
+}
 const command = (program, script = null, hidesMore = false) => ({
   type: 'command',
   program,
@@ -187,6 +192,10 @@ const HOOKS = [
     problems: [problem('if-never-runs')]
   }),
   hook('Stop', null, { type: 'prompt', model: 'haiku' }, RELEASE_SKILL, { state: 'after-skill' }),
+  hook('Stop', null, command('node', 'report.mjs', true), REVIEW_AGENT, {
+    state: 'with-agent',
+    script: 'found'
+  }),
   hook('BrandNewEvent', null, { type: 'mcp_tool', server: 'audit', tool: 'record' }, inFile(USER), {
     runsInBackground: false,
     problems: [problem('unknown-event')]

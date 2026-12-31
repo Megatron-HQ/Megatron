@@ -23,7 +23,7 @@ beforeEach(() => {
   plugin = join(root, 'plugin')
   mkdirSync(project)
   grantPath(root)
-  owners = { plugins: [], skills: [] }
+  owners = { plugins: [], skills: [], agents: [] }
 })
 
 afterEach(() => {
@@ -58,6 +58,17 @@ function addSkill(
   const folder = join(root, 'skills', name)
   write(join(folder, 'SKILL.md'), `---\nname: ${name}\n${frontmatter}\n---\nBody`)
   owners.skills.push({ skill: name, folder, plugin: null, projectPath: null, ...more })
+}
+function addAgent(
+  name: string,
+  frontmatter: string,
+  more: Partial<HookOwners['agents'][0]> = {}
+): string {
+  const folder = more.projectPath ? join(more.projectPath, '.claude') : root
+  const path = more.path ?? join(folder, 'agents', `${name}-${owners.agents.length}.md`)
+  write(path, `---\nname: ${name}\n${frontmatter}\n---\nBody`)
+  owners.agents.push({ agent: name, path, projectPath: null, mayHaveHooks: true, ...more })
+  return path
 }
 const SKILL_HOOKS =
   'hooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: from-skill'
@@ -109,6 +120,35 @@ describe('where hooks come from', () => {
       state: 'after-skill',
       source: { kind: 'skill', skill: 'guard', plugin: null }
     })
+  })
+
+  it('reads agent frontmatter as Claude Code repairs it, which runs only with its agent', () => {
+    const path = addAgent('review', `description: Use this: often\n${SKILL_HOOKS}`)
+    addAgent('plain', 'description: none', { mayHaveHooks: false })
+    const [hook, ...rest] = inspect().hooks
+    expect(rest).toEqual([])
+    expect(hook).toMatchObject({
+      state: 'with-agent',
+      source: { kind: 'agent', agent: 'review', path }
+    })
+    expect(revealableHookSource(project, path, owners, userFile)).toBe(path)
+  })
+
+  it('leaves out an agent of the user that the project replaces with its own', () => {
+    const own = addAgent('review', SKILL_HOOKS)
+    addAgent('review', 'description: ok', { projectPath: project, mayHaveHooks: false })
+    expect(inspect().hooks).toEqual([])
+    expect(inspect(null).hooks.map(({ source }) => source.path)).toEqual([own])
+  })
+
+  it('keeps the user’s agent when only a package inside the project replaces it', () => {
+    const own = addAgent('review', SKILL_HOOKS)
+    addAgent('review', 'description: ok', {
+      path: join(project, 'packages', 'web', '.claude', 'agents', 'review.md'),
+      projectPath: project,
+      mayHaveHooks: false
+    })
+    expect(inspect().hooks.map(({ source }) => source.path)).toEqual([own])
   })
 
   it('leaves out plugins and skills that belong to another project', () => {
@@ -240,6 +280,18 @@ describe('sources that cannot be read', () => {
     })
     revokePath(root)
     expect(inspectHooks(project, owners, userFile)).toEqual({ ok: false, reason: 'needs-access' })
+  })
+})
+
+describe('an agent whose hooks cannot be read', () => {
+  it('is listed, unless it has none', () => {
+    const path = addAgent('torn', 'description: "open\nhooks:\n  Stop: x')
+    addAgent('note', 'description: "open')
+    addAgent('empty', 'description: ok\nhooks:')
+    const { hooks, unread, complete } = inspect()
+    expect(hooks).toEqual([])
+    expect(unread.map(({ source, status }) => [source.path, status])).toEqual([[path, 'invalid']])
+    expect(complete).toBe(false)
   })
 })
 

@@ -286,16 +286,22 @@ export function discoverProjects(
     const hasSkills =
       claude.entries.includes('skills') &&
       allowedStatSync(join(directoryPath, '.claude', 'skills'))?.isDirectory() === true
+    const hasAgents =
+      claude.entries.includes('agents') &&
+      allowedStatSync(join(directoryPath, '.claude', 'agents'))?.isDirectory() === true
     const hasSettings = claude.entries.some(
       (name) => name === 'settings.json' || name === 'settings.local.json'
     )
     const hasGit = kind === 'checkout'
-    const isRepository = hasGit || (owner === undefined && (hasSkills || hasSettings))
+    const hasClaudeContent = hasSkills || hasAgents || hasSettings
+    const isRepository = hasGit || (owner === undefined && hasClaudeContent)
     const owningProject = isRepository ? canonical : owner
+    // Agents alone make a folder a project, but what is inside it stays its own.
+    const childOwner = hasGit || hasSkills || hasSettings ? owningProject : owner
     if (hasGit) gitRepositories.add(key)
     if (hasGit && owner !== undefined && gitRepositories.has(pathKey(owner)))
       nestedGitRepositories.add(key)
-    if ((hasSkills || hasSettings) && owningProject !== undefined)
+    if (hasClaudeContent && owningProject !== undefined)
       claudeContentOwners.add(pathKey(owningProject))
     if (isRepository || isGrant)
       projects.set(key, {
@@ -308,7 +314,7 @@ export function discoverProjects(
     // Linked ones too, so the agents scan can say when it may not follow the link.
     if (claude.entries.includes('agents'))
       agentRoots.push({
-        dir: join(directoryPath, '.claude', 'agents'),
+        dir: join(canonical, '.claude', 'agents'),
         projectRoot: owningProject ?? grant
       })
     const rules = directoryIgnoreScope(directoryPath, hasGit, names.has('.gitignore'), inherited)
@@ -319,8 +325,7 @@ export function discoverProjects(
       const child = join(directoryPath, name)
       if (type === 'directory') {
         // Git treats a link as a file, so only a real directory is matched against the rules.
-        if (!isIgnoredChild(rules, child))
-          walk(child, depth + 1, owningProject, scope, false, rules)
+        if (!isIgnoredChild(rules, child)) walk(child, depth + 1, childOwner, scope, false, rules)
         continue
       }
       const stats = allowedStatSync(child)
@@ -328,7 +333,7 @@ export function discoverProjects(
         unavailable(child)
         continue
       }
-      if (stats.isDirectory()) walk(child, depth + 1, owningProject, scope, false, rules)
+      if (stats.isDirectory()) walk(child, depth + 1, childOwner, scope, false, rules)
     }
   }
 
@@ -380,8 +385,7 @@ export function discoverProjects(
       )
         continue
       root.projectRoot = checkout
-      // Agents alone don't make a folder a listed project.
-      if ('sourceType' in root) claudeContentOwners.add(key)
+      claudeContentOwners.add(key)
     }
     for (const [projectKey, project] of projects) {
       if (projectKey === key || !isWithinProjectPath(project.path, checkout)) continue

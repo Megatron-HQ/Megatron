@@ -32,6 +32,11 @@ it, with the severity.
   a problem that returns later is shown. A partial, failed or running scan proves nothing and drops
   nothing.
 
+## Opening a finding
+
+A finding opens the screen that shows its subject. An agent has none until #129, so its button reveals
+the file. The main process opens only a file the last Scan found an agent in.
+
 ## Coverage
 
 - A deleted project folder is a finding, but doesn't make its source partial: there is nothing left
@@ -42,5 +47,9 @@ it, with the severity.
   switched off. A mistake counts only in a hook that is switched on; an event or type Megatron
   doesn't know is never a finding. A shared hook that is off for the user is read again in each
   project, which may turn it on.
+- Agents need both the agents scan and the plugin scan. A listed skill is called not found only when
+  every skill was read, and only as a suggestion: built-in skills and `commands/` files aren't in the
+  index. A setting Megatron doesn't know is never a finding (`agents.md`).
+- A plugin's agent is judged only in a copy of the plugin that is on in at least one place.
 - When the whole Claude Code folder is unavailable, that one finding replaces every other scan
   finding: they all have the same cause.

@@ -175,18 +175,22 @@ their contents can hold credentials.
 ## Hooks inspector
 
 `hook-inspector.ts` lists the hooks that can run in a project: its settings files, the hooks of
-plugins installed for it, and skill frontmatter. The plugins and skills come from the index; the
-hooks themselves are read when asked and never stored, because a command can hold a credential.
+plugins installed for it, and the frontmatter of skills and agents. The plugins, skills and agents
+come from the index; the hooks themselves are read when asked and never stored, because a command can hold a credential.
 
 - **Hooks add up across sources; none replaces another.** Only one handler repeated in several
   settings files collapses to a single run. `disableAllHooks` follows settings precedence, so a
   project's `false` overrides the user's `true`.
 - **A state is a claim about switches, not about trust.** Claude Code holds back every settings hook
   until the folder is trusted, which the inspector doesn't check. A skill's hooks are `after-skill`:
-  they register once the skill is used. An unread file that could decide, or an HTTP allowlist, makes
+  they register once the skill is used. An agent's are `with-agent`: they run only while it works. An unread file that could decide, or an HTTP allowlist, makes
   the state `unknown`.
 - **A plugin's skill loads where its plugin is installed.** Its index row has no project, so
   `hook-owners.ts` takes the projects from the installs that share its folder.
+- **An agent's hooks count only where Claude Code would use that agent.** A project's agent replaces
+  the user's one with the same name, and hooks in a plugin's agent are ignored, so neither the
+  replaced one's nor the plugin's are listed. An agent in a package's own folder replaces the user's
+  only for sessions started there, so both are listed.
 - **A script is `missing` only if the command certainly runs it:** the program itself, or the first
   file an interpreter is given, with nothing but flags before it. `[ -f x.sh ]` names a file that needn't exist.
 - **An unfamiliar event or handler type is not an error.** The lists in `hook-rules.ts` come from the
@@ -194,7 +198,7 @@ hooks themselves are read when asked and never stored, because a command can hol
 - **Only the program and script name of a command are sent**, with a flag that more is hidden. An HTTP
   hook sends its origin and header names, a prompt hook only its model. The script path stays in the
   main process, and is checked only where Megatron may read; elsewhere it is `not-checked`.
-- **Not seen, so the UI must say so:** managed hooks (#53), hooks in subagent frontmatter (#128),
+- **Not seen, so the UI must say so:** managed hooks (#53),
   plugins synced from claude.ai, and hooks added by the SDK or `--settings`.
 
 ## Usage project identity

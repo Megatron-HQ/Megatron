@@ -40,10 +40,15 @@ names the agents it loaded, and `--debug-file` says why it left a file out.
   a YAML list. `tools:` with nothing after it means no tools; `*`, or no `tools` at all, means every
   tool. Checked by starting a session as each agent and counting its tools.
 - **A plugin's agent always loads,** under its file name when the file gives no usable name.
+- **A plugin's agent can't use `hooks`, `mcpServers`, `permissionMode` or `initialPrompt`;** Claude Code
+  ignores them there (its docs, 2026-12-31).
 - Folders whose name starts with a dot and linked folders are read. `.MD` is not.
 
 ## Locked decisions
 
+- **A folder whose only Claude Code content is agents is a project,** but unlike one with skills or
+  settings it doesn't take over the folders inside it: shared agents in a folder of projects must
+  not hide those projects.
 - **An agent's key is its file; a plugin agent's is the plugin and its name.** Two files can give one
   name, and a plugin's file moves with every update (`docs/data-model.md`, Resource contract).
 - **The same name in two scopes is not a problem.** The closest project folder wins, then the user's,

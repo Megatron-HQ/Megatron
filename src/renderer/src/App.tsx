@@ -574,7 +574,8 @@ function App(): React.JSX.Element {
   }
 
   // False when what the finding is about has gone since.
-  function openFinding({ id, target }: HealthFinding): boolean {
+  async function openFinding({ id, target }: HealthFinding): Promise<boolean> {
+    if (target.kind === 'agent-file') return window.api.revealAgent(target.path)
     const destination =
       target.kind === 'resource'
         ? navigationTargetFor(target.ref, { skills, plugins, mcpServers })

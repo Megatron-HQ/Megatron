@@ -4,11 +4,12 @@ import {
   type HookProblemCode,
   type HookRow,
   type HookSource,
+  type HookSourceRead,
   type HookState,
   type HookTarget
 } from '../../../shared/hook-inspector'
 import type { SettingsScope } from '../../../shared/config-inspector'
-import { SCOPE_LABELS } from './config-view'
+import { SCOPE_LABELS, SOURCE_STATUS } from './config-view'
 
 // The order a session reaches them, as Claude Code's hooks reference lists them.
 const EVENT_ORDER = `
@@ -39,15 +40,23 @@ export function groupByEvent(hooks: readonly HookRow[]): HookGroup[] {
     .sort((a, b) => eventRank(a.event) - eventRank(b.event) || a.event.localeCompare(b.event))
 }
 
-export type HookSourceKind = SettingsScope | 'plugin' | 'skill'
+export type HookSourceKind = SettingsScope | 'plugin' | 'skill' | 'agent'
 export type HookSourceFilter = 'all' | HookSourceKind
 
-const SOURCE_KINDS: readonly HookSourceKind[] = ['local', 'project', 'user', 'plugin', 'skill']
+const SOURCE_KINDS: readonly HookSourceKind[] = [
+  'local',
+  'project',
+  'user',
+  'plugin',
+  'skill',
+  'agent'
+]
 export const SOURCE_FILTER_LABELS: Record<HookSourceFilter, string> = {
   all: 'All',
   ...SCOPE_LABELS,
   plugin: 'Plugins',
-  skill: 'Skills'
+  skill: 'Skills',
+  agent: 'Agents'
 }
 
 const sourceKind = (source: HookSource): HookSourceKind =>
@@ -77,7 +86,17 @@ export function sourceName(source: HookSource): string {
       return source.plugin.slice(0, source.plugin.lastIndexOf('@'))
     case 'skill':
       return source.skill
+    case 'agent':
+      return source.agent
   }
+}
+
+const FRONTMATTER_KINDS: readonly HookSource['kind'][] = ['skill', 'agent']
+
+export function unreadLabel({ source, status }: Pick<HookSourceRead, 'source' | 'status'>): string {
+  return status === 'invalid' && FRONTMATTER_KINDS.includes(source.kind)
+    ? 'Not written correctly'
+    : SOURCE_STATUS[status]
 }
 
 export function targetText(target: HookTarget): string {
@@ -109,6 +128,7 @@ export const isTargetFromFile = (target: HookTarget): boolean =>
 const STATE_TAGS: Record<HookState, string | null> = {
   active: null,
   'after-skill': 'With its skill',
+  'with-agent': 'With its agent',
   'hooks-off': 'Off',
   'plugin-off': 'Plugin off',
   'skill-off': 'Skill off',
@@ -117,6 +137,7 @@ const STATE_TAGS: Record<HookState, string | null> = {
 export const STATE_REASONS: Record<HookState, string | null> = {
   active: null,
   'after-skill': 'Runs only after its skill has been used in the session.',
+  'with-agent': 'Runs only while its agent is working.',
   'hooks-off': 'Doesn’t run, because hooks are turned off here.',
   'plugin-off': 'Doesn’t run, because its plugin is turned off here.',
   'skill-off': 'Doesn’t run, because its skill is turned off here.',

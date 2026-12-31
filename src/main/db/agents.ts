@@ -98,3 +98,8 @@ export function listAgents(db: Database.Database): AgentRow[] {
     fields: JSON.parse(row.fields) as string[]
   }))
 }
+
+// The window names a file, so main opens only one the last Scan found an agent in.
+export function isAgentFile(db: Database.Database, path: string): boolean {
+  return db.prepare('SELECT 1 FROM agents WHERE source_path = ?').get(path) !== undefined
+}

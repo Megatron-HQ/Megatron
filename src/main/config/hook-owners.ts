@@ -7,8 +7,9 @@ import {
   isUnreadManifest,
   type MarketplaceEntry
 } from '../ingest/plugin-registry'
+import { listAgents } from '../db/agents'
 import { claudeConfig } from '../permissions'
-import type { HookOwners, HookPluginOwner, HookSkillOwner } from './hook-inspector'
+import type { HookAgentOwner, HookOwners, HookPluginOwner, HookSkillOwner } from './hook-inspector'
 
 interface InstallRow {
   name: string
@@ -36,7 +37,19 @@ function placeSkill(skill: HookSkillOwner, plugins: HookPluginOwner[]): HookSkil
     .map((projectPath) => ({ ...skill, projectPath }))
 }
 
-// The installed plugins and skills the last Scan found: everything besides settings that can
+// Without a plugin's agents, whose hooks Claude Code ignores, and those it skips.
+function agentOwners(db: Database.Database): HookAgentOwner[] {
+  return listAgents(db)
+    .filter(({ scope, status }) => scope !== 'plugin' && status !== 'skipped')
+    .map(({ name, source_path, project_path, status, fields }) => ({
+      agent: name,
+      path: source_path,
+      projectPath: project_path,
+      mayHaveHooks: status === 'unknown' || fields.includes('hooks')
+    }))
+}
+
+// The installed plugins, skills and agents the last Scan found: everything besides settings that can
 // carry hooks.
 export function listHookOwners(
   db: Database.Database,
@@ -70,5 +83,9 @@ export function listHookOwners(
        FROM skills ORDER BY name, source_path`
     )
     .all() as HookSkillOwner[]
-  return { plugins, skills: skills.flatMap((skill) => placeSkill(skill, plugins)) }
+  return {
+    plugins,
+    skills: skills.flatMap((skill) => placeSkill(skill, plugins)),
+    agents: agentOwners(db)
+  }
 }
