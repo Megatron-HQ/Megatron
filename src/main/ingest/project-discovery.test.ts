@@ -424,6 +424,15 @@ describe('project discovery continuity', () => {
     expect(agentRoots).toContainEqual({ dir: join(plain, '.claude', 'agents'), projectRoot: plain })
   })
 
+  it('names an agents folder by its project’s real path when a link led there', () => {
+    const real = join(root, 'z-real', 'app')
+    mkdirSync(join(real, '.claude', 'agents'), { recursive: true })
+    symlinkSync(real, join(root, 'a-link'), 'junction')
+    expect(discoverProjects([root]).agentRoots).toEqual([
+      { dir: join(real, '.claude', 'agents'), projectRoot: real }
+    ])
+  })
+
   it('leaves the folders inside one that holds only agents on their own', () => {
     const work = join(root, 'work')
     const site = join(work, 'site')

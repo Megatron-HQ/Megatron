@@ -314,7 +314,7 @@ export function discoverProjects(
     // Linked ones too, so the agents scan can say when it may not follow the link.
     if (claude.entries.includes('agents'))
       agentRoots.push({
-        dir: join(directoryPath, '.claude', 'agents'),
+        dir: join(canonical, '.claude', 'agents'),
         projectRoot: owningProject ?? grant
       })
     const rules = directoryIgnoreScope(directoryPath, hasGit, names.has('.gitignore'), inherited)
