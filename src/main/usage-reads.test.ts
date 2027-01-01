@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readProjectIdentity } from '../shared/project-identity'
+import { getAgentRunDetail, listAgentActivity } from './db/agent-activity'
 import { attachUsageArchive, detachUsageArchive, usageHistorySince } from './db/known-calls'
 import { getContextBudget, listSkills } from './db/queries'
 import { listMcpServers } from './db/mcp-queries'
@@ -80,6 +81,12 @@ describe('reads from a second connection', () => {
     expect(reads.answer({ read: 'mcp-usage', identity: snapshot }, now)).toEqual(
       getMcpUsageStats(index, identity, now)
     )
+    expect(reads.answer({ read: 'agent-activity', identity: snapshot }, now)).toEqual(
+      listAgentActivity(index, identity)
+    )
+    expect(
+      reads.answer({ read: 'agent-run-detail', key: 'user:/a.md', identity: snapshot }, now)
+    ).toEqual(getAgentRunDetail(index, identity, 'user:/a.md'))
     expect(reads.answer({ read: 'mcp-servers', check: null }, now)).toEqual(
       listMcpServers(index, null, () => 'unknown')
     )

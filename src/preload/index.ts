@@ -9,6 +9,10 @@ import type { UsageProjectCatalog } from '../shared/usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from '../shared/whats-new'
 import {
   IPC_CHANNELS,
+  type AgentActivityList,
+  type AgentInstructions,
+  type AgentRow,
+  type AgentRunDetail,
   type AllowedPathRow,
   type AppSection,
   type ClaudeFolderChoice,
@@ -78,6 +82,15 @@ const api = {
   revokeAllowedPath: (path: string): Promise<AllowedPathRow[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.revokeAllowedPath, path),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openExternal, url),
+  listAgents: (): Promise<AgentRow[]> => ipcRenderer.invoke(IPC_CHANNELS.listAgents),
+  revealAgent: (path: string): Promise<boolean> =>
+    ipcRenderer.invoke(IPC_CHANNELS.revealAgent, path),
+  getAgentActivity: (): Promise<AgentActivityList> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentActivity),
+  getAgentRunDetail: (key: string): Promise<AgentRunDetail> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentRunDetail, key),
+  getAgentInstructions: (path: string): Promise<AgentInstructions> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentInstructions, path),
   listPlugins: (): Promise<PluginRow[]> => ipcRenderer.invoke(IPC_CHANNELS.listPlugins),
   getPluginDetail: (name: string, marketplace: string): Promise<PluginDetailResult | null> =>
     ipcRenderer.invoke(IPC_CHANNELS.getPluginDetail, name, marketplace),

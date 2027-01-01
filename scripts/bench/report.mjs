@@ -16,6 +16,8 @@ const QUERY_LABELS = {
   usageOverview: 'Usage overview',
   usageCalendar: 'Usage calendar',
   usageMcp: 'Usage of MCP servers',
+  agentActivity: 'Agent runs matched to agents',
+  agentDetail: 'One agent’s runs and tokens',
   mcpList: 'MCP servers list',
   pluginsList: 'Plugins list',
   projectMatching: 'Project matching',
@@ -73,6 +75,7 @@ function sizeReport(result, budgets) {
   return [
     `### ${result.size}: ${count(fixture.sessions)} sessions, ${count(fixture.turns)} responses, ` +
       `${count(fixture.skillCalls)} skill uses, ${count(fixture.mcpCalls)} MCP calls, ` +
+      `${count(fixture.agentRuns)} agent runs, ` +
       `${formatMb(fixture.transcriptsMb)} of transcripts`,
     '',
     ...table(

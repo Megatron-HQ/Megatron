@@ -102,9 +102,16 @@ export function createMissingProjectCheck(
   }
 }
 
+// A folder's own .claude/agents, and the project it belongs to.
+export interface AgentRoot {
+  dir: string
+  projectRoot: string
+}
+
 export interface ProjectDiscovery {
   projects: ProjectFolder[]
   skillRoots: SkillRoot[]
+  agentRoots: AgentRoot[]
   incomplete: boolean
   // Every worktree link seen this pass, from either side; see CONTEXT.md "Worktree".
   worktrees: WorktreeLink[]
@@ -169,6 +176,7 @@ export function discoverProjects(
 ): ProjectDiscovery {
   const projects = new Map<string, ProjectFolder>()
   const roots = new Map<string, SkillRoot>()
+  const agentRoots: AgentRoot[] = []
   const visited = new Set<string>()
   const gitRepositories = new Set<string>()
   const nestedGitRepositories = new Set<string>()
@@ -278,16 +286,22 @@ export function discoverProjects(
     const hasSkills =
       claude.entries.includes('skills') &&
       allowedStatSync(join(directoryPath, '.claude', 'skills'))?.isDirectory() === true
+    const hasAgents =
+      claude.entries.includes('agents') &&
+      allowedStatSync(join(directoryPath, '.claude', 'agents'))?.isDirectory() === true
     const hasSettings = claude.entries.some(
       (name) => name === 'settings.json' || name === 'settings.local.json'
     )
     const hasGit = kind === 'checkout'
-    const isRepository = hasGit || (owner === undefined && (hasSkills || hasSettings))
+    const hasClaudeContent = hasSkills || hasAgents || hasSettings
+    const isRepository = hasGit || (owner === undefined && hasClaudeContent)
     const owningProject = isRepository ? canonical : owner
+    // Agents alone make a folder a project, but what is inside it stays its own.
+    const childOwner = hasGit || hasSkills || hasSettings ? owningProject : owner
     if (hasGit) gitRepositories.add(key)
     if (hasGit && owner !== undefined && gitRepositories.has(pathKey(owner)))
       nestedGitRepositories.add(key)
-    if ((hasSkills || hasSettings) && owningProject !== undefined)
+    if (hasClaudeContent && owningProject !== undefined)
       claudeContentOwners.add(pathKey(owningProject))
     if (isRepository || isGrant)
       projects.set(key, {
@@ -297,6 +311,12 @@ export function discoverProjects(
       })
     if (isRepository) addRoot(join(directoryPath, '.claude', 'skills'), canonical)
     if (hasSkills) addRoot(join(directoryPath, '.claude', 'skills'), owningProject ?? grant)
+    // Linked ones too, so the agents scan can say when it may not follow the link.
+    if (claude.entries.includes('agents'))
+      agentRoots.push({
+        dir: join(canonical, '.claude', 'agents'),
+        projectRoot: owningProject ?? grant
+      })
     const rules = directoryIgnoreScope(directoryPath, hasGit, names.has('.gitignore'), inherited)
 
     for (const { name, type } of directory.entries) {
@@ -305,8 +325,7 @@ export function discoverProjects(
       const child = join(directoryPath, name)
       if (type === 'directory') {
         // Git treats a link as a file, so only a real directory is matched against the rules.
-        if (!isIgnoredChild(rules, child))
-          walk(child, depth + 1, owningProject, scope, false, rules)
+        if (!isIgnoredChild(rules, child)) walk(child, depth + 1, childOwner, scope, false, rules)
         continue
       }
       const stats = allowedStatSync(child)
@@ -314,7 +333,7 @@ export function discoverProjects(
         unavailable(child)
         continue
       }
-      if (stats.isDirectory()) walk(child, depth + 1, owningProject, scope, false, rules)
+      if (stats.isDirectory()) walk(child, depth + 1, childOwner, scope, false, rules)
     }
   }
 
@@ -358,7 +377,7 @@ export function discoverProjects(
       kind: 'repository',
       status: projects.get(key)?.status ?? 'available'
     })
-    for (const root of roots.values()) {
+    for (const root of [...roots.values(), ...agentRoots]) {
       if (!root.projectRoot || !isWithinProjectPath(root.dir, checkout)) continue
       if (
         gitRepositories.has(pathKey(root.projectRoot)) &&
@@ -462,6 +481,7 @@ export function discoverProjects(
   return {
     projects: [...projects.values()],
     skillRoots: [...roots.values()],
+    agentRoots: agentRoots.filter((root) => !isExcluded(root.projectRoot) && !isExcluded(root.dir)),
     incomplete,
     worktrees: findings.worktrees,
     // Only a checkout listed as a repository; a stand-in or hidden folder proves nothing.

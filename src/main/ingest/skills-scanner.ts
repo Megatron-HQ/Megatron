@@ -15,7 +15,8 @@ import { parseSkillDirectory } from './skill-parser'
 import {
   discoverProjects,
   createMissingProjectCheck,
-  isProjectDiscoveryExcluded
+  isProjectDiscoveryExcluded,
+  type ProjectDiscovery
 } from './project-discovery'
 import { createGitRepos, type GitRepos } from './git-repos'
 import {
@@ -168,7 +169,9 @@ export function scanSkills(
   repos: GitRepos = createGitRepos({ locations: [], claudeCodeFolders: [] }),
   hiddenProjects: readonly string[] = [],
   sessionFolders: readonly string[] | null = [],
-  onStep?: () => void
+  onStep?: () => void,
+  // The walk for projects is the slow part of a Scan, so the agents pass shares this one.
+  onDiscovery: (discovery: ProjectDiscovery) => void = () => undefined
 ): ScanTaskResult {
   assertConfigRootAvailable()
   const discovery =
@@ -183,6 +186,7 @@ export function scanSkills(
           onStep
         )
       : undefined
+  if (discovery) onDiscovery(discovery)
   roots ??= defaultSkillRoots(discovery)
   let partial = roots.some((root) => root.discoveryIncomplete === true)
   const unavailableProjects = new Set<string>()

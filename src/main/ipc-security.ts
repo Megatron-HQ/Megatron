@@ -211,6 +211,11 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     case IPC_CHANNELS.pickAndAddFolders:
       valid = args.length === 0 || (args.length === 1 && text(value) && isAbsolute(value))
       break
+    case IPC_CHANNELS.revealAgent:
+    case IPC_CHANNELS.agentRunDetail:
+    case IPC_CHANNELS.agentInstructions:
+      valid = args.length === 1 && text(value)
+      break
     case IPC_CHANNELS.revealMcpSource:
       valid =
         args.length === 2 &&

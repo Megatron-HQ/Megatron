@@ -113,7 +113,7 @@ result is `NULL`.
 
 ## Resource contract
 
-What skills, plugins and MCP servers share, in types and helpers rather than a framework:
+What skills, agents, plugins and MCP servers share, in types and helpers rather than a framework:
 `src/shared/resource.ts` (identity, scope, read status, finding), `src/main/ingest/read-status.ts`
 (a read's result as a status and a `ScanIssue`) and `src/shared/navigation-target.ts` ("open this").
 Each type keeps its own scanner, tables, precedence and detail page.
@@ -121,7 +121,8 @@ Each type keeps its own scanner, tables, precedence and detail page.
 - **A key outlives the index.** Anything stored about a resource uses `ResourceRef.key`, never a row
   id, which a rebuild reassigns. A global or project skill's key is its folder: Windows case
   and separators don't matter, and a POSIX path is kept as it is. A plugin's is `name@marketplace`,
-  and an MCP server's is the id it already has (`docs/mcp-servers.md`).
+  and an MCP server's is the id it already has (`docs/mcp-servers.md`). An agent's follows the skill
+  rules, with its file in place of the folder (`docs/agents.md`).
 - **A plugin skill's key is its plugin plus its name, not its folder,** which holds the version and
   changes on every update. Two installed versions therefore share a key. Code holding a row opens it
   by that row's id; `navigationTargetFor` is for a stored key, and returns null once the resource is
@@ -131,7 +132,7 @@ Each type keeps its own scanner, tables, precedence and detail page.
 - **Out on purpose:** precedence, enablement and approval differ per type and stay with their owners.
   A kind or scope level is added with the scanner that needs it, not before.
 
-To add a type, such as agents or hooks:
+To add a type, such as hooks:
 
 1. Read its files through `permissions.ts`, and report failures with `scanIssueForRead`.
 2. Add its kind to `ResourceKind`, and a `…Ref` helper whose key comes from what Claude Code calls
@@ -174,18 +175,22 @@ their contents can hold credentials.
 ## Hooks inspector
 
 `hook-inspector.ts` lists the hooks that can run in a project: its settings files, the hooks of
-plugins installed for it, and skill frontmatter. The plugins and skills come from the index; the
-hooks themselves are read when asked and never stored, because a command can hold a credential.
+plugins installed for it, and the frontmatter of skills and agents. The plugins, skills and agents
+come from the index; the hooks themselves are read when asked and never stored, because a command can hold a credential.
 
 - **Hooks add up across sources; none replaces another.** Only one handler repeated in several
   settings files collapses to a single run. `disableAllHooks` follows settings precedence, so a
   project's `false` overrides the user's `true`.
 - **A state is a claim about switches, not about trust.** Claude Code holds back every settings hook
   until the folder is trusted, which the inspector doesn't check. A skill's hooks are `after-skill`:
-  they register once the skill is used. An unread file that could decide, or an HTTP allowlist, makes
+  they register once the skill is used. An agent's are `with-agent`: they run only while it works. An unread file that could decide, or an HTTP allowlist, makes
   the state `unknown`.
 - **A plugin's skill loads where its plugin is installed.** Its index row has no project, so
   `hook-owners.ts` takes the projects from the installs that share its folder.
+- **An agent's hooks count only where Claude Code would use that agent.** A project's agent replaces
+  the user's one with the same name, and hooks in a plugin's agent are ignored, so neither the
+  replaced one's nor the plugin's are listed. An agent in a package's own folder replaces the user's
+  only for sessions started there, so both are listed.
 - **A script is `missing` only if the command certainly runs it:** the program itself, or the first
   file an interpreter is given, with nothing but flags before it. `[ -f x.sh ]` names a file that needn't exist.
 - **An unfamiliar event or handler type is not an error.** The lists in `hook-rules.ts` come from the
@@ -193,7 +198,7 @@ hooks themselves are read when asked and never stored, because a command can hol
 - **Only the program and script name of a command are sent**, with a flag that more is hidden. An HTTP
   hook sends its origin and header names, a prompt hook only its model. The script path stays in the
   main process, and is checked only where Megatron may read; elsewhere it is `not-checked`.
-- **Not seen, so the UI must say so:** managed hooks (#53), hooks in subagent frontmatter (#128),
+- **Not seen, so the UI must say so:** managed hooks (#53),
   plugins synced from claude.ai, and hooks added by the SDK or `--settings`.
 
 ## Usage project identity
@@ -288,8 +293,10 @@ delete it, and nothing syncs off device.
   namespaced skill name, never the version-addressed `source_path`. Complete transcript scans also
   copy one row per Skill Invocation (`source_uuid`) and per MCP tool call (`tool_use_id`): skill or
   raw `qualified_name`, session, the session's cwd (and the call's own), time, trigger type, agent
-  id, and a call's error, refusal and result size (#51). Never `args_text`, `preceding_user_text`,
-  tool input, or result content; MCP attribution is resolved when read, never stored. While the
+  id, and a call's error, refusal and result size (#51). One row per agent run (`agent_id`) holds the
+  agent's name as recorded, whether it is built in, its session, folders and start (#129). Runs have their own coverage
+  (`history_subagent_coverage`), because older versions covered the same time without keeping them. Never `args_text`, `preceding_user_text`,
+  tool input, or result content; MCP attribution and the agent file behind a run are resolved when read, never stored. While the
   index holds a row its reading wins; a pruned row keeps what was archived. No prompt or response
   content.
   A failed or partial prompt history is not copied. A partial transcript scan is: the index holds

@@ -164,6 +164,15 @@ function insertProjectSkill(projectRoot: string, name: string): void {
     .run(name, join(projectRoot, '.claude', 'skills', name), projectRoot)
 }
 
+function insertProjectAgent(projectRoot: string, name: string): void {
+  runtime
+    .database!.prepare(
+      `INSERT INTO agents (scope, source_path, project_path, name, status, fields)
+       VALUES ('project', ?, ?, ?, 'loaded', '[]')`
+    )
+    .run(join(projectRoot, '.claude', 'agents', `${name}.md`), projectRoot, name)
+}
+
 function projectSkillNames(): string[] {
   return (
     runtime
@@ -454,6 +463,14 @@ describe('folder access IPC', () => {
     })
     await invoke(IPC_CHANNELS.revokeAllowedPath, folder)
     expect(isPathAllowed(child)).toBe(false)
+  })
+
+  it('drops the agents of a revoked folder before the next scan', async () => {
+    grant(folder)
+    insertProjectAgent(child, 'reviewer')
+    expect(await invoke(IPC_CHANNELS.listAgents)).toMatchObject([{ name: 'reviewer' }])
+    await invoke(IPC_CHANNELS.revokeAllowedPath, folder)
+    expect(await invoke(IPC_CHANNELS.listAgents)).toEqual([])
   })
 
   it('keeps cached skills of a grant absorbed into a new parent until the parent is revoked', async () => {

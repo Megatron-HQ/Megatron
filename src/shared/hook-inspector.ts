@@ -49,12 +49,16 @@ export type HookSource =
   | { kind: 'plugin'; plugin: string; path: string }
   // plugin is null for a global or project skill.
   | { kind: 'skill'; skill: string; plugin: string | null; path: string }
+  // Never a plugin's agent: Claude Code ignores the hooks in one.
+  | { kind: 'agent'; agent: string; path: string }
 
 // Whether Claude Code would run the hook when its event happens.
 export type HookState =
   | 'active'
   // Registered only once its skill has been used in the session.
   | 'after-skill'
+  // Registered only while its agent runs.
+  | 'with-agent'
   | 'hooks-off'
   | 'plugin-off'
   | 'skill-off'

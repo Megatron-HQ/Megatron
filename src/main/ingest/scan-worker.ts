@@ -8,6 +8,8 @@ import { isPathAllowed, restoreGrantedPath, setClaudeConfig, type ConfigRoot } f
 import { scanSkills as runSkillScan } from './skills-scanner'
 import type { ProjectFolder } from '../../shared/ipc'
 import { readProjectIdentity, type ProjectIdentitySnapshot } from '../../shared/project-identity'
+import { scanAgents } from './agents-scanner'
+import type { ProjectDiscovery } from './project-discovery'
 import { scanPluginRegistry } from './plugin-registry'
 import { scanMcpDeclarations } from './mcp-declarations'
 import { scanClaudeSkillUsage } from './claude-skill-usage'
@@ -81,6 +83,8 @@ function readSessionFolders(db: Database.Database): string[] | null {
 const repos = createGitRepos(projectIdentity)
 // Filled by the plugin pass and read by the MCP pass; holds credentials, so it never leaves here.
 const pluginMcpEndpoints = new Map<string, string>()
+// Filled by the skills pass and read by the agents pass. Null if that pass failed.
+let projectDiscovery: ProjectDiscovery | null = null
 try {
   const summary = runAllScans(
     database,
@@ -98,8 +102,16 @@ try {
             repos,
             hiddenProjects,
             readSessionFolders(db),
-            onStep
+            onStep,
+            (discovery) => {
+              projectDiscovery = discovery
+            }
           )
+      },
+      {
+        name: 'scanAgents',
+        run: (db: Database.Database) =>
+          scanAgents(db, { discovery: projectDiscovery, hiddenProjects, onStep })
       },
       // Full Scans only: Claude Code rewrites .claude.json constantly, so it is never watched (#67).
       { name: 'scanClaudeSkillUsage', run: (db: Database.Database) => scanClaudeSkillUsage(db) },

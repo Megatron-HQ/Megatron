@@ -24,6 +24,11 @@ export const IPC_CHANNELS = {
   updatePlugin: 'plugins:update',
   pluginUpdateProgress: 'plugins:updateProgress',
   uninstallPlugin: 'plugins:uninstall',
+  listAgents: 'agents:list',
+  revealAgent: 'agents:reveal',
+  agentActivity: 'agents:activity',
+  agentRunDetail: 'agents:run-detail',
+  agentInstructions: 'agents:instructions',
   listMcpServers: 'mcp:list',
   getMcpServerDetail: 'mcp:detail',
   revealMcpSource: 'mcp:revealSource',
@@ -500,6 +505,85 @@ export interface PluginRow {
   installs: PluginInstall[]
 }
 
+// `unknown`: Megatron stopped at its own limit, so it can't say what Claude Code does with the file.
+export type AgentStatus = 'loaded' | 'skipped' | 'unknown'
+export type AgentProblem =
+  'missing-description' | 'invalid-name' | 'settings-unreadable' | 'over-limit'
+
+// One agent definition file. How Claude Code reads it: docs/agents.md.
+export interface AgentRow {
+  scope: 'user' | 'project' | 'plugin'
+  project_path: string | null
+  plugin: string | null // name@marketplace
+  // Without the plugin prefix. A plugin's agent keeps its `:` subfolder segments.
+  name: string
+  description: string | null
+  source_path: string
+  status: AgentStatus
+  problem: AgentProblem | null
+  model: string | null
+  // Null: every tool, because none are declared or `*` is. Empty: no tools. Credentials are hidden.
+  tools: string[] | null
+  disallowed_tools: string[] | null
+  skills: string[] | null
+  permission_mode: string | null
+  memory: string | null
+  // The name of every setting in the file. Values without a column of their own are never kept.
+  fields: string[]
+}
+
+export interface AgentTally {
+  runs: number
+  sessions: number
+  lastRunAt: string
+}
+
+export interface AgentActivity extends AgentTally {
+  key: string // agentRef
+}
+
+// Runs that belong to no single agent file (docs/agents.md, Activity).
+export interface OtherAgentActivity extends AgentTally {
+  // 'unknown': no file fits, and whether it was built in wasn't recorded. 'ambiguous': more than
+  // one agent fits, and nothing recorded says which ran.
+  kind: 'built-in' | 'no-file' | 'unknown' | 'ambiguous'
+  name: string
+  candidates: string[] // agentRef keys, for 'ambiguous' only
+}
+
+export interface AgentActivityList {
+  // Since when every run is counted; earlier known runs are included too.
+  runsSince: string | null
+  agents: AgentActivity[]
+  others: OtherAgentActivity[]
+}
+
+// One agent's runs. All zero and empty for one that never ran.
+export interface AgentRunDetail {
+  runsSince: string | null
+  runs: number
+  sessions: number
+  lastRunAt: string | null
+  // Runs this agent or another could have made.
+  unclearRuns: number
+  projects: ActivityProjectCount[]
+  // Part of their sessions' totals. `runs` is how many of the runs have them recorded.
+  tokens: {
+    runs: number
+    input: number
+    output: number
+    cacheRead: number
+    cacheCreation: number
+  } | null
+  // Newest first, at most MAX_RECENT_RUNS (db/agent-activity.ts).
+  recent: { id: string; startedAt: string; project: string; outputTokens: number | null }[]
+}
+
+export type AgentInstructions =
+  | { status: 'read'; text: string }
+  // settings-not-closed: its settings have no end, so they can't be left out.
+  | { status: 'missing' | 'too-large' | 'unreadable' | 'settings-not-closed' }
+
 export type PluginComponentKind = 'agent' | 'command' | 'mcp' | 'hook' | 'lsp'
 
 // One install's component, resolved from disk by Claude Code's own rules (docs/skill-scanner.md,
@@ -769,6 +853,7 @@ export interface McpServerDetail {
 export const APP_SECTIONS = [
   'overview',
   'skills',
+  'agents',
   'plugins',
   'mcp',
   'configuration',

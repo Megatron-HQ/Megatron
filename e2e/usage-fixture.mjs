@@ -144,3 +144,40 @@ export function writeTrackedSession(fixture, { counterStartedLate = false } = {}
     }
   ])
 }
+
+// One session that started agents: each is a transcript of its own with a settings file beside it.
+export function writeAgentRuns(fixture, agentTypes) {
+  const { record, turn } = sessionRecords(fixture.project, 'with-agents')
+  writeTranscript(fixture, 'with-agents', [
+    record('user', { content: 'An invented prompt' }),
+    turn([{ type: 'text', text: 'An invented reply' }])
+  ])
+  const directory = folder(
+    fixture.config,
+    'projects',
+    'fixture-project',
+    'with-agents',
+    'subagents'
+  )
+  for (const [index, agentType] of agentTypes.entries()) {
+    const agentId = `e2e${index}`
+    const sidechain = { isSidechain: true, agentId }
+    const reply = turn([{ type: 'text', text: 'An invented agent reply' }])
+    writeFileSync(
+      join(directory, `agent-${agentId}.jsonl`),
+      jsonLines([
+        record('user', { content: 'SENTINEL-agent-task' }, sidechain),
+        { ...reply, ...sidechain, attributionAgent: agentType }
+      ])
+    )
+    writeFileSync(
+      join(directory, `agent-${agentId}.meta.json`),
+      JSON.stringify({
+        agentType,
+        isBuiltIn: agentType === 'Explore',
+        description: 'SENTINEL-agent-task',
+        toolUseId: `toolu_${agentId}`
+      })
+    )
+  }
+}

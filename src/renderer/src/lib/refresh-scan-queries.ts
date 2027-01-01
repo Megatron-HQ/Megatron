@@ -8,6 +8,10 @@ const SCAN_QUERY_KEYS = [
   'projects',
   'skill-meta',
   'skill-files',
+  'agents',
+  'agent-activity',
+  'agent-run-detail',
+  'agent-instructions',
   'plugins',
   'plugin-detail',
   // MCP rows hold call counts too, so they refresh after every scan, not only full ones.
@@ -19,6 +23,7 @@ const SCAN_QUERY_KEYS = [
 const USAGE_QUERY_KEYS = ['usage', 'skill-history', 'usage-skill-invocations']
 const INVENTORY_SOURCE_NAMES = new Set([
   'scanSkills',
+  'scanAgents',
   'scanPluginRegistry',
   'scanMcpDeclarations',
   'runLinter'

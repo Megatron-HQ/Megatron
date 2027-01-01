@@ -58,6 +58,8 @@ import { createSupportReport } from './support-report-service'
 import { createProblemLog } from './problem-log'
 import { createScanRecord } from './scan-record'
 import { probeClaudeCli } from './claude-probe'
+import { readAgentInstructions } from './agent-instructions'
+import { deleteUnreadableAgents, isAgentFile, listAgents } from './db/agents'
 import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
 import { usageProjectCatalog, usageSessionPaths, readClaudeAppChats } from './usage-projects'
@@ -97,6 +99,7 @@ import {
 } from './db/queries'
 import {
   allowedLinkTargetSync,
+  allowedStatSync,
   canonicalGrantPath,
   claudeConfig,
   getGrantedPaths,
@@ -184,6 +187,7 @@ import {
   GRANT_GUIDANCE,
   IPC_CHANNELS,
   INVOCATION_PAGE_SIZE,
+  type AgentInstructions,
   type AppSection,
   type GrantChangeResult,
   type McpAddResult,
@@ -871,6 +875,7 @@ app.whenReady().then(() => {
       for (const path of [...remove, ...change.absorbed]) revokePath(path)
       for (const path of change.added) grantPath(selected.get(path)!)
       for (const path of remove) deleteSkillsForProjectRoot(getDb(), path, isPathAllowed)
+      if (remove.length > 0) deleteUnreadableAgents(getDb(), isPathAllowed)
       // Every pick, skipped ones too: picking a hidden folder is asking to see it. Both spellings,
       // since Claude Code may have recorded the folder through a link. Display only, so a failed
       // write must not fail a grant that already happened.
@@ -1051,6 +1056,21 @@ app.whenReady().then(() => {
   )
   secureIpc.handle(IPC_CHANNELS.restoreHealthFinding, (_event, id: string) => health.restore(id))
 
+  secureIpc.handle(IPC_CHANNELS.listAgents, () => listAgents(getDb()))
+  secureIpc.handle(IPC_CHANNELS.revealAgent, (_event, path: string) => {
+    if (!isAgentFile(getDb(), path) || allowedStatSync(path) === null) return false
+    shell.showItemInFolder(path)
+    return true
+  })
+  secureIpc.handle(IPC_CHANNELS.agentActivity, () =>
+    readUsage({ read: 'agent-activity', identity: projectIdentity.snapshot() })
+  )
+  secureIpc.handle(IPC_CHANNELS.agentRunDetail, (_event, key: string) =>
+    readUsage({ read: 'agent-run-detail', key, identity: projectIdentity.snapshot() })
+  )
+  secureIpc.handle(IPC_CHANNELS.agentInstructions, (_event, path: string): AgentInstructions =>
+    isAgentFile(getDb(), path) ? readAgentInstructions(path) : { status: 'missing' }
+  )
   secureIpc.handle(IPC_CHANNELS.listPlugins, () => listPlugins(getDb()))
 
   secureIpc.handle(IPC_CHANNELS.getPluginDetail, (_event, name: string, marketplace: string) =>

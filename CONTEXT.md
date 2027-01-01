@@ -14,6 +14,10 @@ _Avoid_: Capability, tool
 Any frontmatter key on a Skill's `SKILL.md` that Megatron doesn't otherwise model as a first-class field — shown as badges in the Skill Detail view.
 _Avoid_: Frontmatter (that's the whole YAML header block a `SKILL.md` starts with; Metadata is the leftover keys within it Megatron doesn't model directly)
 
+**Agent**:
+A named worker Claude Code can hand part of a task to, defined by a Markdown file's frontmatter (name + description) in a user, project or plugin `agents/` folder. Static, like a Skill: what exists on disk, not whether it ran.
+_Avoid_: Subagent for the definition — "Subagent" is the Trigger Type of work an Agent did
+
 **Skill Source**:
 Which of the three places a Skill lives: Global, Project, or Plugin. Determines discoverability and whether the Skill is user-editable (Plugin Skills aren't — they're silently overwritten on update).
 _Avoid_: Tier, kind, type — "tier" specifically collides with Permission Tier below; use Skill Source for this axis

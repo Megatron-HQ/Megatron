@@ -36,6 +36,7 @@ const [
   { composeContextBudget },
   { listMcpServers },
   { getMcpUsageStats },
+  { getAgentRunDetail, listAgentActivity },
   { getProjectUsageCalendar, getUsageOverviewData, usageSessionPaths },
   { createProjectIdentity },
   { PROJECT_DISCOVERY_LIMITS, discoverProjects },
@@ -55,6 +56,7 @@ const [
     'skill-listing-budget',
     'mcp-queries',
     'mcp-usage',
+    'agent-activity',
     'usage-projects',
     'project-identity',
     'project-discovery',
@@ -210,6 +212,7 @@ const COUNTED_TABLES = {
   turns: 'turn_usage',
   skillCalls: 'skill_invocations',
   mcpCalls: 'mcp_tool_calls',
+  agentRuns: 'subagent_runs',
   prompts: 'prompt_history'
 }
 
@@ -264,11 +267,25 @@ function rebuildSharesOf({ index, archive }) {
   rebuildShares(archive, { isRead: (sessionId) => read.has(sessionId) })
 }
 
+// The generator writes runs but no agent files, and a run without one has no page to measure.
+function addAgentThatRan(index, identity) {
+  index
+    .prepare(
+      `INSERT OR REPLACE INTO agents (scope, source_path, name, description, status, fields)
+       VALUES ('user', '/invented/agents/reviewer.md', 'reviewer', 'Invented', 'loaded', '[]')`
+    )
+    .run()
+  const [agent] = listAgentActivity(index, identity).agents
+  if (agent === undefined) throw new Error('No run was matched to the invented agent')
+  return agent.key
+}
+
 // What each request the window makes costs the main process, which can do nothing else meanwhile, and
 // two parts of the scan worker's job that are worth a row of their own.
 async function measureQueries(folders, profile, { withDiscovery }) {
   const { index, archive, identity: owner } = profile
   const identity = owner.identity()
+  const agentKey = addAgentThatRan(index, identity)
   const queries = {
     skillsList: () => {
       const skills = listSkills(index, identity)
@@ -282,6 +299,8 @@ async function measureQueries(folders, profile, { withDiscovery }) {
     usageOverview: () => getUsageOverviewData(index, archive, identity, NOW),
     usageCalendar: () => getProjectUsageCalendar(archive, NOW.getUTCFullYear(), identity, NOW),
     usageMcp: () => getMcpUsageStats(index, identity, NOW),
+    agentActivity: () => listAgentActivity(index, identity),
+    agentDetail: () => getAgentRunDetail(index, identity, agentKey),
     mcpList: () => listMcpServers(index, null, () => 'unknown'),
     pluginsList: () => listPlugins(index),
     projectMatching: () => owner.reconcile()

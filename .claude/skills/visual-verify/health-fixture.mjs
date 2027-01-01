@@ -34,6 +34,17 @@ const about = (kind, name, projectPath = null) => ({
   target: { kind: 'resource', ref: { kind, key: `fixture-${name}` } }
 })
 
+// Keyed like the agents in agents-fixture.mjs, so their pages show these findings too.
+const agentKey = (name, projectPath) => {
+  const home = WINDOWS ? 'C:\\Fixture' : '/Users/fixture'
+  const path = [projectPath ?? home, '.claude', 'agents', `${name}.md`].join(WINDOWS ? '\\' : '/')
+  return `${projectPath ? 'project' : 'user'}:${WINDOWS ? path.replaceAll('\\', '/').toLowerCase() : path}`
+}
+const aboutAgent = (name, projectPath = null) => {
+  const ref = { kind: 'agent', key: agentKey(name, projectPath) }
+  return { ...about('agent', name, projectPath), resource: ref, target: { kind: 'resource', ref } }
+}
+
 const FINDINGS = [
   finding(1, {
     severity: 'error',
@@ -41,6 +52,15 @@ const FINDINGS = [
     title: 'Claude Code can’t read this skill’s settings',
     details: ['Missing or invalid YAML frontmatter'],
     recommendation: 'Fix the block between the --- lines at the top of SKILL.md.'
+  }),
+  finding(8, {
+    severity: 'error',
+    ...aboutAgent('release-checker', PROJECT),
+    title: 'Claude Code skips this agent',
+    details: [
+      `It has no description. (${[PROJECT, '.claude', 'agents', 'release-checker.md'].join(WINDOWS ? '\\' : '/')})`
+    ],
+    recommendation: 'Correct the settings at the top of the agent’s file.'
   }),
   finding(2, {
     ...about(
@@ -78,6 +98,14 @@ const FINDINGS = [
     recommendation: 'Open the plugin to update it.',
     observedAt: minutesAgo(3 * 24 * 60)
   }),
+  finding(9, {
+    severity: 'info',
+    ...aboutAgent('reviewer'),
+    title: 'Lists a skill Megatron didn’t find',
+    details: ['release-notse'],
+    recommendation:
+      'Check the name. Nothing is wrong if the skill comes with Claude Code or is a file in a commands folder, which Megatron doesn’t look for.'
+  }),
   finding(5, {
     severity: 'info',
     title: 'Skills not used in the last 30 days',
@@ -96,7 +124,7 @@ const FINDINGS = [
 ]
 
 const sources = (states = {}) =>
-  ['skills', 'plugins', 'mcp', 'hooks', 'unused-skills'].map((name) => ({
+  ['skills', 'agents', 'plugins', 'mcp', 'hooks', 'unused-skills'].map((name) => ({
     name,
     state: states[name] ?? 'checked',
     checkedAt: minutesAgo(2)

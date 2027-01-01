@@ -126,6 +126,29 @@ CREATE TABLE IF NOT EXISTS plugin_components (
   PRIMARY KEY (install_path, kind, name)
 );
 
+-- One agent definition file (docs/agents.md). User and project files come from the agents scan, a
+-- plugin's from the plugin scan. Never the instructions, nor a value without a column here: hooks
+-- and MCP servers can hold credentials.
+CREATE TABLE IF NOT EXISTS agents (
+  scope TEXT NOT NULL CHECK (scope IN ('user', 'project', 'plugin')),
+  source_path TEXT NOT NULL,
+  project_path TEXT,                  -- project agents only
+  install_path TEXT,                  -- plugin agents only, as in plugin_components
+  name TEXT NOT NULL,                 -- without the plugin prefix
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IN ('loaded', 'skipped', 'unknown')),
+  problem TEXT CHECK (problem IN
+    ('missing-description', 'invalid-name', 'settings-unreadable', 'over-limit')),
+  model TEXT,
+  tools TEXT,                         -- JSON list with credentials hidden; NULL when not declared
+  disallowed_tools TEXT,              -- likewise
+  skills TEXT,                        -- likewise
+  permission_mode TEXT,
+  memory TEXT,
+  fields TEXT NOT NULL,               -- JSON list of every setting's name
+  PRIMARY KEY (scope, source_path)
+);
+
 -- One call to an MCP server's tool, read from a transcript (docs/mcp-servers.md, Call data).
 -- Metadata only: never the tool's input or its result.
 CREATE TABLE IF NOT EXISTS mcp_tool_calls (
@@ -144,6 +167,18 @@ CREATE TABLE IF NOT EXISTS mcp_tool_calls (
   result_images INTEGER               -- image blocks returned; NULL with no tool_result
 );
 CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_session_id ON mcp_tool_calls(session_id);
+
+-- One agent Claude Code started, read from its own transcript file (docs/transcript-ingest.md, Agent
+-- runs). Never what it was asked. Which definition ran is worked out when read (agent-activity.ts).
+CREATE TABLE IF NOT EXISTS subagent_runs (
+  agent_id TEXT PRIMARY KEY,          -- subagent filename stem, as in turn_usage.agent_id
+  session_id TEXT NOT NULL REFERENCES sessions_meta(session_id),
+  cwd TEXT,                           -- its own records' cwd: a session can move folders
+  agent_name TEXT NOT NULL,           -- as Claude Code names it: a plugin's carries `<plugin>:`
+  is_built_in INTEGER,                -- NULL when Claude Code didn't record it
+  started_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_subagent_runs_session_id ON subagent_runs(session_id);
 
 -- One MCP server Declaration in local, project, or user scope (docs/mcp-servers.md, Sources).
 -- Plugin Declarations stay in plugin_components. Never a config value: see Stored config there.
@@ -289,12 +324,12 @@ CREATE TABLE IF NOT EXISTS session_turn (
   PRIMARY KEY (session_id, logical_turn_key)
 ) WITHOUT ROWID;
 
--- The same for skill invocations (source_uuid) and MCP calls (tool_use_id). A key held here with no
--- row of its own is a replay whose owner is gone, so only its session is read again. Nothing stops a
--- skill and an MCP call from having the same key, so each is looked up by its own kind.
+-- The same for skill invocations (source_uuid), MCP calls (tool_use_id) and agent runs (agent_id). A key held here with no
+-- row of its own is a replay whose owner is gone, so only its session is read again. Nothing stops
+-- two kinds from having the same key, so each is looked up by its own kind.
 CREATE TABLE IF NOT EXISTS session_call (
   session_id TEXT NOT NULL REFERENCES sessions_meta(session_id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('skill', 'mcp')),
+  kind TEXT NOT NULL CHECK (kind IN ('skill', 'mcp', 'agent')),
   call_key TEXT NOT NULL,
   PRIMARY KEY (session_id, kind, call_key)
 ) WITHOUT ROWID;

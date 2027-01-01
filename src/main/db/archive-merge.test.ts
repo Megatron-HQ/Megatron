@@ -58,6 +58,14 @@ function mcpCall(archive: Database.Database, isError: number | null, chars: numb
     )
     .run(NOVEMBER, isError, chars)
 }
+function agentRun(archive: Database.Database, id: string, builtIn: number | null): void {
+  archive
+    .prepare(
+      `INSERT INTO history_subagent_runs (agent_id, session_id, project, agent_name, is_built_in,
+         started_at) VALUES (?, 's', '/repo', 'reviewer', ?, ?)`
+    )
+    .run(id, builtIn, NOVEMBER)
+}
 function skillUse(archive: Database.Database, name: string, path: string | null): void {
   archive
     .prepare(
@@ -190,7 +198,27 @@ describe('combining a backup with the current archive', () => {
     ])
   })
 
-  it.each(['history_coverage', 'history_transcript_coverage'])(
+  it('counts an agent run both archives hold once, and adds the ones only the backup has', () => {
+    agentRun(current, 'both', null)
+    agentRun(backup, 'both', 0)
+    agentRun(backup, 'older', 1)
+    combineArchives(current, backup, NOW)
+    expect(
+      rows(current, 'SELECT agent_id, is_built_in FROM history_subagent_runs ORDER BY agent_id')
+    ).toEqual([
+      { agent_id: 'both', is_built_in: 0 },
+      { agent_id: 'older', is_built_in: 1 }
+    ])
+  })
+
+  it('combines a backup made before agent runs were kept', () => {
+    backup.exec('DROP TABLE history_subagent_runs')
+    agentRun(current, 'mine', 0)
+    combineArchives(current, backup, NOW)
+    expect(rows(current, 'SELECT agent_id FROM history_subagent_runs')).toHaveLength(1)
+  })
+
+  it.each(['history_coverage', 'history_transcript_coverage', 'history_subagent_coverage'])(
     'joins overlapping %s and keeps a real gap',
     (table) => {
       covered(current, table, '2026-11-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z')

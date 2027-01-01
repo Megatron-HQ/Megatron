@@ -1,4 +1,25 @@
 {
+  "0.12.0": {
+    "title": "Meet your agents",
+    "highlights": [
+      {
+        "title": "Every agent on one page",
+        "body": "Agents lists your own, project and plugin agents, how often each one ran, and what it is told to do.",
+        "action": {
+          "kind": "section",
+          "section": "agents"
+        }
+      },
+      {
+        "title": "Find agents that need fixing",
+        "body": "Overview tells you when Claude Code skips one of your agents and why, and Configuration lists the hooks your agents bring.",
+        "action": {
+          "kind": "section",
+          "section": "overview"
+        }
+      }
+    ]
+  },
   "0.11.0": {
     "title": "See every hook",
     "highlights": [

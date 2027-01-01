@@ -28,6 +28,7 @@ export interface ArchiveSummary {
   responses: number
   skillUses: number
   mcpCalls: number
+  agentRuns: number
 }
 
 export interface UsageHistoryStatus {

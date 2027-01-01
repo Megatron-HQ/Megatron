@@ -1,13 +1,16 @@
 import type Database from 'better-sqlite3'
+import type { CoverageTable } from '../ingest/usage-history'
 
-// The usage archive (usage-history.db) keeps Skill Invocations, MCP calls and responses after Claude
-// Code prunes their transcripts (#51). Main attaches it to its index connection under this name so one
+// The usage archive (usage-history.db) keeps Skill Invocations, MCP calls, agent runs and responses after
+// Claude Code prunes their transcripts (#51). Main attaches it to its index connection under this name so one
 // query can read both; the scan worker and tests that never attach it read the index alone.
 const ARCHIVE_SCHEMA = 'usage_archive'
 const REQUIRED_TABLES = [
   'history_skill_invocations',
   'history_mcp_calls',
+  'history_subagent_runs',
   'history_transcript_coverage',
+  'history_subagent_coverage',
   'history_sessions',
   'history_models',
   'history_turns',
@@ -112,6 +115,62 @@ export function knownMcpCallsSql(db: Database.Database): string {
                       WHERE a.tool_use_id = c.tool_use_id))`
 }
 
+const INDEX_RUNS = `
+  SELECT r.agent_id, r.session_id, sm.cwd AS project, r.cwd, r.agent_name, r.is_built_in, r.started_at,
+    0 AS transcript_pruned
+  FROM subagent_runs r JOIN sessions_meta sm ON sm.session_id = r.session_id`
+
+const ARCHIVED_RUNS = `
+  SELECT a.agent_id, COALESCE(r.session_id, a.session_id) AS session_id,
+    COALESCE(sm.cwd, a.project) AS project, CASE WHEN r.agent_id IS NULL THEN a.cwd ELSE r.cwd END AS cwd,
+    COALESCE(r.agent_name, a.agent_name) AS agent_name,
+    COALESCE(r.is_built_in, a.is_built_in) AS is_built_in,
+    COALESCE(r.started_at, a.started_at) AS started_at,
+    CASE WHEN r.agent_id IS NULL THEN 1 ELSE 0 END AS transcript_pruned
+  FROM ${ARCHIVE_SCHEMA}.history_subagent_runs a
+  LEFT JOIN subagent_runs r ON r.agent_id = a.agent_id
+  LEFT JOIN sessions_meta sm ON sm.session_id = r.session_id`
+
+// A parenthesized subquery: every agent run Megatron knows of, once. project is its session's
+// folder, cwd its own; transcript_pruned is 1 when only the archive holds the run.
+export function knownSubagentRunsSql(db: Database.Database): string {
+  if (!hasUsageArchive(db)) return `(${INDEX_RUNS})`
+  return `(${ARCHIVED_RUNS}
+    UNION ALL ${INDEX_RUNS}
+    WHERE NOT EXISTS (SELECT 1 FROM ${ARCHIVE_SCHEMA}.history_subagent_runs a
+                      WHERE a.agent_id = r.agent_id))`
+}
+
+const AGENT_TOKENS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_creation_tokens']
+const NOT_IN_INDEX = ['logical_turn_key', 'source_uuid']
+  .map((key) => `NOT EXISTS (SELECT 1 FROM turn_usage tu WHERE tu.${key} = a.${key})`)
+  .join(' AND ')
+
+// A parenthesized subquery with agent_id and the token counts: every response an agent run got, once,
+// with the larger count of the two. It has no session, because a response keeps the one it was first
+// archived under while knownSubagentRunsSql gives the run's current one, so the two can't be joined.
+// CROSS JOIN makes SQLite start from the few responses of agents rather than from every archived one.
+export function knownAgentResponsesSql(db: Database.Database): string {
+  if (!hasUsageArchive(db))
+    return `(SELECT agent_id, ${AGENT_TOKENS.join(', ')}
+             FROM turn_usage WHERE agent_id IS NOT NULL)`
+  const largerCounts = AGENT_TOKENS.map(
+    (tokens) => `MAX(tu.${tokens}, COALESCE(a.${tokens}, same.${tokens}, 0)) AS ${tokens}`
+  )
+  return `(SELECT tu.agent_id, ${largerCounts.join(', ')}
+    FROM turn_usage tu
+    LEFT JOIN ${ARCHIVE_SCHEMA}.history_turns a ON a.logical_turn_key = tu.logical_turn_key
+    LEFT JOIN ${ARCHIVE_SCHEMA}.history_turns same ON a.logical_turn_key IS NULL
+      AND same.source_uuid = tu.source_uuid
+      AND NOT EXISTS (SELECT 1 FROM turn_usage k WHERE k.logical_turn_key = same.logical_turn_key)
+    WHERE tu.agent_id IS NOT NULL
+    UNION ALL
+    SELECT f.agent_id, ${AGENT_TOKENS.map((tokens) => `a.${tokens}`).join(', ')}
+    FROM ${ARCHIVE_SCHEMA}.history_turn_facts f
+    CROSS JOIN ${ARCHIVE_SCHEMA}.history_turns a ON a.logical_turn_key = f.logical_turn_key
+    WHERE f.agent_id IS NOT NULL AND ${NOT_IN_INDEX})`
+}
+
 const INDEX_RESPONSES = `
   SELECT tu.model, tu.effort, tu.output_tokens, tu.invoked_at FROM turn_usage tu`
 
@@ -144,16 +203,27 @@ export function knownResponsesSql(db: Database.Database): string {
 // any is recorded, the oldest retained transcript's mtime, the point from which Claude Code's
 // mtime-based pruning has left every transcript in place. Older known uses are still counted.
 export function usageHistorySince(db: Database.Database): string | null {
-  if (hasUsageArchive(db)) {
-    const start = db
-      .prepare(
-        `SELECT start_at FROM ${ARCHIVE_SCHEMA}.history_transcript_coverage
-         ORDER BY end_at DESC LIMIT 1`
-      )
-      .pluck()
-      .get() as string | undefined
-    if (start !== undefined) return start
-  }
+  return latestCoverageStart(db, 'history_transcript_coverage') ?? oldestTranscriptChange(db)
+}
+
+// The same for agent runs, which the archive began to keep later. Null until a Scan has archived
+// them: other uses going back further say nothing about runs.
+export function agentRunsSince(db: Database.Database): string | null {
+  return hasUsageArchive(db)
+    ? latestCoverageStart(db, 'history_subagent_coverage')
+    : oldestTranscriptChange(db)
+}
+
+function latestCoverageStart(db: Database.Database, table: CoverageTable): string | null {
+  if (!hasUsageArchive(db)) return null
+  const start = db
+    .prepare(`SELECT start_at FROM ${ARCHIVE_SCHEMA}.${table} ORDER BY end_at DESC LIMIT 1`)
+    .pluck()
+    .get() as string | undefined
+  return start ?? null
+}
+
+function oldestTranscriptChange(db: Database.Database): string | null {
   const oldest = db.prepare('SELECT MIN(source_mtime_ms) FROM sessions_meta').pluck().get() as
     number | null
   return oldest === null ? null : new Date(oldest).toISOString()

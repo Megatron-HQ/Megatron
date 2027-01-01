@@ -450,6 +450,19 @@ export const scenarios = [
       }
     },
     {
+      name: `overview-agents-${theme}`,
+      screen: 'overview',
+      async run(window, app) {
+        await openOverview(window, app, 'health-findings', theme)
+        await window
+          .getByLabel('Overview filters')
+          .getByRole('button', { name: /^Agents/ })
+          .click()
+        await window.getByRole('button', { name: /^Error: Claude Code skips/ }).click()
+        await window.getByRole('button', { name: /^Suggestion: Lists a skill/ }).click()
+      }
+    },
+    {
       name: `overview-hidden-${theme}`,
       screen: 'overview',
       async run(window, app) {
@@ -573,6 +586,16 @@ export const scenarios = [
       await openConfiguration(window, app, 'config-populated')
       await openHooks(window)
       await window.getByRole('radio', { name: 'Skills' }).click()
+    }
+  },
+  {
+    name: 'configuration-hooks-agents',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-populated')
+      await openHooks(window)
+      await window.getByRole('radio', { name: 'Agents' }).click()
+      await window.getByRole('button', { name: /With its agent/ }).click()
     }
   },
   {
@@ -2492,7 +2515,7 @@ export const scenarios = [
     screen: 'command-palette',
     async run(window) {
       await window.keyboard.press('Meta+k')
-      await window.getByPlaceholder(/search skills, plugins/i).fill('ponytail')
+      await window.getByPlaceholder(/search skills, agents/i).fill('ponytail')
       await window
         .getByRole('option', { name: /^ponytail/ })
         .first()
@@ -4040,6 +4063,68 @@ export const scenarios = [
       await openMcpSection(window)
     }
   },
+  ...['light', 'dark'].flatMap((theme) => [
+    {
+      name: `agents-list-${theme}`,
+      screen: 'agents',
+      async run(window, app) {
+        await openAgents(window, app, 'agents-sample', theme)
+        await window.getByText('old-reviewer', { exact: true }).waitFor()
+      }
+    },
+    {
+      name: `agents-detail-${theme}`,
+      screen: 'agents',
+      async run(window, app) {
+        await openAgents(window, app, 'agents-sample', theme)
+        await window.locator('tbody tr').filter({ hasText: 'reviewer' }).first().click()
+        await window.getByText('Leave out anything you are not sure about.').waitFor()
+        await window.getByText('Lists a skill Megatron didn’t find', { exact: true }).waitFor()
+        await window.waitForTimeout(MOTION_SETTLE_MS)
+      }
+    }
+  ]),
+  {
+    name: 'agents-detail-instructions',
+    screen: 'agents',
+    async run(window, app) {
+      await openAgents(window, app, 'agents-sample', 'light')
+      await window.locator('tbody tr').filter({ hasText: 'reviewer' }).first().click()
+      await window.getByText('Leave out anything you are not sure about.').scrollIntoViewIfNeeded()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    // Never ran, and Claude Code skips it.
+    name: 'agents-detail-skipped',
+    screen: 'agents',
+    async run(window, app) {
+      await openAgents(window, app, 'agents-sample', 'light')
+      await window.locator('tbody tr').filter({ hasText: 'release-checker' }).click()
+      await window.getByText('Claude Code skips this agent', { exact: true }).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    // No agent of the user's own, but built-in ones ran.
+    name: 'agents-none',
+    screen: 'agents',
+    async run(window, app) {
+      await openAgents(window, app, 'agents-none', 'light')
+      await window.getByText('No agents yet', { exact: true }).waitFor()
+    }
+  },
+  {
+    name: 'command-palette-agents',
+    screen: ['command-palette', 'agents'],
+    async run(window, app) {
+      await openAgents(window, app, 'agents-sample', 'light')
+      await window.keyboard.press('ControlOrMeta+k')
+      await window.getByRole('dialog').getByRole('combobox').fill('agent writer')
+      await window.getByRole('option', { name: /test-writer/ }).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
   {
     name: 'mcp-inventory-loading',
     screen: 'mcp-inventory',
@@ -4370,6 +4455,23 @@ async function pasteMcpServer(dialog, config) {
 async function openMcpSection(window) {
   await window.getByRole('button', { name: 'MCP servers', exact: true }).click()
   await window.getByRole('heading', { name: /^All MCP servers · \d+$/ }).waitFor()
+}
+
+async function openAgents(window, app, mode, theme) {
+  await app.evaluate((_, selected) => {
+    for (const name of ['list', 'activity', 'run-detail', 'instructions'])
+      globalThis.megatronVisualFixtures.set(`agents:${name}`, selected)
+    globalThis.megatronVisualFixtures.set('plugins:list', selected)
+    globalThis.megatronVisualFixtures.set('health:get', 'health-findings')
+  }, mode)
+  await window.evaluate((value) => window.api.setTheme(value), theme)
+  await window.reload()
+  await window
+    .getByLabel('Main navigation')
+    .getByRole('button', { name: 'Agents', exact: true })
+    .click()
+  await window.getByRole('heading', { name: /^All agents/ }).waitFor()
+  await window.waitForTimeout(MOTION_SETTLE_MS)
 }
 
 async function openOverview(window, app, mode, theme) {

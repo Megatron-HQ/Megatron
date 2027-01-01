@@ -10,8 +10,9 @@ import {
   type HooksInspection,
   type HookState
 } from '../../shared/hook-inspector'
-import { normalizeProjectPath } from '../../shared/project-path'
+import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import type { ReadStatus } from '../../shared/resource'
+import { readAgentHooks } from '../ingest/agent-parser'
 import { isRecord, readPluginEnablement, readSkillOverrides } from '../ingest/claude-settings'
 import { readPluginHookSources, type MarketplaceEntryRef } from '../ingest/plugin-components'
 import { isUnreadManifest, type UnreadManifest } from '../ingest/plugin-registry'
@@ -53,9 +54,20 @@ export interface HookSkillOwner {
   projectPath: string | null
 }
 
+export interface HookAgentOwner {
+  agent: string
+  path: string
+  // Null for the user's own.
+  projectPath: string | null
+  // False once the Scan has seen that it declares none, so its file needn't be read again.
+  mayHaveHooks: boolean
+}
+
 export interface HookOwners {
   plugins: HookPluginOwner[]
   skills: HookSkillOwner[]
+  // All of them, since one without hooks can still replace another.
+  agents: HookAgentOwner[]
 }
 
 interface HookFile {
@@ -134,6 +146,37 @@ function skillFile(skillOwner: HookSkillOwner): HookFile[] {
     // Broken frontmatter without a hooks key is the skill linter's finding, not a hook's.
     return HOOKS_KEY.test(block) ? [hookFile(source, 'invalid', undefined, owner)] : []
   }
+}
+
+function agentFile({ agent, path }: HookAgentOwner): HookFile[] {
+  const source: HookSource = { kind: 'agent', agent, path }
+  const read = readAllowedFile(path)
+  const status = readStatusOf(path, read)
+  if (status === 'missing') return []
+  if (status !== 'read' || read.contents === null) return [hookFile(source, status, undefined)]
+  const content = read.contents.toString('utf8')
+  const { readable, hooks } = readAgentHooks(content)
+  // `hooks:` with nothing after it declares none.
+  if (readable)
+    return hooks === undefined || hooks === null ? [] : [hookFile(source, 'read', hooks)]
+  // Settings that can't be read are Overview's finding about the agent, unless hooks are in them.
+  return HOOKS_KEY.test(extractFrontmatterBlock(content) ?? '')
+    ? [hookFile(source, 'invalid', undefined)]
+    : []
+}
+
+// A project's agent is used instead of the user's one with the same name. One in a package's own
+// folder is too, but only by sessions started there, so the user's still counts for the project.
+function agentsInUse(agents: HookAgentOwner[]): HookAgentOwner[] {
+  const replaced = new Set(
+    agents
+      .filter(
+        ({ path, projectPath }) =>
+          projectPath !== null && isWithinProjectPath(path, join(projectPath, '.claude', 'agents'))
+      )
+      .map(({ agent }) => agent)
+  )
+  return agents.filter(({ agent, projectPath }) => projectPath !== null || !replaced.has(agent))
 }
 
 const isUnread = ({ status }: { status: ReadStatus }): boolean =>
@@ -217,12 +260,15 @@ export function inspectHooks(
       hookFile({ kind: 'settings', scope, path }, status, settings.hooks)
     ),
     ...[...plugins.values()].flatMap(pluginFiles),
-    ...owners.skills.filter(loadsHere).flatMap(skillFile)
+    ...owners.skills.filter(loadsHere).flatMap(skillFile),
+    ...agentsInUse(owners.agents.filter(loadsHere))
+      .filter(({ mayHaveHooks }) => mayHaveHooks)
+      .flatMap(agentFile)
   ]
 
   const stateOf = ({ source, overrideName }: HookFile, hook: ParsedHook | null): HookState => {
     if (off === true) return 'hooks-off'
-    const plugin = source.kind === 'settings' ? null : source.plugin
+    const plugin = 'plugin' in source ? source.plugin : null
     if (plugin !== null && enablement.known && enablement.disabled.has(plugin)) return 'plugin-off'
     const isOwnSkill = source.kind === 'skill' && plugin === null
     if (isOwnSkill && !isSettingsUnread && overrides.get(overrideName ?? source.skill) === 'off')
@@ -231,6 +277,7 @@ export function inspectHooks(
     if (plugin !== null && !enablement.known) return 'unknown'
     if (isOwnSkill && isSettingsUnread) return 'unknown'
     if (hook?.target.type === 'http' && mayLimitHttp) return 'unknown'
+    if (source.kind === 'agent') return 'with-agent'
     return source.kind === 'skill' ? 'after-skill' : 'active'
   }
 

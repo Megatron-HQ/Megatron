@@ -6,6 +6,10 @@ import type { SupportReportSave } from './support-report'
 import type { UsageProjectCatalog } from './usage-projects'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from './whats-new'
 import type {
+  AgentActivityList,
+  AgentInstructions,
+  AgentRow,
+  AgentRunDetail,
   AllowedPathRow,
   AppSection,
   ClaudeFolderChoice,
@@ -67,6 +71,12 @@ export interface Api {
   narrowAllowedPath: (path: string) => Promise<GrantChangeResult>
   revokeAllowedPath: (path: string) => Promise<AllowedPathRow[]>
   openExternal: (url: string) => Promise<void>
+  listAgents: () => Promise<AgentRow[]>
+  // False when the file is gone, or isn't an agent's.
+  revealAgent: (path: string) => Promise<boolean>
+  getAgentActivity: () => Promise<AgentActivityList>
+  getAgentRunDetail: (key: string) => Promise<AgentRunDetail>
+  getAgentInstructions: (path: string) => Promise<AgentInstructions>
   listPlugins: () => Promise<PluginRow[]>
   getPluginDetail: (name: string, marketplace: string) => Promise<PluginDetailResult | null>
   listMcpServers: () => Promise<McpServerList>

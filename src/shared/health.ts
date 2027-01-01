@@ -11,7 +11,7 @@ export type HealthTarget =
   // The Hooks panel in Configuration. Null project: the user's own settings.
   | { kind: 'hooks'; project: string | null }
 
-export type HealthSourceName = 'skills' | 'plugins' | 'mcp' | 'hooks' | 'unused-skills'
+export type HealthSourceName = 'skills' | 'agents' | 'plugins' | 'mcp' | 'hooks' | 'unused-skills'
 // partial: read, but something in it could not be. not-checked: nothing can be said from it.
 export type HealthSourceState = 'checked' | 'partial' | 'not-checked'
 export interface HealthSource {

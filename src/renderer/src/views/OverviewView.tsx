@@ -49,6 +49,7 @@ const LEVELS: readonly { value: HealthLevel; label: string }[] = [
 ]
 const TYPE_TITLES: Record<HealthType, string> = {
   skill: 'Skills',
+  agent: 'Agents',
   plugin: 'Plugins',
   mcp: 'MCP servers',
   hook: 'Hooks',
@@ -88,7 +89,7 @@ interface OverviewViewProps {
   scanning: boolean
   onOpenSection: (section: AppSection) => void
   // False when what the finding is about has gone.
-  onOpenFinding: (finding: HealthFinding) => boolean
+  onOpenFinding: (finding: HealthFinding) => Promise<boolean>
   onOpenSearch: () => void
   onHidden: (message: string, undo: () => void) => void
   // The finding Back returns from, so its row is open and focused again.
@@ -184,9 +185,13 @@ export function OverviewView({
     })
   }
 
-  function open(finding: HealthFinding): void {
-    if (onOpenFinding(finding)) return
-    setFailure({ id: finding.id, message: 'This is no longer here. Rescan to update the list.' })
+  async function open(finding: HealthFinding): Promise<void> {
+    const isOpened = await onOpenFinding(finding).catch(() => false)
+    setFailure(
+      isOpened
+        ? null
+        : { id: finding.id, message: 'This is no longer here. Rescan to update the list.' }
+    )
   }
 
   const statusIcon = status && STATUS_ICON[status.kind]
@@ -298,7 +303,7 @@ export function OverviewView({
                     finding={finding}
                     expanded={expanded.has(finding.id)}
                     onToggle={() => toggle(finding.id)}
-                    onOpen={() => open(finding)}
+                    onOpen={() => void open(finding)}
                     busy={change.isPending}
                     onChange={(action) => change.mutate({ finding, action })}
                     failure={failure?.id === finding.id ? failure.message : null}
@@ -342,7 +347,7 @@ function FindingRow({
     target.kind === 'hooks' && subject
       ? `Open: ${finding.title}, ${subject.name}`
       : resourceName
-        ? `Open ${resourceName}`
+        ? `${openLabel} ${resourceName}`
         : `${openLabel}: ${finding.title}`
 
   return (

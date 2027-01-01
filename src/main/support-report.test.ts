@@ -51,6 +51,7 @@ const healthy: SupportReportInput = {
     responses: 5000,
     skillUses: 60,
     mcpCalls: 70,
+    agentRuns: 26,
     firstActivityAt: '2026-08-01T01:02:03.000Z',
     lastActivityAt: FINISHED,
     promptCoverage: { ranges: 2, startAt: '2026-08-01T00:00:00.000Z', endAt: FINISHED },
@@ -126,6 +127,7 @@ Usage history
   Responses: 5000
   Skill uses: 60
   MCP calls: 70
+  Agent runs: 26
   Activity: 2026-08-01 to 2026-12-27
   Prompt coverage: 2 ranges, 2026-08-01 to 2026-12-27
   Transcript coverage: none

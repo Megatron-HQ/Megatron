@@ -344,6 +344,7 @@ export type ScanTask =
 
 const INVENTORY_SOURCES = new Set([
   'scanSkills',
+  'scanAgents',
   'scanPluginRegistry',
   'scanMcpDeclarations',
   'runLinter'
