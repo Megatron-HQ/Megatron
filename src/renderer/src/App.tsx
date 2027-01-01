@@ -415,8 +415,8 @@ function App(): React.JSX.Element {
   const plugins = useMemo(() => pluginsData ?? [], [pluginsData])
   const agents = useMemo(() => agentsData ?? [], [agentsData])
   const agentRows = useMemo(
-    () => agentListRows(agents, agentActivity, plugins),
-    [agents, agentActivity, plugins]
+    () => agentListRows(agents, agentActivity, pluginsData),
+    [agents, agentActivity, pluginsData]
   )
   const mcpServers = useMemo(() => mcpData?.servers ?? [], [mcpData])
   const projectLabels = useMemo(

@@ -126,11 +126,18 @@ describe('a plugin’s agent', () => {
     expect(shownFile([install('1'), install('2', off)])).toBe('/cache/kit/1/agents/helper.md')
   })
 
-  it('is off only when its plugin is off everywhere', () => {
-    const stateWith = (installs: PluginInstall[]): string | null =>
-      agentState(agentListRows(copies, activity(), [kit(installs)])[0])
+  it('is off when no copy of it is in use', () => {
+    const stateWith = (installs: PluginInstall[], agents = copies): string | null =>
+      agentState(agentListRows(agents, activity(), [kit(installs)])[0])
     expect(stateWith([install('1', off), install('2', off)])).toBe('disabled')
     expect(stateWith([install('1', off), install('2')])).toBeNull()
+    expect(stateWith([install('1', off), install('2', { project_missing: true })])).toBe('disabled')
+    // The version that is on no longer brings it.
+    expect(stateWith([install('1', off), install('2')], [copies[0]])).toBe('disabled')
+  })
+
+  it('is not called off before the plugins are read', () => {
+    expect(agentState(agentListRows(copies, activity(), undefined)[0])).toBeNull()
   })
 })
 
