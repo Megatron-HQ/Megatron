@@ -29,6 +29,7 @@ function row(overrides: Partial<McpServerRow>): McpServerRow {
     hasLiteralCredential: false,
     hasPendingApproval: false,
     prefixCollision: false,
+    installPaths: [],
     pluginDisabled: false,
     warnings: 0,
     notices: 0,

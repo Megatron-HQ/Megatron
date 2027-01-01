@@ -1307,6 +1307,10 @@ app.whenReady().then(() => {
     readUsage({ read: 'mcp-usage', identity: projectIdentity.snapshot() })
   )
 
+  secureIpc.handle(IPC_CHANNELS.projectActivity, () =>
+    readUsage({ read: 'project-activity', identity: projectIdentity.snapshot() })
+  )
+
   secureIpc.on(IPC_CHANNELS.getInitialSection, (event) => {
     event.returnValue = resolveInitialSection(themeStore)
   })

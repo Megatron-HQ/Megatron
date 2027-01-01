@@ -19,6 +19,13 @@ in `lib/health-view.ts` (`DESIGN.md` owns the look); the database part is the `h
 | Plugin updates  | Dated by the marketplace's `lastUpdated` in `known_marketplaces.json`, read when asked                                                                                                                                                                                              | The catalog can be weeks old. A column in the index would make every user rescan for it          |
 | Hidden findings | In `preferences.json` (`healthDismissals`), per Claude Code folder, as hashes only                                                                                                                                                                                                  | They must survive an index rebuild, and the file must not gain paths, names or messages          |
 
+## The projects a finding is about
+
+One finding can be about several projects, such as a broken hook in a plugin that two of them have.
+`scope` holds the first, for display; `projectPaths` holds all, and is what a project page must use.
+It is empty for what is the user's own. An update counts only for the projects whose copy is out of
+date, and a plugin's skill or agent only for those that use that version and have it on.
+
 ## Hiding and coming back
 
 A finding's id is its rule and a hash of its subject. Its facts are hashes of each problem inside

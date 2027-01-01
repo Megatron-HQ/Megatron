@@ -1,3 +1,6 @@
+// A walk that ran into its limit can skip thousands. Past this many, naming them helps nobody.
+export const MAX_UNREAD_FOLDERS = 100
+
 export const SCAN_SOURCE_LABELS: Readonly<Record<string, string>> = {
   scanSkills: 'Skills',
   scanAgents: 'Agents',

@@ -206,6 +206,7 @@ export function scanAgents(
   const isPartial = issues.length > 0 || discovery === null || discovery.incomplete
   return {
     status: isPartial ? 'partial' : 'complete',
-    ...(issues.length > 0 ? { issues } : {})
+    ...(issues.length > 0 ? { issues } : {}),
+    ...(discovery?.incomplete ? { unreadFolders: discovery.unreadFolders } : {})
   }
 }

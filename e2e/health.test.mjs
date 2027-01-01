@@ -30,6 +30,8 @@ e2eTest(
     // The fixture has no prompt history, so unused skills can't be judged: said, not hidden.
     assert.equal(report.sources.find(({ name }) => name === 'unused-skills').state, 'not-checked')
     assert.equal(report.contextMeasuredAt, null)
+    // Every folder here was read, so no project may be told that its lists are incomplete.
+    assert.deepEqual(report.gaps, { everywhere: false, files: [], folders: [] })
 
     await window.evaluate((id) => window.api.dismissHealthFinding(id, null), update.id)
     assert.deepEqual(byRule(await getHealth(session), 'plugin-update')[0].dismissal, {

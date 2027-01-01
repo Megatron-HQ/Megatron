@@ -37,7 +37,15 @@ const ignoreTimeout = (error) => {
 }
 
 const DEMO = { name: 'demo', version: '1.0.0', scope: 'user' }
-const SECTIONS = ['Overview', 'Skills', 'Plugins', 'MCP servers', 'Configuration', 'Usage']
+const SECTIONS = [
+  'Overview',
+  'Skills',
+  'Agents',
+  'Plugins',
+  'MCP servers',
+  'Configuration',
+  'Usage'
+]
 const USAGE_PANELS = [
   'Activity',
   'History',

@@ -27,6 +27,7 @@ export const IPC_CHANNELS = {
   listAgents: 'agents:list',
   revealAgent: 'agents:reveal',
   agentActivity: 'agents:activity',
+  projectActivity: 'projects:activity',
   agentRunDetail: 'agents:run-detail',
   agentInstructions: 'agents:instructions',
   listMcpServers: 'mcp:list',
@@ -315,6 +316,7 @@ export interface ScanSourceSummary {
   name: string
   status: 'complete' | 'partial' | 'failed'
   issues?: ScanIssue[]
+  unreadFolders?: string[]
   failureReason?: 'timeout' | 'worker_crash' | 'scan_error'
   // Absent when the worker stopped before the source finished.
   durationMs?: number
@@ -364,6 +366,9 @@ export interface ScanIssue {
 export interface ScanTaskResult {
   status: 'complete' | 'partial'
   issues?: ScanIssue[]
+  // Folders it couldn't look into that no issue names, at most one more than MAX_UNREAD_FOLDERS.
+  // Empty is an answer too: a partial scan without this can't say what it missed.
+  unreadFolders?: string[]
   projects?: ProjectFolder[]
   findings?: RepoFindings
 }
@@ -750,6 +755,8 @@ export interface McpServerRow {
   projectCount: number
   // Projects with a local or project Declaration, or a project-scoped plugin install.
   projectPaths: string[]
+  // Plugin servers: the plugin copies that bring it. Each version has its own folder.
+  installPaths: string[]
   calls: number
   // Server errors only: refusals by the user's permission rules are counted in `denied`.
   errors: number
@@ -1277,6 +1284,19 @@ export interface TokenStats {
   last30d: TokenWindow
   missingSessionCount: number
   undatedTokens: TokenCounts
+}
+
+// Ids of Usage projects, never a path (docs/data-model.md, Projects).
+export interface ProjectActivity {
+  id: string
+  // With at least one typed prompt in the period, as on the Usage page.
+  sessions: Record<'last24h' | 'last7d' | 'last30d' | 'all', number>
+  lastActiveAt: string
+}
+
+export interface ProjectActivityList {
+  since: string | null // the first prompt kept; null before any was
+  projects: ProjectActivity[] // those with any activity
 }
 
 export type HistoryCoverage = 'available' | 'partial' | 'unavailable' | 'future'

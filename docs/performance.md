@@ -52,7 +52,8 @@ an earlier run took 81 s for the first scan.
 The rows "Rescan, old" and "Shares rebuilt, old" and the old heap are from 2026-12-29, after #167, with
 other programs using 9 to 62% of the processor. At 10,000 sessions they come from two scans under the
 app's own limits: the one that first gave the old sessions their shares took 186 s, the next 61 s. The
-full rebuild there was timed on its own, on an invented archive with about as many responses. "Usage calendar, old" is from the same day, after
+full rebuild there was timed on its own, on an invented archive with about as many responses. "Activity by
+project, old" is from 2027-01-01 (#122). "Usage calendar, old" is from the same day, after
 #169.
 
 The slow requests run in a worker (`usage-read-worker.ts`, #169), so their time is how long a panel
@@ -75,6 +76,7 @@ itself took 5 to 26 s, depending on what else the computer was doing.
 | Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.3 s             |
 | MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.6 s             |
 | Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 551 ms            |
+| Activity by project, old      | `query.oldArchive.projectActivity` | 10 ms        | 103 ms         |                   |
 | Scan worker heap, new and old |                                    | 17 and 17 MB | 39 and 50 MB   | 86 and 202 MB     |
 | Archive file, new and old     |                                    | 2 and 22 MB  | 16 and 199 MB  | 165 MB and 2.0 GB |
 
@@ -116,6 +118,7 @@ In milliseconds. `scripts/bench/bench.test.mjs` fails when this table and `budge
 | `query.oldArchive.usageMcp`        | 25           | 280            |                 |
 | `query.oldArchive.mcpList`         | 25           | 350            |                 |
 | `query.oldArchive.projectMatching` | 10           | 70             |                 |
+| `query.oldArchive.projectActivity` | 20           | 210            |                 |
 
 ## What the limits mean
 

@@ -390,7 +390,8 @@ export function runAllScans(
         name,
         status: result?.status === 'partial' ? 'partial' : 'complete',
         durationMs: Date.now() - startedAt,
-        ...(result?.issues?.length ? { issues: result.issues } : {})
+        ...(result?.issues?.length ? { issues: result.issues } : {}),
+        ...(result?.unreadFolders ? { unreadFolders: result.unreadFolders } : {})
       })
     } catch (error) {
       reportError(error)

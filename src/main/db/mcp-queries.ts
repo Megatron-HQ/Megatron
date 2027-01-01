@@ -303,6 +303,17 @@ function parsePluginDetail(detail: string | null): {
   }
 }
 
+function projectPathsOf(identity: {
+  declarations: { project_path: string }[]
+  plugins: { project_path: string }[]
+}): string[] {
+  return distinct(
+    [...identity.declarations, ...identity.plugins]
+      .map((entry) => entry.project_path)
+      .filter((path) => path !== '')
+  ).sort()
+}
+
 function distinct<T>(values: T[]): T[] {
   return [...new Set(values)]
 }
@@ -337,11 +348,8 @@ function toRow(
         ? identity.plugins.length > 0
         : identity.declarations.some((declaration) => declaration.scope === scope)
     ),
-    projectPaths: distinct(
-      [...identity.declarations, ...identity.plugins]
-        .map((entry) => entry.project_path)
-        .filter((path) => path !== '')
-    ).sort(),
+    projectPaths: projectPathsOf(identity),
+    installPaths: distinct(identity.plugins.map((plugin) => plugin.install_path)).sort(),
     projectCount: distinct(
       identity.declarations
         .filter((declaration) => declaration.project_path !== '')
@@ -405,6 +413,7 @@ export interface McpServerFindings {
   id: string
   name: string
   prefix: string
+  projectPaths: string[]
   findings: McpLintFinding[]
 }
 
@@ -418,6 +427,7 @@ export function listMcpFindings(
       id: identity.id,
       name: identity.name,
       prefix: identity.prefix,
+      projectPaths: projectPathsOf(identity),
       findings: findingsFor(
         identity,
         declarationDetails(db, identity, snapshot),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { e2eTest } from './harness.mjs'
+import { e2eTest, waitUntil } from './harness.mjs'
 import { button, openSection } from './screen.mjs'
 import { writePromptHistory, writeTrackedSession, writeUntrackedSession } from './usage-fixture.mjs'
 
@@ -66,6 +66,41 @@ e2eTest(
     await session.scansSettled()
     await assertPanels(session.window, panels)
     assert.equal(await session.window.getByText('At least').count(), 0)
+  }
+)
+
+e2eTest(
+  'gives a project the same numbers as Usage, before and after its transcripts are deleted',
+  {
+    prepare: (fixture) => {
+      writePromptHistory(fixture)
+      writeTrackedSession(fixture)
+    }
+  },
+  async (session) => {
+    const assertProject = () =>
+      waitUntil(async () => {
+        const { overview, catalog, activity } = await session.window.evaluate(async () => ({
+          overview: await window.api.getUsageOverview(),
+          catalog: await window.api.getUsageProjects(),
+          activity: await window.api.getProjectActivity()
+        }))
+        const [project] = catalog.projects
+        const [found] = activity.projects
+        if (!found || overview.activity.last30d.sessions === 0) return false
+        assert.equal(activity.projects.length, 1)
+        assert.equal(found.id, project.id)
+        assert.equal(found.sessions.last30d, overview.activity.last30d.sessions)
+        assert.equal(found.sessions.all, 2)
+        assert.ok(!JSON.stringify(activity).includes('fixture project'), 'A path was sent')
+        return true
+      }, 'the project’s activity')
+    await assertProject()
+    await session.quit()
+    rmSync(join(session.fixture.config, 'projects'), { recursive: true })
+    await session.start()
+    await session.scansSettled()
+    await assertProject()
   }
 )
 
