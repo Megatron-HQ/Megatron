@@ -6,7 +6,8 @@ import type {
   AgentRunDetail,
   InventorySkillRow,
   LintFindingRow,
-  McpServerList
+  McpServerList,
+  ProjectActivityList
 } from '../shared/ipc'
 import {
   readProjectIdentity,
@@ -19,6 +20,7 @@ import { listAgents } from './db/agents'
 import { attachUsageArchive, usageHistorySince } from './db/known-calls'
 import { listMcpFindings, listMcpServers, type McpServerFindings } from './db/mcp-queries'
 import { getMcpUsageStats } from './db/mcp-usage'
+import { listProjectActivity } from './db/project-activity'
 import { getContextBudget, listLintFindings, listSkills } from './db/queries'
 import { findStaleSkillIds } from './db/stale-skills'
 import { executableStatusSync } from './permissions'
@@ -69,6 +71,10 @@ interface UsageReadShapes {
   'agent-run-detail': {
     request: { key: string; identity: ProjectIdentitySnapshot }
     result: AgentRunDetail
+  }
+  'project-activity': {
+    request: { identity: ProjectIdentitySnapshot }
+    result: ProjectActivityList
   }
   'mcp-servers': {
     request: { check: Parameters<typeof listMcpServers>[1] }
@@ -153,6 +159,8 @@ export function createUsageAnswers(
         return listAgentActivity(index, identityOf(request.identity))
       case 'agent-run-detail':
         return getAgentRunDetail(index, identityOf(request.identity), request.key)
+      case 'project-activity':
+        return listProjectActivity(index, archive(), identityOf(request.identity), now)
       case 'mcp-servers':
         return listMcpServers(index, request.check, mcpCommandLookup())
     }

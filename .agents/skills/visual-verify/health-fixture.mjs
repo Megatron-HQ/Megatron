@@ -16,6 +16,7 @@ function finding(number, overrides) {
     resource: null,
     resourceName: null,
     scope: { level: 'user', projectPath: null, plugin: null },
+    projectPaths: [],
     title: '',
     details: [],
     moreDetails: 0,
@@ -131,7 +132,13 @@ const sources = (states = {}) =>
   }))
 
 export function healthFixture(mode) {
-  const report = { findings: [], omittedFindings: 0, sources: sources(), contextMeasuredAt: null }
+  const report = {
+    findings: [],
+    omittedFindings: 0,
+    sources: sources(),
+    gaps: { everywhere: false, files: [], folders: [] },
+    contextMeasuredAt: null
+  }
   switch (mode) {
     case 'health-findings':
       return { ...report, findings: FINDINGS }

@@ -29,6 +29,7 @@ import {
   type McpServerDetail,
   type McpServerList,
   type McpUsageStats,
+  type ProjectActivityList,
   type PluginActionInput,
   type PluginUpdateProgress,
   type PluginActionResult,
@@ -142,6 +143,8 @@ const api = {
   getUsageSkillInvocations: (input: SkillInvocationSliceInput): Promise<SkillInvocationRecord[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.usageSkillInvocations, input),
   getUsageMcp: (): Promise<McpUsageStats> => ipcRenderer.invoke(IPC_CHANNELS.usageMcp),
+  getProjectActivity: (): Promise<ProjectActivityList> =>
+    ipcRenderer.invoke(IPC_CHANNELS.projectActivity),
   inspectConfig: (projectPath: string | null): Promise<ConfigInspection> =>
     ipcRenderer.invoke(IPC_CHANNELS.inspectConfig, projectPath),
   inspectHooks: (projectPath: string | null): Promise<HooksInspection> =>

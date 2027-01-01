@@ -278,6 +278,39 @@ Link, Usage Project) are in `CONTEXT.md`.
   title) live in the index only. They are never written to `preferences.json` or the archive,
   which copies explicit columns, so a chat's own words go when its transcript does.
 
+## Projects
+
+`src/shared/project-workspace.ts` says what belongs to one project, for the project page (#123).
+`src/main/db/project-activity.ts` adds its sessions and when it was last active.
+
+- **Picked out, never worked out again.** A project's usage is its row in the Usage page's own result,
+  and its resources and findings come from the lists the window already has. A second calculation
+  could disagree with the first.
+- **Resources follow proven links only, usage follows manual ones too** (Usage project identity,
+  above). A project the user linked to another keeps its own resources and is still listed, with no
+  usage of its own, because the other project counts it.
+- **A plain folder owns only what is recorded for that exact folder;** a repository owns everything
+  in it down to the next repository.
+- **Own or inherited.** Inherited is what the user's own setup brings to every project. What both the
+  project and the user have is the project's. Another project's resources are neither.
+- **A plugin's skills, agents and servers come from the copy the project uses.** Each version has its
+  own folder, and two projects can have different ones. A worktree's own install doesn't replace the
+  user's copy, which the main checkout still uses.
+- **A hidden project, or one not fully read, has an incomplete list, and says so.** What is still
+  known without reading it, such as a plugin installed for it, is listed. `HealthReport.gaps` says
+  what the latest scans couldn't read. What can't be tied to another project counts against every
+  one; a folder outside every project counts against none. A worktree without access counts, a
+  deleted one doesn't. Neither does a link the walk couldn't follow: most lead to a file.
+- **Its problems are the findings seen in it** (`projectPaths`, `docs/health.md`).
+- **A project can turn off a plugin the user installed.** A plugin's row doesn't know that, so the
+  settings inspector is asked for the one project being shown.
+- **Sessions are counted as on the Usage page:** at least one typed prompt in the period. One that
+  moved between two projects counts in both, so projects can add up to more than the total.
+  Last active also counts slash commands and responses, so a session that a program keeps using stays
+  current. Once its transcript is deleted, only each folder's 20 newest sessions are looked into.
+- **Claude app chats are not projects.** Their usage stays in Usage.
+- **Ids cross to the window, never a path to look up.** The request takes no argument.
+
 ## `usage-history.db`
 
 The one deliberate exception to the derived-cache rule: a private, local-only archive beside

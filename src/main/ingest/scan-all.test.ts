@@ -113,12 +113,19 @@ describe('runAllScans', () => {
       projects
     })
   })
+  it('keeps the word that nothing went unread', () => {
+    const { sources } = runAllScans(database, [
+      { name: 'scanSkills', run: () => ({ status: 'partial', unreadFolders: [] }) }
+    ])
+    expect(sources[0].unreadFolders).toEqual([])
+  })
 
   it('passes source diagnostics through to the renderer summary', () => {
     function plugins(): unknown {
       return {
         status: 'partial',
-        issues: [{ code: 'permission_required', path: 'C:\\HQ\\repo' }]
+        issues: [{ code: 'permission_required', path: 'C:\\HQ\\repo' }],
+        unreadFolders: ['C:\\HQ\\blocked']
       }
     }
     expect(runAllScans(database, [plugins])).toMatchObject({
@@ -126,7 +133,8 @@ describe('runAllScans', () => {
         {
           name: 'plugins',
           status: 'partial',
-          issues: [{ code: 'permission_required', path: 'C:\\HQ\\repo' }]
+          issues: [{ code: 'permission_required', path: 'C:\\HQ\\repo' }],
+          unreadFolders: ['C:\\HQ\\blocked']
         }
       ]
     })

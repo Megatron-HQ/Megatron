@@ -220,6 +220,26 @@ describe('live project reconciliation', () => {
     expect(after.projects?.some((entry) => entry.path === repository)).toBe(false)
   })
 
+  it('names what it couldn’t read, and nothing for a broken link or a deleted granted folder', () => {
+    const app = join(tmpDir, 'app')
+    const granted = join(tmpDir, 'granted')
+    const drive = join(tmpDir, 'drive')
+    for (const folder of [app, granted, join(drive, 'work')])
+      writeSkillDir(join(folder, '.claude', 'skills'), 'saved', '---\nname: saved\n---\nBody')
+    grantPath(granted)
+    grantPath(join(drive, 'work'))
+    expect(scanSkills(db, undefined, userSettingsPath).status).toBe('complete')
+
+    symlinkSync(join(tmpDir, 'nowhere'), join(app, 'result'), 'junction')
+    rmSync(granted, { recursive: true })
+    const after = scanSkills(db, undefined, userSettingsPath)
+    expect(after.status).toBe('partial')
+    expect(after.unreadFolders).toEqual([])
+
+    renameSync(drive, join(tmpDir, 'unplugged'))
+    expect(scanSkills(db, undefined, userSettingsPath).unreadFolders).toEqual([join(drive, 'work')])
+  })
+
   it('marks an unreadable skills folder’s own project unavailable while its parent stays available', () => {
     const repository = join(tmpDir, 'blocked-skills')
     const skillsDirectory = join(repository, '.claude', 'skills')
@@ -238,6 +258,8 @@ describe('live project reconciliation', () => {
       kind: 'repository',
       status: 'unavailable'
     })
+    expect(before.unreadFolders).toBeUndefined()
+    expect(after.unreadFolders).toEqual([skillsDirectory])
     expect(
       allSkills()
         .filter((row) => row.source_type === 'project')

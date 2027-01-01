@@ -258,6 +258,7 @@ describe('project discovery continuity', () => {
       status: 'unavailable'
     })
     expect(after.incomplete).toBe(true)
+    expect(after.unreadFolders).toEqual([blocked])
   })
 
   it.each(

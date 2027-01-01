@@ -8,6 +8,7 @@ import { getAgentRunDetail, listAgentActivity } from './db/agent-activity'
 import { attachUsageArchive, detachUsageArchive, usageHistorySince } from './db/known-calls'
 import { getContextBudget, listSkills } from './db/queries'
 import { listMcpServers } from './db/mcp-queries'
+import { listProjectActivity } from './db/project-activity'
 import { getMcpUsageStats } from './db/mcp-usage'
 import { openIndex } from './db/schema'
 import { openUsageArchive } from './db/usage-archive'
@@ -87,6 +88,13 @@ describe('reads from a second connection', () => {
     expect(
       reads.answer({ read: 'agent-run-detail', key: 'user:/a.md', identity: snapshot }, now)
     ).toEqual(getAgentRunDetail(index, identity, 'user:/a.md'))
+    const repo = { id: 'r', path: '/repo', kind: 'repository', status: 'available' } as const
+    const withRepo = { locations: [repo], claudeCodeFolders: [] }
+    const activity = reads.answer({ read: 'project-activity', identity: withRepo }, now)
+    expect(activity).toEqual(
+      listProjectActivity(index, archive, readProjectIdentity(withRepo), now)
+    )
+    expect(activity.projects).toMatchObject([{ id: 'r', sessions: { last7d: 1 } }])
     expect(reads.answer({ read: 'mcp-servers', check: null }, now)).toEqual(
       listMcpServers(index, null, () => 'unknown')
     )

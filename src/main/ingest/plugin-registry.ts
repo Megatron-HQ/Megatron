@@ -12,7 +12,7 @@ import {
   isPathAllowed,
   readAllowedDirectory
 } from '../permissions'
-import type { ReadStatus } from '../../shared/resource'
+import { SYNCED_PLUGIN_MARKETPLACE, type ReadStatus } from '../../shared/resource'
 import { isRecord, readJson, readPluginEnablement } from './claude-settings'
 import {
   resolvePluginComponents,
@@ -247,7 +247,6 @@ function buildPluginSkillRow(
 // account), outside installed_plugins.json. Claude Code calls their skills `<plugin>:<skill>`;
 // they are read-only and `claude plugin` doesn't manage them, so they get skill rows but no
 // registry row (docs/skill-scanner.md).
-const SYNCED_PLUGIN_MARKETPLACE = 'synced'
 const SYNCED_PLUGIN_GENERATION_SEPARATOR = '~'
 
 interface SyncedPluginSkills {
@@ -480,6 +479,11 @@ export function scanPluginRegistry(
     const skillRows: SkillScanRow[] = []
     const readableSkillRoots: string[] = []
     let pluginSkillScanIsAuthoritative = true
+    let hasUnreadPlugin = false
+    const missPlugin = (): void => {
+      pluginSkillScanIsAuthoritative = false
+      hasUnreadPlugin = true
+    }
     const invalidIdentities = new Set<string>()
     const now = new Date().toISOString()
 
@@ -495,7 +499,7 @@ export function scanPluginRegistry(
         )
       ) {
         invalidIdentities.add(key)
-        pluginSkillScanIsAuthoritative = false
+        missPlugin()
         continue
       }
       const { name, marketplace } = splitPluginKey(key)
@@ -603,11 +607,10 @@ export function scanPluginRegistry(
         const skillsDirectory = readAllowedDirectory(skillsDir)
         const rootRead = readAllowedFile(join(installPath, 'SKILL.md'))
         const hasRootSkill = rootRead.status === 'ok' && rootRead.contents !== null
-        if (rootRead.status !== 'ok' && rootRead.status !== 'missing')
-          pluginSkillScanIsAuthoritative = false
+        if (rootRead.status !== 'ok' && rootRead.status !== 'missing') missPlugin()
 
         if (skillsDirectory.status === 'unavailable') {
-          pluginSkillScanIsAuthoritative = false
+          missPlugin()
           if (!hasRootSkill) continue
         }
 
@@ -620,7 +623,7 @@ export function scanPluginRegistry(
             const read = readAllowedFile(join(dirPath, 'SKILL.md'))
             if (read.status === 'missing') continue
             if (read.status !== 'ok' || read.contents === null) {
-              pluginSkillScanIsAuthoritative = false
+              missPlugin()
               containerUnavailable = true
               continue
             }
@@ -665,7 +668,7 @@ export function scanPluginRegistry(
     const synced = readSyncedPluginSkills(pluginsDir)
     skillRows.push(...synced.rows)
     readableSkillRoots.push(...synced.roots)
-    if (!synced.complete) pluginSkillScanIsAuthoritative = false
+    if (!synced.complete) missPlugin()
 
     const existingRegistry = db
       .prepare('SELECT name, marketplace, scope, install_path, project_path FROM plugin_registry')
@@ -720,7 +723,11 @@ export function scanPluginRegistry(
         pluginSkillScanIsAuthoritative && hasMarketplaceSnapshot && componentsComplete
           ? ('complete' as const)
           : ('partial' as const),
-      ...(issues.size > 0 ? { issues: [...issues.values()] } : {})
+      ...(issues.size > 0 ? { issues: [...issues.values()] } : {}),
+      // A project it couldn't look up is named by an issue. Anything else has no other trace.
+      ...(hasUnreadPlugin || !hasMarketplaceSnapshot || !componentsComplete
+        ? { unreadFolders: [pluginsDir] }
+        : {})
     }
   })
 

@@ -844,8 +844,9 @@ describe('scanPluginRegistry', () => {
     scanPluginRegistry(db, pluginsDir)
 
     writeFileSync(join(pluginsDir, 'known_marketplaces.json'), '{ not valid json')
-    scanPluginRegistry(db, pluginsDir)
+    const result = scanPluginRegistry(db, pluginsDir)
 
+    expect(result).toMatchObject({ status: 'partial', unreadFolders: [pluginsDir] })
     expect(allRegistry()[0]?.marketplace_repo).toBe('org/repo')
   })
 
@@ -1164,6 +1165,7 @@ describe('scanPluginRegistry', () => {
     const result = scanPluginRegistry(db, pluginsDir)
 
     expect(result.status).toBe('partial')
+    expect(result.unreadFolders).toEqual([pluginsDir])
     expect(before).toHaveLength(1)
     expect(allComponents()).toEqual(before)
     expect(pluginSkills()[0].hook_events).toBe(JSON.stringify(['SessionStart']))

@@ -25,6 +25,8 @@ import {
   normalizeProjectPath
 } from '../../shared/project-path'
 import { isLoadedSyncBucket, signedInSyncBucket } from './sync-buckets'
+import { MAX_UNREAD_FOLDERS } from '../../shared/scan-sources'
+import { isGrantOffline } from '../folder-existence'
 
 export interface SkillRoot {
   dir: string
@@ -190,6 +192,14 @@ export function scanSkills(
   roots ??= defaultSkillRoots(discovery)
   let partial = roots.some((root) => root.discoveryIncomplete === true)
   const unavailableProjects = new Set<string>()
+  const unreadFolders = new Set(discovery?.unreadFolders)
+  // The walk takes an unplugged drive for a deleted folder.
+  if (discovery)
+    for (const grant of getGrantedPaths())
+      if (readAllowedDirectory(grant).status === 'missing' && isGrantOffline(grant)) {
+        partial = true
+        unreadFolders.add(grant)
+      }
   const issues = new Map<string, ScanIssue>()
   const reportUnapprovedLink = (path: string, target: string): void => {
     partial = true
@@ -310,6 +320,7 @@ export function scanSkills(
     if (root.sweepOnly === true && directory.status !== 'missing') continue
     if (directory.status === 'unavailable') {
       markUnavailable()
+      unreadFolders.add(root.dir)
       continue
     }
     const enablement = readPluginEnablement(root.projectRoot, userSettingsPath)
@@ -394,11 +405,13 @@ export function scanSkills(
           }
           if (bucketUnavailable) {
             markUnavailable()
+            unreadFolders.add(bucketDir)
             rootDirs.splice(rootDirs.indexOf(bucketDir), 1)
           }
         }
         if (syncedUnavailable) {
           markUnavailable()
+          unreadFolders.add(syncedDir)
           rootDirs.splice(rootDirs.indexOf(syncedDir), 1)
         }
         continue
@@ -419,6 +432,7 @@ export function scanSkills(
     }
     if (rootUnavailable) {
       markUnavailable()
+      unreadFolders.add(root.dir)
       rootDirs.splice(rootDirs.indexOf(root.dir), 1)
     }
   }
@@ -448,6 +462,7 @@ export function scanSkills(
   return {
     status: partial ? 'partial' : 'complete',
     ...(issues.size > 0 ? { issues: [...issues.values()] } : {}),
+    ...(partial ? { unreadFolders: [...unreadFolders].slice(0, MAX_UNREAD_FOLDERS + 1) } : {}),
     ...(discovery
       ? {
           projects: discovery.projects.map((project) =>
