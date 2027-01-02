@@ -7,6 +7,13 @@ const MAX_EXPANSIONS = 1_000
 // Pattern characters after expansion times path characters.
 const MAX_STEPS = 5_000_000
 
+// What all the patterns and files of one report may use up together, in the same unit.
+export interface MatchBudget {
+  steps: number
+}
+
+export const createMatchBudget = (): MatchBudget => ({ steps: 50_000_000 })
+
 type Token =
   | { kind: 'text'; character: string }
   | { kind: 'any' }
@@ -118,20 +125,31 @@ export function canMatchPath(pattern: string): boolean {
 }
 
 // Null when the pattern is beyond what this matcher can judge.
-export function matchesPathGlob(pattern: string, path: string): boolean | null {
+export function matchesPathGlob(
+  pattern: string,
+  path: string,
+  budget = createMatchBudget()
+): boolean | null {
   if (pattern === '') return false
+  budget.steps -= pattern.length + path.length
+  if (budget.steps <= 0) return null
   const target = path.replaceAll('\\', '/')
   const written = pattern.replaceAll('\\', '/')
   if (written === target) return true
   if (written.length > MAX_PATTERN_CHARS || UNSUPPORTED.test(written)) return null
   if (written.startsWith('!')) {
-    const isMatch = matchesPathGlob(written.slice(1), path)
+    const isMatch = matchesPathGlob(written.slice(1), path, budget)
     return isMatch === null ? null : !isMatch
   }
   const patterns = expandBraces(written)
-  if (patterns === null) return null
+  if (patterns === null) {
+    budget.steps -= MAX_STEPS
+    return null
+  }
   const characters = patterns.reduce((sum, { length }) => sum + length, 0)
-  if (characters * target.length > MAX_STEPS) return null
+  const steps = characters * target.length
+  budget.steps -= Math.min(steps, MAX_STEPS)
+  if (steps > MAX_STEPS || budget.steps <= 0) return null
   // A folder can be named `[id]`, so brackets also match as they are written.
   return patterns.some((expanded) =>
     (expanded.includes('[') ? [false, true] : [false]).some((areBracketsText) => {

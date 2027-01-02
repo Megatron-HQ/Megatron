@@ -36,6 +36,7 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024 // Claude Code skips a larger file
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024
 const MAX_FILES = 2_000
 const MAX_IMPORT_DEPTH = 4
+const MAX_IMPORT_LOOKUPS = 2_000
 const VERY_LONG_CHARS = 40_000 // where Claude Code's own /status starts to warn
 
 // `@name` is also how people write a username, a package or a code alias (`@/components/x`), so only
@@ -45,6 +46,8 @@ const NOT_TEXT = /\.(?:png|jpe?g|gif|webp|bmp|ico|pdf|zip|gz|mp[34]|mov|woff2?)$
 
 const START: InstructionLoad = { when: 'start' }
 const UNKNOWN: InstructionLoad = { when: 'unknown' }
+
+const isCertain = ({ when }: InstructionLoad): boolean => when !== 'never' && when !== 'unknown'
 
 // A file by its real place, so a link and its target count once.
 const identityOf = (path: string): string => normalizeProjectPath(allowedRealpathSync(path) ?? path)
@@ -76,17 +79,25 @@ function loadOf(
   return paths === null ? intended : { when: 'matching-file', paths }
 }
 
+// Null for a file from outside the project that the user approved.
+function outsideLoad(approval: LoadRules['approval']): InstructionLoad | null {
+  if (approval === 'given') return null
+  return approval === 'missing' ? { when: 'never', reason: 'needs-approval' } : UNKNOWN
+}
+
 const isRelative = (written: string): boolean => !written.startsWith('~/') && !isAbsolute(written)
 
 // Collects files in the order Claude Code reaches them, each followed by what it imports. The first
-// way a file is reached settles when it loads (docs/instructions.md, Imports).
+// way a file is reached settles when it loads (docs/instructions.md, Imports). A way that is refused,
+// or that Megatron can't judge, settles nothing.
 class InstructionCollector {
   readonly files: InstructionFile[] = []
   isComplete = true
-  private readonly seen = new Map<string, InstructionFile>()
+  private readonly seen = new Map<string, { file: InstructionFile; isSettled: boolean }>()
   private readonly firstWithText = new Map<string, string>()
   private readonly projectRoots: string[]
   private bytesLeft = MAX_TOTAL_BYTES
+  private importLookupsLeft = MAX_IMPORT_LOOKUPS
 
   constructor(
     projectPath: string | null,
@@ -106,11 +117,11 @@ class InstructionCollector {
     const identity = identityOf(path)
     const known = this.seen.get(identity)
     if (known !== undefined) {
-      if (!this.isOnlyNamed(known) || details.kind === 'import') {
-        this.addRoute(known, details.importedBy, intended)
-        return known
+      if (known.isSettled || !isCertain(intended)) {
+        this.addRoute(known.file, details.importedBy, intended)
+        return known.file
       }
-      this.files.splice(this.files.indexOf(known), 1)
+      this.files.splice(this.files.indexOf(known.file), 1)
     }
     if (this.files.length >= MAX_FILES || this.bytesLeft <= 0) {
       this.isComplete = false
@@ -129,7 +140,7 @@ class InstructionCollector {
       estimatedTokens: text === null ? null : Math.round(text.length / CHARS_PER_TOKEN),
       problems: []
     }
-    this.seen.set(identity, file)
+    this.seen.set(identity, { file, isSettled: isCertain(intended) })
     this.files.push(file)
     if (text === null || load.when === 'never') return file
     const imports = importPaths(text)
@@ -139,15 +150,10 @@ class InstructionCollector {
     return file
   }
 
-  willLoad(path: string): boolean {
-    const file = this.seen.get(identityOf(path))
-    return file !== undefined && file.load.when !== 'never'
-  }
-
-  // An import that was refused or can't be opened, so nothing was settled about the file.
-  private isOnlyNamed({ kind, load, status }: InstructionFile): boolean {
-    if (kind !== 'import') return false
-    return status === 'needs-access' || (load.when === 'never' && load.reason === 'needs-approval')
+  // Null when Megatron can't tell.
+  willLoad(path: string): boolean | null {
+    const load = this.seen.get(identityOf(path))?.file.load ?? { when: 'never' }
+    return load.when === 'unknown' ? null : load.when !== 'never'
   }
 
   // In a session that only opens files of the second folder, that folder's import is the first.
@@ -205,6 +211,10 @@ class InstructionCollector {
     importerLoad: InstructionLoad,
     depth: number
   ): void {
+    if (this.importLookupsLeft-- <= 0) {
+      this.isComplete = false
+      return
+    }
     const realImporter = allowedRealpathSync(importer.path) ?? importer.path
     const path = resolveImport(written, realImporter, this.home)
     if (NOT_TEXT.test(path)) return
@@ -239,10 +249,7 @@ class InstructionCollector {
       scope !== 'user' &&
       this.projectRoots.length > 0 &&
       !this.projectRoots.some((root) => isWithinProjectPath(path, root))
-    if (isOutside && this.rules.approval === 'missing')
-      return { when: 'never', reason: 'needs-approval' }
-    if (isOutside && this.rules.approval === 'unknown') return UNKNOWN
-    return exclusion ?? importerLoad
+    return (isOutside ? outsideLoad(this.rules.approval) : null) ?? exclusion ?? importerLoad
   }
 
   // Null for a file claudeMdExcludes doesn't name.
@@ -278,23 +285,22 @@ export function inspectInstructions(
       const load: InstructionLoad = isMainCheckout
         ? { when: 'never', reason: 'main-checkout' }
         : (collector.exclusionOf(path) ??
-          (isLinkedOut && rules.approval !== 'given'
-            ? { when: 'never', reason: 'needs-approval' }
-            : otherwise))
+          (isLinkedOut ? (outsideLoad(rules.approval) ?? otherwise) : otherwise))
       collector.add(path, { scope, kind, importedBy: [] }, load)
     }
   }
   // AGENTS.md gives way only to a file that loads, not to one that is blank or left out.
-  const hasClaudeFile = (candidates: InstructionCandidate[]): boolean =>
-    candidates.some(
-      ({ kind, scope, path }) =>
-        kind === 'claude-md' && scope !== 'user' && collector.willLoad(path)
-    )
-  const agentsLoad = (isReplaced: boolean, otherwise: InstructionLoad): InstructionLoad => {
+  const hasClaudeFile = (candidates: InstructionCandidate[]): boolean | null => {
+    const answers = candidates
+      .filter(({ kind, scope }) => kind === 'claude-md' && scope !== 'user')
+      .map(({ path }) => collector.willLoad(path))
+    return answers.includes(true) ? true : answers.includes(null) ? null : false
+  }
+  const agentsLoad = (isReplaced: boolean | null, otherwise: InstructionLoad): InstructionLoad => {
     if (rules.agentsMode === 'off') return { when: 'never', reason: 'agents-md-off' }
     if (rules.agentsMode === 'always') return otherwise
     if (isReplaced) return { when: 'never', reason: 'claude-md-first' }
-    return located.unreadAbove === null ? otherwise : UNKNOWN
+    return isReplaced === false && located.unreadAbove === null ? otherwise : UNKNOWN
   }
 
   collect(located.files, START)
@@ -303,7 +309,10 @@ export function inspectInstructions(
   for (const { folder, files, agentsFiles } of located.nested) {
     const whenOpened: InstructionLoad = { when: 'folder-opened', folders: [folder] }
     collect(files, whenOpened)
-    collect(agentsFiles, agentsLoad(isReplacedAtStart || hasClaudeFile(files), whenOpened))
+    const isReplacedHere = hasClaudeFile(files)
+    const isReplaced =
+      isReplacedAtStart === false ? isReplacedHere : isReplacedHere || isReplacedAtStart
+    collect(agentsFiles, agentsLoad(isReplaced, whenOpened))
   }
 
   return {

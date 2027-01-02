@@ -1,9 +1,10 @@
+import { dirname } from 'path'
 import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import { readSources, type SourceContent } from '../config/config-inspector'
 import { isRecord, readJson } from '../ingest/claude-settings'
 import { repositoryRootOf } from '../ingest/local-settings'
 import { allowedRealpathSync, claudeConfig, isPathAllowed } from '../permissions'
-import { matchesPathGlob } from './path-glob'
+import { createMatchBudget, matchesPathGlob } from './path-glob'
 
 // What the user's settings and approvals change about which files load: docs/instructions.md.
 
@@ -31,6 +32,11 @@ function agentsModeOf(user: SourceContent | undefined): AgentsMode {
   return value === 'claude-md' || value === 'managed-only' ? 'off' : 'fallback'
 }
 
+function hasUnreadFolderAbove(folder: string): boolean {
+  const parent = dirname(folder)
+  return parent !== folder && (!isPathAllowed(parent) || hasUnreadFolderAbove(parent))
+}
+
 // Kept under the repository's root, or the folder itself outside one.
 function readApproval(projectPath: string | null): Approval {
   if (projectPath === null) return 'missing'
@@ -44,12 +50,11 @@ function readApproval(projectPath: string | null): Approval {
     .map(([path]) => path)
   const root = repositoryRootOf(projectPath)
   const key = normalizeProjectPath(root ?? projectPath)
-  if (approved.some((path) => normalizeProjectPath(path) === key)) return 'given'
-  // One of them may be the root of a repository around this folder that can't be seen from here.
-  const mayBeInside = approved.some(
-    (path) => isWithinProjectPath(projectPath, path) && !isPathAllowed(path)
-  )
-  return root === null && mayBeInside ? 'unknown' : 'missing'
+  if (root !== null || !hasUnreadFolderAbove(projectPath))
+    return approved.some((path) => normalizeProjectPath(path) === key) ? 'given' : 'missing'
+  // A folder out of reach may be the root of a repository around this one, and then only its own
+  // approval counts.
+  return approved.some((path) => isWithinProjectPath(projectPath, path)) ? 'unknown' : 'missing'
 }
 
 export function readLoadRules(projectPath: string | null): LoadRules {
@@ -60,11 +65,12 @@ export function readLoadRules(projectPath: string | null): LoadRules {
       : []
   )
   const approval = readApproval(projectPath)
+  const budget = createMatchBudget()
   return {
     isExcluded: (path) => {
       const targets = new Set([path, allowedRealpathSync(path) ?? path])
       const answers = patterns.flatMap((pattern) =>
-        [...targets].map((target) => matchesPathGlob(pattern, target))
+        [...targets].map((target) => matchesPathGlob(pattern, target, budget))
       )
       if (answers.includes(true)) return true
       return answers.includes(null) ? null : false

@@ -13,12 +13,13 @@ const ENDING = '.,:;!?'
 const COMMENT_START = '<!--'
 const COMMENT_END = '-->'
 
-function indentOf(line: string): { columns: number; text: string } {
-  let columns = 0
+// How far the text after the leading space is from `start`. A tab goes to the next multiple of four.
+function indentOf(line: string, start = 0): { columns: number; text: string } {
+  let columns = start
   let index = 0
   for (; line[index] === ' ' || line[index] === '\t'; index++)
     columns += line[index] === '\t' ? CODE_INDENT - (columns % CODE_INDENT) : 1
-  return { columns, text: line.slice(index) }
+  return { columns: columns - start, text: line.slice(index) }
 }
 
 // Takes out fenced and indented code, also inside lists, whose text starts further in. A blank line
@@ -50,9 +51,9 @@ function withoutCodeBlocks(content: string): string {
       continue
     }
     fence = null
-    // A line further out right below a list's text continues that text.
+    // A line further out right below a list's text continues that text, unless it starts a block.
     const marker = LIST_MARKER.exec(text)
-    if (isAfterBlank || marker !== null)
+    if (isAfterBlank || marker !== null || FENCE.test(text))
       while (listIndents.length > 0 && columns < listIndents.at(-1)!) listIndents.pop()
     const indent = listIndents.at(-1) ?? 0
     isIndentedCode = columns - indent >= CODE_INDENT && (isAfterBlank || isIndentedCode)
@@ -62,14 +63,16 @@ function withoutCodeBlocks(content: string): string {
     }
     let body = text
     let fenceIndent = indent
+    let fenceGap = columns - indent
     if (marker !== null) {
-      const rest = indentOf(text.slice(marker[0].length))
+      const rest = indentOf(text.slice(marker[0].length), columns + marker[0].length)
       const gap = rest.columns >= 1 && rest.columns <= CODE_INDENT ? rest.columns : 1
       fenceIndent = columns + marker[0].length + gap
       listIndents.push(fenceIndent)
+      fenceGap = rest.columns - gap
       body = rest.text
     }
-    const opening = FENCE.exec(body)
+    const opening = fenceGap < CODE_INDENT ? FENCE.exec(body) : null
     if (opening !== null && !(opening[1][0] === '`' && opening[2].includes('`'))) {
       fence = { marks: opening[1], indent: fenceIndent }
       kept.push('')

@@ -290,6 +290,7 @@ describe('an import', () => {
   })
 
   it('from outside the project waits until it is approved', () => {
+    write('top/repo/.git/HEAD', 'ref: refs/heads/main\n')
     write('top/repo/CLAUDE.md', '@../shared.md')
     write('top/shared.md')
     expect(fileAt('top/shared.md').load).toEqual({ when: 'never', reason: 'needs-approval' })
@@ -378,6 +379,37 @@ describe('an import', () => {
       const shown = report(join(project, 'sub'))
       expect(fileAt('top/shared.md', shown).load).toEqual({ when: 'unknown' })
       expect(shown.isComplete).toBe(false)
+    })
+
+    it.each([
+      [
+        'an import that a folder above also finds by itself',
+        'top/CLAUDE.md',
+        '@.claude/rules/r.md'
+      ],
+      ['a rule', 'top/repo/CLAUDE.md', 'Use tabs.']
+    ])('doesn’t make %s uncertain', (_what, path, content) => {
+      write(path, content)
+      write('top/.claude/rules/r.md')
+      write('home/.claude.json', '{"projects":')
+      expect(fileAt('top/.claude/rules/r.md').load).toEqual({ when: 'start' })
+    })
+
+    it('is uncertain for a linked rule while .claude.json can’t be read', () => {
+      write('top/shared/r.md')
+      mkdirSync(join(project, '.claude'), { recursive: true })
+      symlinkSync(join(root, 'top/shared'), join(project, '.claude/rules'), 'junction')
+      write('home/.claude.json', '{"projects":')
+      expect(fileAt('top/repo/.claude/rules/r.md').load).toEqual({ when: 'unknown' })
+    })
+
+    it('is uncertain when a repository around the folder could be out of reach', () => {
+      revokePath(join(root, 'top'))
+      write('apart/repo/sub/CLAUDE.md', '@../x.md')
+      grantPath(join(root, 'apart/repo/sub'))
+      approve(join(root, 'apart/repo/sub'))
+      const shown = report(join(root, 'apart/repo/sub'))
+      expect(fileAt('apart/repo/x.md', shown).load).toEqual({ when: 'unknown' })
     })
 
     it('is uncertain when only a folder above it out of reach is approved', () => {
@@ -476,6 +508,36 @@ describe('a file reached twice', () => {
     expect(report().files).toHaveLength(3)
   })
 
+  it('keeps waiting for approval when its own folder doesn’t load it either', () => {
+    write('top/CLAUDE.md', '@AGENTS.md')
+    write('top/AGENTS.md')
+    expect(fileAt('top/AGENTS.md')).toMatchObject({
+      load: { when: 'never', reason: 'needs-approval' },
+      importedBy: [join(root, 'top', 'CLAUDE.md')]
+    })
+  })
+
+  it('loads through an import although it gave way on its own', () => {
+    write('top/repo/CLAUDE.md')
+    write('top/repo/AGENTS.md')
+    write('top/repo/web/CLAUDE.md', '@../AGENTS.md')
+    const folders = [join(project, 'web')]
+    const inspection = inspectInstructions(project, { home, below: { folders, isComplete: true } })
+    if (!inspection.ok) throw new Error(inspection.reason)
+    expect(fileAt('top/repo/AGENTS.md', inspection.report).load).toEqual({
+      when: 'folder-opened',
+      folders
+    })
+  })
+
+  it('loads under its own name when only a link to it is left out', () => {
+    write('top/repo/.claude/rules/real/r.md')
+    symlinkSync(join(project, '.claude/rules/real'), join(project, '.claude/rules/a'), 'junction')
+    write('home/.claude/settings.json', '{"claudeMdExcludes":["**/rules/a/**"]}')
+    write('top/repo/CLAUDE.local.md', '@.claude/rules/real/r.md')
+    expect(loadedAtStart()).toContain('top/repo/.claude/rules/real/r.md')
+  })
+
   it('waits for either folder that imports it, with what it imports itself', () => {
     write('top/repo/web/CLAUDE.md', '@../style.md')
     write('top/repo/api/CLAUDE.md', '# API\n@../style.md')
@@ -531,6 +593,29 @@ describe('what the report says about itself', () => {
     expect(fileAt('top/repo/CLAUDE.md', shown).load).toEqual({ when: 'unknown' })
     expect(shown.isComplete).toBe(false)
   })
+
+  it('can’t say whether AGENTS.md gives way to a file it can’t judge', () => {
+    write('top/repo/CLAUDE.md')
+    write('top/repo/AGENTS.md')
+    write('home/.claude/settings.json', '{"claudeMdExcludes":["**/@(repo|web)/CLAUDE.md"]}')
+    isAllReadable = true
+    expect(fileAt('top/repo/AGENTS.md').load).toEqual({ when: 'unknown' })
+  })
+
+  it('stays quick on a project made to be slow', () => {
+    write(
+      'top/repo/CLAUDE.md',
+      Array.from({ length: 100_000 }, (_, index) => `@a${index}`).join(' ')
+    )
+    for (let index = 0; index < 100; index++) write(`top/repo/.claude/rules/${index}.md`)
+    const patterns = Array.from({ length: 1_000 }, (_, index) => `${'*a'.repeat(1_000)}${index}`)
+    write('top/repo/.claude/settings.json', JSON.stringify({ claudeMdExcludes: patterns }))
+    const startedAt = performance.now()
+    expect(report().isComplete).toBe(false)
+    write('top/repo/.claude/settings.json', '{}')
+    expect(report().isComplete).toBe(false)
+    expect(performance.now() - startedAt).toBeLessThan(15_000)
+  }, 30_000)
 
   it('stops reading at its limit, and keeps what it read before', () => {
     write('top/CLAUDE.md')

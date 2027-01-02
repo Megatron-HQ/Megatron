@@ -19,6 +19,12 @@ describe('the imports in a file', () => {
     ['from the home folder', '@~/notes/a.md', ['~/notes/a.md']],
     ['from a full path', '@C:/notes/a.md', ['C:/notes/a.md']],
     ['in an indented line that continues a paragraph', 'text\n    @a.md', ['a.md']],
+    [
+      'after backticks that continue a paragraph',
+      'Steps:\n    ```\n    x\n    ```\n\n@a.md',
+      ['a.md']
+    ],
+    ['in a list item that starts with a tab', '-\tStep\n\n\t@a.md', ['a.md']],
     ['in a later paragraph of a list item', '1. Step\n\n    @a.md\n', ['a.md']],
     ['after the list that held a fence', '- a\n\n  ```\n  x\n\n@a.md', ['a.md']]
   ])('count %s', (_where, text, expected) => {
@@ -58,6 +64,8 @@ describe('the imports in a file', () => {
     ['in a fence of tildes', '~~~ts\n@a.md\n~~~'],
     ['in an indented block', 'text\n\n    @a.md\n'],
     ['in a fence inside a numbered step', '1. Step\n\n    ```md\n    x\n\n    @a.md\n    ```\n'],
+    ['in a fence right below a list item', '- Run this:\n```bash\ncat @a.md\n```'],
+    ['in a fence inside an item that starts with a tab', '-\tStep\n\t```\n\t@a.md\n\t```'],
     ['in a fence inside a list', '- a\n\n  ```\n  x\n\n  @a.md\n  ```\n'],
     ['in a fence inside a nested list', '- b\n  - c\n\n    ```\n    x\n\n    @a.md\n    ```\n'],
     ['in an indented block inside a list', '1. d\n\n       @a.md\n'],
