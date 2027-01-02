@@ -433,7 +433,6 @@ function ProjectActivityPanel({
   const { summary, rows } = detail
   const hourly = period === '24h'
   const cost = overview.cost?.[USAGE_WINDOW_KEY[period]]
-  const minimum = cost && isMinimumCost(cost)
   const date = new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
@@ -442,7 +441,8 @@ function ProjectActivityPanel({
   const figures = (
     prompts: number | null,
     tokens: number | null,
-    costUsd: number | null
+    costUsd: number | null,
+    isCostMinimum: boolean
   ): React.JSX.Element => (
     <>
       <td>{prompts === null ? '—' : formatCount(prompts)}</td>
@@ -450,7 +450,7 @@ function ProjectActivityPanel({
       <td>
         {costUsd === null
           ? '—'
-          : minimum
+          : isCostMinimum
             ? atLeastUsd(costUsd)
             : formatUsd(costUsd, { cents: true })}
       </td>
@@ -496,7 +496,8 @@ function ProjectActivityPanel({
             {figures(
               summary.coverage === 'unavailable' ? null : summary.prompts,
               summary.tokens?.total ?? null,
-              summary.costUsd
+              summary.costUsd,
+              cost ? isMinimumCost(cost) : false
             )}
           </tr>
           {rows.map((row) => (
@@ -504,7 +505,7 @@ function ProjectActivityPanel({
               <th scope="row">
                 <time dateTime={row.startAt}>{date.format(new Date(row.startAt))}</time>
               </th>
-              {figures(row.prompts, row.tokens, row.costUsd)}
+              {figures(row.prompts, row.tokens, row.costUsd, row.isCostMinimum)}
             </tr>
           ))}
         </tbody>

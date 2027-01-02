@@ -1,3 +1,4 @@
+import { isMinimumCost } from '../components/usage/minimum-usd'
 import type { SkillStatsWindowKey, UsageOverview } from '../../../shared/ipc'
 import { normalizeProjectPath } from '../../../shared/project-path'
 import {
@@ -13,6 +14,7 @@ interface ProjectUsageRow {
   prompts: number | null
   tokens: number | null
   costUsd: number | null
+  isCostMinimum: boolean
 }
 
 export function projectUsageDetail(
@@ -28,29 +30,36 @@ export function projectUsageDetail(
   const matches = (candidate: string): boolean => normalizeProjectPath(candidate) === path
   const activity = overview.activity[key]
   const cost = overview.cost?.[key]
-  const hourly = period === '24h'
-  const buckets = hourly ? overview.activity.last24h.hourlyTrend : activity.byDay
-  // All three series share the same clipped starts, even on a daylight saving change.
-  // Their last end times can differ by a millisecond.
-  const tokens = new Map(
-    overview.tokens[key].trend.map((bucket) => [bucket.startAt, bucket.byProject])
-  )
-  const costs = new Map(
-    (hourly ? cost?.byHourChronological : cost?.byDay)?.map((bucket) => [
-      bucket.startAt,
-      bucket.byProject
-    ])
-  )
+  // Days are matched by local date: where daylight saving starts at midnight, prompt and cost
+  // days go on starting an hour late, and token days don't. Hours share the same starts.
+  const buckets =
+    period === '24h'
+      ? overview.activity.last24h.hourlyTrend.map((hour) => ({ ...hour, key: hour.startAt }))
+      : activity.byDay.map((day) => ({ ...day, key: day.date }))
+  const costBuckets =
+    period === '24h'
+      ? cost?.byHourChronological.map((hour) => ({ ...hour, key: hour.startAt }))
+      : cost?.byDay.map((day) => ({ ...day, key: day.date }))
+  const tokens = new Map(overview.tokens[key].trend.map((bucket) => [bucket.key, bucket]))
+  const costs = new Map(costBuckets?.map((bucket) => [bucket.key, bucket]))
   const rows: ProjectUsageRow[] = []
-  for (const { startAt, coverage, byProject } of buckets) {
+  for (const bucket of buckets) {
     const prompts =
-      (coverage ?? summary.coverage) === 'unavailable'
+      (bucket.coverage ?? summary.coverage) === 'unavailable'
         ? null
-        : (byProject.find((row) => matches(row.project))?.count ?? 0)
-    const total = tokens.get(startAt)?.find((row) => matches(row.key))?.tokens.total ?? null
-    const costUsd = costs.get(startAt)?.find((row) => matches(row.project))?.costUsd ?? null
+        : (bucket.byProject.find((row) => matches(row.project))?.count ?? 0)
+    const total =
+      tokens.get(bucket.key)?.byProject.find((row) => matches(row.key))?.tokens.total ?? null
+    const costBucket = costs.get(bucket.key)
+    const costUsd = costBucket?.byProject.find((row) => matches(row.project))?.costUsd ?? null
     if (prompts || total !== null || costUsd !== null)
-      rows.push({ startAt, prompts, tokens: total, costUsd })
+      rows.push({
+        startAt: bucket.startAt,
+        prompts,
+        tokens: total,
+        costUsd,
+        isCostMinimum: costBucket !== undefined && isMinimumCost(costBucket)
+      })
   }
   return { summary, rows: rows.reverse() }
 }
