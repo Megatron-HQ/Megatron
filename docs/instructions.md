@@ -101,7 +101,8 @@ Measured the same way, 2027-01-02. Claude keeps notes about a project for itself
 - **The folder** is `projects/<name>/memory/` in the config folder. The name is the repository's root, or
   the main checkout for a worktree, with every character other than an unaccented letter or digit turned
   into `-`. Past 200 characters it is cut and gets a suffix made from the whole path. For a worktree of a
-  bare repository it is the shared git folder, and outside a repository the starting folder. An accent kept
+  bare repository it is the shared git folder, and outside a repository the starting folder. A linked project
+  folder goes by its real path, and a Windows short name stays as it is. An accent kept
   as a character of its own isn't joined to its letter first (measured on Windows only).
 - **Settings:** `autoMemoryEnabled` turns it off and `autoMemoryDirectory` moves the folder. For both, a
   project's file wins over the user's. The folder must be a full path or start with `~/`. A settings file with

@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -21,7 +21,8 @@ let home: string
 let project: string
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'megatron-memory-')))
+  // Git names folders in full where Windows' own temp path can be a short name.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'megatron-memory-')))
   home = join(root, 'home')
   project = join(root, 'repo')
   mkdirSync(project)
@@ -78,6 +79,14 @@ describe('where a project’s notes are', () => {
     git('worktree', 'add', '-q', '../wt')
     for (const path of [project, join(project, 'sub'), join(root, 'wt')])
       expect(inspect(path)).toMatchObject({ folder: folderOf(project), folderDoubt: null })
+  })
+
+  it('is named after the real folder when the project is a link', () => {
+    const link = join(root, 'link')
+    symlinkSync(project, link, 'junction')
+    expect(inspect(link).folder).toBe(folderOf(project))
+    mkdirSync(join(project, '.git'))
+    expect(inspect(link).folder).toBe(folderOf(project))
   })
 
   it('is named after the shared git folder for a worktree of a bare repository', () => {

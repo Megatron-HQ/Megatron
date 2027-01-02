@@ -5,6 +5,7 @@ import { readSources, type SourceContent } from '../config/config-inspector'
 import { withoutFrontmatter } from '../ingest/claude-frontmatter'
 import { sharedRepositoryPathOf } from '../ingest/local-settings'
 import {
+  allowedRealpathSync,
   allowedStatSync,
   claudeConfig,
   isPathAllowed,
@@ -70,9 +71,10 @@ function locateFolder(
 ): Pick<ShownAutoMemory, 'folder' | 'folderDoubt'> {
   const chosen = decide(sources, (settings) => folderSetting(settings.autoMemoryDirectory, home))
   if (chosen.value !== null) return { folder: chosen.value, folderDoubt: null }
-  const repository = sharedRepositoryPathOf(projectPath)
-  const name = memoryFolderName(repository ?? projectPath)
-  const isRepositoryKnown = repository !== null || !hasUnreadFolderAbove(projectPath)
+  const realPath = allowedRealpathSync(projectPath) ?? projectPath
+  const repository = sharedRepositoryPathOf(realPath)
+  const name = memoryFolderName(repository ?? realPath)
+  const isRepositoryKnown = repository !== null || !hasUnreadFolderAbove(realPath)
   return {
     folder: join(claudeConfig().projects, name, 'memory'),
     folderDoubt: !chosen.isCertain
