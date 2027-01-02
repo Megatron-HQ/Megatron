@@ -31,7 +31,9 @@ An imported file follows the file that names it. Nothing overrides anything: eve
 - A blank file is skipped. So is one over 4 MiB (the docs' limit; 5.6 MB was skipped, 120 KB was not).
 - Files in a session's own scratch folder are refused.
 
-**Below the starting folder** the same files load when Claude first opens a file beside them.
+**Below the starting folder** the same files load when Claude first opens a file beside them. Megatron
+looks for them without entering installed packages, build output or links, and stops at a limit. The
+report then says it is incomplete.
 
 ## Rules
 
@@ -73,3 +75,4 @@ Any screen listing instructions must say so.
 - The organization's `CLAUDE.md` and managed settings (#53).
 - Folders added with `--add-dir`, `--setting-sources`, and variables set for one session.
 - What loaded in a past session: this page says what would load now.
+- An `AGENTS.md` below the starting folder. Whether it loads was not measured.

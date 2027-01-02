@@ -105,6 +105,11 @@ function matchesTokens(tokens: Token[], path: string): boolean {
   return reached[path.length]
 }
 
+// A bracket that never closes makes a pattern match nothing.
+export function canMatchPath(pattern: string): boolean {
+  return (expandBraces(pattern) ?? [pattern]).some((expanded) => tokenize(expanded) !== null)
+}
+
 export function matchesPathGlob(pattern: string, path: string): boolean {
   if (pattern === '' || pattern.length > MAX_PATTERN_CHARS) return false
   const target = path.replaceAll('\\', '/')

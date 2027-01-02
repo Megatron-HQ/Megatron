@@ -73,15 +73,17 @@ export function namesConfigFolder(root: ConfigRoot): boolean {
 export interface ClaudeConfig extends ConfigRoot {
   skills: string
   agents: string
+  rules: string
   plugins: string
   projects: string
   settings: string
   history: string
+  instructions: string
 }
 
 let activeConfig: ClaudeConfig
-// Tier 1: the config folder's skills/agents/plugins/projects, plus the few files scanners need fields from
-// (mcpServers, enabledPlugins/skillOverrides, Prompt History). Never the rest of the folder or $HOME.
+// Tier 1: the config folder's skills/agents/rules/plugins/projects, its CLAUDE.md, plus the few files
+// scanners need fields from (mcpServers, enabledPlugins/skillOverrides, Prompt History). Never the rest of the folder or $HOME.
 let tier1Roots: string[]
 let tier1Files: string[]
 setClaudeConfig(defaultConfigRoot(homedir()))
@@ -93,18 +95,26 @@ export function setClaudeConfig(root: ConfigRoot): void {
     ...root,
     skills: join(directory, 'skills'),
     agents: join(directory, 'agents'),
+    rules: join(directory, 'rules'),
     plugins: join(directory, 'plugins'),
     projects: join(directory, 'projects'),
     settings: join(directory, 'settings.json'),
-    history: join(directory, 'history.jsonl')
+    history: join(directory, 'history.jsonl'),
+    instructions: join(directory, 'CLAUDE.md')
   }
   tier1Roots = [
     activeConfig.skills,
     activeConfig.agents,
+    activeConfig.rules,
     activeConfig.plugins,
     activeConfig.projects
   ]
-  tier1Files = [activeConfig.claudeJson, activeConfig.settings, activeConfig.history]
+  tier1Files = [
+    activeConfig.claudeJson,
+    activeConfig.settings,
+    activeConfig.history,
+    activeConfig.instructions
+  ]
 }
 
 export function claudeConfig(): ClaudeConfig {

@@ -60,7 +60,7 @@ function pathKey(path: string): string {
   return process.platform === 'win32' ? absolute.toLowerCase() : absolute
 }
 
-function shouldSkipDirectory(name: string): boolean {
+export function shouldSkipDirectory(name: string): boolean {
   return SKIP_DIRECTORIES.has(process.platform === 'win32' ? name.toLowerCase() : name)
 }
 

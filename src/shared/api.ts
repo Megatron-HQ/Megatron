@@ -1,6 +1,7 @@
 import type { ChosenBackup, UsageHistoryOutcome, UsageHistoryStatus } from './usage-archive'
 import type { ConfigCopyTarget, ConfigInspection } from './config-inspector'
 import type { HooksInspection } from './hook-inspector'
+import type { InstructionsInspection } from './instructions'
 import type { HealthReport, HealthSnoozeDays } from './health'
 import type { SupportReportSave } from './support-report'
 import type { UsageProjectCatalog } from './usage-projects'
@@ -109,6 +110,8 @@ export interface Api {
   inspectConfig: (projectPath: string | null) => Promise<ConfigInspection>
   // Every hook that can run there, from settings, plugins and skills.
   inspectHooks: (projectPath: string | null) => Promise<HooksInspection>
+  // Every instruction file Claude Code would load there, and when. Never their text.
+  inspectInstructions: (projectPath: string | null) => Promise<InstructionsInspection>
   // False when the file is no longer one of that project's settings files.
   revealConfigSource: (projectPath: string | null, path: string) => Promise<boolean>
   // False when the setting or rule is no longer there, or its value is hidden.

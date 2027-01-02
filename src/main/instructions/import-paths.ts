@@ -5,6 +5,7 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/
 const INDENTED = /^(?: {4}|\t)/
 // After a space, emphasis or an HTML tag, never after a quotation mark or a bracket.
 const IMPORT = /(?<=^|[\s*_~]|<\/?[a-zA-Z][^<>]{0,200}>)@((?:\\ |[^\s\\<*])+)/gm
+const BACKSLASH_IMPORT = /(?<=^|[\s*_~])@([^\s\\<*@]+\\[^\s<*]+\.\w+)/gm
 const COMMENT_START = '<!--'
 const COMMENT_END = '-->'
 
@@ -83,9 +84,18 @@ function withoutInlineCodeAndComments(text: string): string {
   return kept + text.slice(position)
 }
 
-export function importPaths(content: string): string[] {
+function proseOf(content: string): string {
   const text = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
-  const prose = withoutInlineCodeAndComments(withoutCodeBlocks(text))
+  return withoutInlineCodeAndComments(withoutCodeBlocks(text))
+}
+
+// Windows paths, which Claude Code doesn't import.
+export function backslashImports(content: string): string[] {
+  return [...new Set([...proseOf(content).matchAll(BACKSLASH_IMPORT)].map(([, path]) => path))]
+}
+
+export function importPaths(content: string): string[] {
+  const prose = proseOf(content)
   const paths = new Set<string>()
   for (const { 1: written, index } of prose.matchAll(IMPORT)) {
     const isInUnderscores = prose[index - 1] === '_'

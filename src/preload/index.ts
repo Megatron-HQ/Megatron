@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/api'
 import type { ConfigCopyTarget, ConfigInspection } from '../shared/config-inspector'
 import type { HooksInspection } from '../shared/hook-inspector'
+import type { InstructionsInspection } from '../shared/instructions'
 import type { HealthReport, HealthSnoozeDays } from '../shared/health'
 import type { SupportReportSave } from '../shared/support-report'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
@@ -149,6 +150,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.inspectConfig, projectPath),
   inspectHooks: (projectPath: string | null): Promise<HooksInspection> =>
     ipcRenderer.invoke(IPC_CHANNELS.inspectHooks, projectPath),
+  inspectInstructions: (projectPath: string | null): Promise<InstructionsInspection> =>
+    ipcRenderer.invoke(IPC_CHANNELS.inspectInstructions, projectPath),
   revealConfigSource: (projectPath: string | null, path: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.revealConfigSource, projectPath, path),
   copyConfigText: (projectPath: string | null, target: ConfigCopyTarget): Promise<boolean> =>

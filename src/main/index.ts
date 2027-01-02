@@ -76,6 +76,8 @@ import {
   revealableConfigSource
 } from './config/config-inspector'
 import { inspectHooks, revealableHookSource } from './config/hook-inspector'
+import { findInstructionFoldersBelow } from './instructions/folders-below'
+import { inspectInstructions } from './instructions/instruction-inspector'
 import { listHookOwners } from './config/hook-owners'
 import type { ConfigCopyTarget } from '../shared/config-inspector'
 import { readCatalogDates } from './health/catalog-dates'
@@ -1030,6 +1032,12 @@ app.whenReady().then(() => {
   secureIpc.handle(IPC_CHANNELS.inspectHooks, (_event, projectPath: string | null) =>
     claudeFolder.paused() ? folderUnavailable : inspectHooks(projectPath, listHookOwners(getDb()))
   )
+  secureIpc.handle(IPC_CHANNELS.inspectInstructions, async (_event, projectPath: string | null) => {
+    if (claudeFolder.paused()) return folderUnavailable
+    const below = await findInstructionFoldersBelow(projectPath)
+    // The folder can go away during the search.
+    return claudeFolder.paused() ? folderUnavailable : inspectInstructions(projectPath, { below })
+  })
   secureIpc.handle(
     IPC_CHANNELS.revealConfigSource,
     (_event, projectPath: string | null, path: string) => {

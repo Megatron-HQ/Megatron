@@ -151,7 +151,7 @@ describe('isPathAllowed', () => {
 
   it('rejects ~/.claude itself and other sibling files, not just other roots', () => {
     expect(isPathAllowed(resolve(homedir(), '.claude'))).toBe(false)
-    expect(isPathAllowed(resolve(homedir(), '.claude/CLAUDE.md'))).toBe(false)
+    expect(isPathAllowed(resolve(homedir(), '.claude/.credentials.json'))).toBe(false)
   })
 
   it('allows ~/.claude.json so the MCP linter can read user-level server config', () => {
@@ -230,7 +230,15 @@ describe('isPathAllowed under a CLAUDE_CONFIG_DIR folder', () => {
 
   it('denies the rest of the folder', () => {
     expect(isPathAllowed(work)).toBe(false)
-    expect(isPathAllowed(join(work, 'CLAUDE.md'))).toBe(false)
+    expect(isPathAllowed(join(work, '.credentials.json'))).toBe(false)
+    expect(isPathAllowed(join(work, 'CLAUDE.local.md'))).toBe(false)
+  })
+
+  it('allows the user’s instructions, and nothing beside them with a similar name', () => {
+    expect(isPathAllowed(join(work, 'CLAUDE.md'))).toBe(true)
+    expect(isPathAllowed(join(work, 'rules', 'deep', 'style.md'))).toBe(true)
+    expect(isPathAllowed(join(work, 'CLAUDE.md.bak'))).toBe(false)
+    expect(isPathAllowed(join(work, 'rules-old', 'style.md'))).toBe(false)
   })
 
   it('denies ~/.claude and ~/.claude.json, which belong to another profile', () => {

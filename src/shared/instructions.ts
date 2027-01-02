@@ -1,0 +1,61 @@
+import type { ReadStatus } from './resource'
+
+// Which instruction files Claude Code loads for a folder: docs/instructions.md.
+
+export type InstructionScope = 'user' | 'project' | 'local'
+export type InstructionKind = 'claude-md' | 'rule' | 'agents-md' | 'import'
+
+export type InstructionLoad =
+  | { when: 'start' }
+  | { when: 'matching-file'; paths: string[] }
+  // In a folder below the project: once Claude opens a file there.
+  | { when: 'folder-opened'; folder: string }
+  | {
+      when: 'never'
+      reason:
+        | 'blank'
+        | 'too-large'
+        | 'excluded'
+        | 'main-checkout'
+        | 'claude-md-first'
+        | 'agents-md-off'
+        | 'needs-approval'
+    }
+  // The file, or something that decides about it, couldn't be read.
+  | { when: 'unknown' }
+
+export type InstructionProblem =
+  // As written in the file.
+  | { code: 'import-missing' | 'import-too-deep' | 'import-backslash'; path: string }
+  // The earlier file with the same text.
+  | { code: 'same-text'; path: string }
+  // The rule's first pattern. None of them can match a file.
+  | { code: 'rule-never-matches'; path: string }
+  | { code: 'very-long' }
+
+export interface InstructionFile {
+  path: string
+  scope: InstructionScope
+  kind: InstructionKind
+  importedBy: string | null
+  status: ReadStatus
+  load: InstructionLoad
+  // Null when the file wasn't read.
+  characters: number | null
+  estimatedTokens: number | null
+  problems: InstructionProblem[]
+}
+
+export interface InstructionsReport {
+  // Null for the user's own files only.
+  projectPath: string | null
+  // Those loading at the start come first, in the order Claude Code sends them.
+  files: InstructionFile[]
+  // The nearest folder above the project that Megatron may not read. It and those above can hold more.
+  unreadAbove: string | null
+  isComplete: boolean
+}
+
+export type InstructionsInspection =
+  | { ok: true; report: InstructionsReport }
+  | { ok: false; reason: 'needs-access' | 'missing' | 'unavailable' }
