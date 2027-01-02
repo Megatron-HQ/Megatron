@@ -12,7 +12,14 @@ import {
 
 // Which files Claude Code looks for, in its order: docs/instructions.md, What loads at the start.
 
-const MARKDOWN_WALK_LIMITS = { maxDepth: 32, maxFiles: 1_000, maxFolders: 1_000 }
+interface MarkdownWalk {
+  maxDepth: number
+  maxFiles: number
+  maxFolders: number
+  skips?: (folderName: string) => boolean
+}
+
+const RULE_WALK: MarkdownWalk = { maxDepth: 32, maxFiles: 1_000, maxFolders: 1_000 }
 
 // What the computer decides, so tests can invent it.
 export interface InstructionHost {
@@ -45,15 +52,15 @@ const isSamePath = (a: string, b: string): boolean =>
 const realPathOf = (path: string): string => allowedRealpathSync(path) ?? path
 
 // Every `.md` in a folder and those inside it, in order of path.
-export function markdownFilesIn(root: string): { files: string[]; isComplete: boolean } {
+export function markdownFilesIn(
+  root: string,
+  { maxDepth, maxFiles, maxFolders, skips = () => false }: MarkdownWalk = RULE_WALK
+): { files: string[]; isComplete: boolean } {
   const files: string[] = []
   const seenFolders = new Set<string>()
   let isComplete = true
   const visit = (folder: string, depth: number): void => {
-    if (
-      depth > MARKDOWN_WALK_LIMITS.maxDepth ||
-      seenFolders.size >= MARKDOWN_WALK_LIMITS.maxFolders
-    ) {
+    if (depth > maxDepth || seenFolders.size >= maxFolders) {
       isComplete = false
       return
     }
@@ -72,9 +79,10 @@ export function markdownFilesIn(root: string): { files: string[]; isComplete: bo
       const isFolder =
         type === 'directory' ||
         (type === 'symlink' && (allowedStatSync(path)?.isDirectory() ?? !isMarkdown))
-      if (isFolder) visit(path, depth + 1)
-      else if (isMarkdown && type !== 'other') {
-        if (files.length < MARKDOWN_WALK_LIMITS.maxFiles) files.push(path)
+      if (isFolder) {
+        if (!skips(name)) visit(path, depth + 1)
+      } else if (isMarkdown && type !== 'other') {
+        if (files.length < maxFiles) files.push(path)
         else isComplete = false
       }
     }
