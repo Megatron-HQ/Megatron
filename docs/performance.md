@@ -54,7 +54,7 @@ other programs using 9 to 62% of the processor. At 10,000 sessions they come fro
 app's own limits: the one that first gave the old sessions their shares took 186 s, the next 61 s. The
 full rebuild there was timed on its own, on an invented archive with about as many responses. "Activity by
 project, old" is from 2027-01-01 (#122). "Usage calendar, old" is from the same day, after
-#169.
+#169. The two usage reports are from 2027-01-02 (#127).
 
 The slow requests run in a worker (`usage-read-worker.ts`, #169), so their time is how long a panel
 waits, not how long the window freezes. With 120,000 archived sessions, a main
@@ -73,6 +73,8 @@ itself took 5 to 26 s, depending on what else the computer was doing.
 | Skills list, old              | `query.oldArchive.skillsList`      | 12 ms        | 129 ms         | 2.6 s             |
 | Usage overview, old           | `query.oldArchive.usageOverview`   | 69 ms        | 841 ms         | 13.4 s            |
 | Usage calendar, old           | `query.oldArchive.usageCalendar`   | 22 ms        | 179 ms         | 2.1 s             |
+| Usage report of a year, old   | `query.oldArchive.usageReport`     | 60 ms        | 752 ms         |                   |
+| The same by effort, old       | `query.oldArchive.effortReport`    | 126 ms       | 1.9 s          |                   |
 | Usage of MCP servers, old     | `query.oldArchive.usageMcp`        | 10 ms        | 131 ms         | 2.3 s             |
 | MCP servers list, old         | `query.oldArchive.mcpList`         | 11 ms        | 176 ms         | 2.6 s             |
 | Project matching, old         | `query.oldArchive.projectMatching` | 3 ms         | 35 ms          | 551 ms            |
@@ -115,6 +117,8 @@ In milliseconds. `scripts/bench/bench.test.mjs` fails when this table and `budge
 | `query.oldArchive.skillsList`      | 30           | 260            |                 |
 | `query.oldArchive.usageOverview`   | 150          | 1,700          |                 |
 | `query.oldArchive.usageCalendar`   | 50           | 360            |                 |
+| `query.oldArchive.usageReport`     | 120          | 1,500          |                 |
+| `query.oldArchive.effortReport`    | 250          | 3,900          |                 |
 | `query.oldArchive.usageMcp`        | 25           | 280            |                 |
 | `query.oldArchive.mcpList`         | 25           | 350            |                 |
 | `query.oldArchive.projectMatching` | 10           | 70             |                 |

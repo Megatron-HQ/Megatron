@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readProjectIdentity } from '../shared/project-identity'
+import { lastMonth } from '../shared/report-period'
 import { getAgentRunDetail, listAgentActivity } from './db/agent-activity'
 import { attachUsageArchive, detachUsageArchive, usageHistorySince } from './db/known-calls'
 import { getContextBudget, listSkills } from './db/queries'
@@ -12,6 +13,7 @@ import { listProjectActivity } from './db/project-activity'
 import { getMcpUsageStats } from './db/mcp-usage'
 import { openIndex } from './db/schema'
 import { openUsageArchive } from './db/usage-archive'
+import { getUsageReport } from './db/usage-report'
 import { archiveUsageHistory } from './ingest/usage-history'
 import { getProjectUsageCalendar, getProjectUsageDay, getUsageOverviewData } from './usage-projects'
 import { openUsageReads, type UsageReads } from './usage-reads'
@@ -78,6 +80,14 @@ describe('reads from a second connection', () => {
     )
     expect(reads.answer({ read: 'day', date: '2026-11-02', identity: snapshot }, now)).toEqual(
       getProjectUsageDay(archive, '2026-11-02', identity, now)
+    )
+    const report = {
+      period: lastMonth(new Date(2026, 11, 3)),
+      groupBy: 'model' as const,
+      project: null
+    }
+    expect(reads.answer({ read: 'report', report, identity: snapshot }, now)).toEqual(
+      getUsageReport(index, identity, report, now)
     )
     expect(reads.answer({ read: 'mcp-usage', identity: snapshot }, now)).toEqual(
       getMcpUsageStats(index, identity, now)

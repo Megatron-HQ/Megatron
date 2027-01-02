@@ -171,15 +171,18 @@ export function knownAgentResponsesSql(db: Database.Database): string {
     WHERE f.agent_id IS NOT NULL AND ${NOT_IN_INDEX})`
 }
 
-const INDEX_RESPONSES = `
-  SELECT tu.model, tu.effort, tu.output_tokens, tu.invoked_at FROM turn_usage tu`
+const indexResponses = (withProject: boolean): string => `
+  SELECT tu.model, tu.effort, tu.output_tokens, tu.invoked_at${withProject ? ', sm.cwd AS project' : ''}
+  FROM turn_usage tu
+  ${withProject ? 'LEFT JOIN sessions_meta sm ON sm.session_id = tu.session_id' : ''}`
 
 // The archive keeps the largest token counts it saw, and a response's first model and time.
-const ARCHIVED_RESPONSES = `
+const archivedResponses = (withProject: boolean): string => `
   SELECT a.model, COALESCE(tu.effort, same.effort, f.effort) AS effort,
     MAX(a.output_tokens, COALESCE(tu.output_tokens, same.output_tokens, 0)) AS output_tokens,
-    a.invoked_at
+    a.invoked_at${withProject ? ', s.project' : ''}
   FROM ${ARCHIVE_SCHEMA}.history_turns a
+  ${withProject ? `LEFT JOIN ${ARCHIVE_SCHEMA}.history_sessions s ON s.session_id = a.session_id` : ''}
   LEFT JOIN ${ARCHIVE_SCHEMA}.history_turn_facts f ON f.logical_turn_key = a.logical_turn_key
   LEFT JOIN turn_usage tu ON tu.logical_turn_key = a.logical_turn_key
   LEFT JOIN turn_usage same ON tu.logical_turn_key IS NULL AND same.source_uuid = a.source_uuid
@@ -188,11 +191,14 @@ const ARCHIVED_RESPONSES = `
 
 // A parenthesized subquery with model, effort (NULL when not recorded), output_tokens and
 // invoked_at: every model response Megatron knows of, once. The archive may hold one under another
-// key, matched by its record id.
-export function knownResponsesSql(db: Database.Database): string {
-  if (!hasUsageArchive(db)) return `(${INDEX_RESPONSES})`
-  return `(${ARCHIVED_RESPONSES}
-    UNION ALL ${INDEX_RESPONSES}
+// key, matched by its record id. Its session's project is joined only when asked for.
+export function knownResponsesSql(
+  db: Database.Database,
+  { withProject = false }: { withProject?: boolean } = {}
+): string {
+  if (!hasUsageArchive(db)) return `(${indexResponses(withProject)})`
+  return `(${archivedResponses(withProject)}
+    UNION ALL ${indexResponses(withProject)}
     WHERE NOT EXISTS (SELECT 1 FROM ${ARCHIVE_SCHEMA}.history_turns a
                       WHERE a.logical_turn_key = tu.logical_turn_key)
       AND NOT EXISTS (SELECT 1 FROM ${ARCHIVE_SCHEMA}.history_turns a

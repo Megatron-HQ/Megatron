@@ -5,6 +5,7 @@ import type { InstructionText, InstructionsInspection } from './instructions'
 import type { HealthReport, HealthSnoozeDays } from './health'
 import type { SupportReportSave } from './support-report'
 import type { UsageProjectCatalog } from './usage-projects'
+import type { UsageReport, UsageReportRequest } from './usage-report'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from './whats-new'
 import type {
   AgentActivityList,
@@ -103,6 +104,7 @@ export interface Api {
   unlinkUsageProject: (locationId: string) => Promise<UsageProjectCatalog>
   getUsageCalendar: (year: number) => Promise<UsageCalendar>
   getUsageDay: (date: string) => Promise<UsageDayDetails>
+  getUsageReport: (request: UsageReportRequest) => Promise<UsageReport>
   getUsageSkillInvocations: (input: SkillInvocationSliceInput) => Promise<SkillInvocationRecord[]>
   getUsageMcp: () => Promise<McpUsageStats>
   getProjectActivity: () => Promise<ProjectActivityList>

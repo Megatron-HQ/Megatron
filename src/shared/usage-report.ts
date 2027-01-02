@@ -1,0 +1,89 @@
+import type { HistoryCoverage, TokenCounts } from './ipc'
+import { isReportPeriod, type ReportPeriod } from './report-period'
+
+const REPORT_GROUPINGS = ['project', 'model', 'effort'] as const
+export type ReportGrouping = (typeof REPORT_GROUPINGS)[number]
+
+export interface UsageReportRequest {
+  period: ReportPeriod
+  groupBy: ReportGrouping
+  project: string | null // a project's path as reports name it; null for all of them
+}
+
+// Prompts come from Claude Code's prompt history and the rest from transcripts, which reach back
+// differently. Cost began later still.
+export interface ReportCoverage {
+  prompts: HistoryCoverage
+  usage: HistoryCoverage // tokens and responses
+  cost: HistoryCoverage
+}
+
+export interface ReportCost {
+  usd: number
+  hasUnknownModelCost: boolean
+  hasEstimatedCost: boolean
+  hasPartialCost: boolean
+}
+
+// Null is unknown, never zero: nothing is recorded, in a time Megatron didn't fully observe.
+export interface ReportFigures {
+  prompts: number | null
+  tokens: TokenCounts | null
+  cost: ReportCost | null
+}
+
+// Read only for a report by effort. Counted from single responses, so their output is close to the
+// tokens above but not the same.
+export interface ReportResponses {
+  count: number
+  outputTokens: number
+}
+
+// A figure that isn't recorded by this grouping is null: prompts have no model, and only responses
+// have an effort.
+export interface ReportGroup extends ReportFigures {
+  key: string // a project's path ('' when it isn't known), a model or an EffortBucket
+  responses: ReportResponses | null
+}
+
+export interface ReportBucket extends ReportFigures {
+  key: string // the local date it starts on
+  startAt: string
+  endAt: string
+  isRunning: boolean
+  coverage: ReportCoverage
+}
+
+export interface ReportSpan extends ReportFigures {
+  startAt: string
+  endAt: string // exclusive, and no later than just after the report was made
+  responses: ReportResponses | null
+  coverage: ReportCoverage
+}
+
+export interface UsageReport extends ReportSpan {
+  isRunning: boolean
+  groups: ReportGroup[]
+  others: (Omit<ReportGroup, 'key'> & { count: number }) | null // the groups past the limit
+  bucketSize: 'day' | 'month'
+  trend: ReportBucket[]
+  previous: ReportSpan
+  costSince: string | null // the first session with a recorded cost
+  sessionsWithoutCost: number // started in this period
+  // Known, but at no known time, so in no period at all. Null for one project.
+  undated: { tokens: number; costUsd: number } | null
+}
+
+const MAX_PROJECT_LENGTH = 4096
+const REQUEST_KEYS = ['groupBy', 'period', 'project']
+
+export function isUsageReportRequest(value: unknown): value is UsageReportRequest {
+  if (value === null || typeof value !== 'object') return false
+  if (Object.keys(value).sort().join() !== REQUEST_KEYS.join()) return false
+  const { period, groupBy, project } = value as Record<string, unknown>
+  return (
+    isReportPeriod(period) &&
+    REPORT_GROUPINGS.some((grouping) => grouping === groupBy) &&
+    (project === null || (typeof project === 'string' && project.length <= MAX_PROJECT_LENGTH))
+  )
+}

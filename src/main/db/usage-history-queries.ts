@@ -57,7 +57,7 @@ interface TokenRow extends TokenValues {
   project: string
   allocated_at: string
 }
-interface CoverageRange {
+export interface CoverageRange {
   start_at: string
   end_at: string
 }

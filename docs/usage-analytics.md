@@ -253,6 +253,24 @@ terminal totals; nothing is placed by session start.
 - Every project aggregate uses the identity and link rules in `docs/data-model.md`, applied without
   altering totals or source records.
 
+## Reports
+
+`usage-report.ts` sums a calendar month, a calendar year or a custom range of up to ten years.
+
+- **Same sources as the panels.** Prompts from the prompt archive, tokens from the token shares, cost
+  from `known-costs.ts`. The total, the groups and the bars are sums of the same rows.
+- **The period before.** A month or year is compared with the one before it, a custom range with as many
+  days before it. A period that is still running is compared with the same stretch of the one before,
+  to the same time of day, and never with the whole of it.
+- **Coverage, per figure.** Prompts, usage (tokens and responses) and cost reach back differently, so
+  each has its own. Cost also needs a recorded cost: nothing before the first one is covered. Nothing
+  recorded reads as zero only in time that was fully observed, otherwise as unknown. Time since a Scan
+  earlier today counts as observed: it isn't missing, only not read yet.
+- **What a grouping can't say is left out.** Prompts are split by project only. Effort is known only per
+  response, so a report by effort counts responses and their output, which is close to the recorded
+  token totals but not equal (hazard 1). Reading responses is also most of the time such a report takes.
+- Usage at no known time is in no period. The report names it beside the total.
+
 ## Stale skills
 
 A skill is stale when it had 0 invocations in the last 30 days of covered history while it
@@ -334,7 +352,7 @@ prompt, tool schemas, deferred tools) anyway. So the panel has two sources and s
 | Request capture (Phase 2b): tool-schema cut list, system-prompt sizing               | **Cut**, not deferred. Since 2.1.300, transcripts carry the full tool definitions and system prompt, and the Resident tax drill-in already ranks them by exact size. A capture layer adds nothing | Not revisited                                                                                        |
 | Exact per-request composition (tools + system + history → billed `input_tokens`)     | Not recorded anywhere local, even in 2.1.300+ transcripts                                                                                                                                         | Claude Code records it locally                                                                       |
 | Cache-efficiency ratio, 1h-vs-5m split, context-growth curve, tool-call distribution | Each needs careful per-turn dedup and still ships with a hedge badge: risk and permanent caveat copy for "huh, neat" numbers                                                                      | A specific number is wanted for a real decision                                                      |
-| Lifetime cost total                                                                  | The version gate leaves most history untracked                                                                                                                                                    | Kept cost (since v0.7.1) covers most of the history a user has                                       |
+| Lifetime cost total                                                                  | The version gate leaves most history untracked. A report's total for a year is not one: it names what the year doesn't cover                                                                      | Kept cost (since v0.7.1) covers most of the history a user has                                       |
 | Rate-limit window % (`/usage`)                                                       | Server-side; not in local files                                                                                                                                                                   | Claude Code writes plan-limit state locally                                                          |
 | Bottom-up token pricing                                                              | Strictly worse than `cost-state` (see Locked decisions)                                                                                                                                           | Full historical dollar coverage becomes a hard requirement; treat it as its own dedup-design project |
 | Detail-page weaving (`SkillDetail` / `PluginDetail` gain usage numbers)              | Scatters the story before the overview establishes it                                                                                                                                             | The per-entity number becomes the top ask                                                            |
