@@ -5,7 +5,11 @@ import { join } from 'path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { readProjectIdentity } from '../../shared/project-identity'
 import { lastMonth, thisMonth, thisYear } from '../../shared/report-period'
-import type { UsageReport, UsageReportRequest } from '../../shared/usage-report'
+import {
+  CLAUDE_APP_CHATS_GROUP,
+  type UsageReport,
+  type UsageReportRequest
+} from '../../shared/usage-report'
 import { attachUsageArchive } from './known-calls'
 import { applySchema } from './schema'
 import { openUsageArchive } from './usage-archive'
@@ -312,6 +316,20 @@ describe('the groups', () => {
       responses: null,
       previous: { responses: null }
     })
+  })
+
+  it('have one row for every chat from the Claude app', () => {
+    const chat = (suffix: string): string =>
+      `C:\\Claude\\scratch-workspaces\\a\\b\\scratch-2026-11-02-${suffix}`
+    prompts(at(2026, 11, 2), 2, chat('aa'))
+    prompts(at(2026, 11, 2), 3, chat('bb'))
+    cost('a', at(2026, 11, 2), 1, { project: chat('aa') })
+    session('uncounted', at(2026, 11, 3), chat('bb'))
+    prompts(at(2026, 11, 2), 1)
+    expect(report().groups).toMatchObject([
+      { key: CLAUDE_APP_CHATS_GROUP, prompts: 5, tokens: null, cost: { usd: 1 } },
+      { key: '/repo', prompts: 1 }
+    ])
   })
 
   it('past the limit are added together', () => {

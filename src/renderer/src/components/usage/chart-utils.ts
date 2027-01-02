@@ -1,5 +1,5 @@
-import { UNATTRIBUTED_COST_MODEL } from '../../../../shared/ipc'
-import { parseModelKey } from '@/lib/model-identity'
+import { UNATTRIBUTED_COST_MODEL, type EffortBucket } from '../../../../shared/ipc'
+import { parseModelKey } from '../../lib/model-identity'
 
 // Row 0 of every histogram is Sunday (matches the ActivityWindow contract). The punchcard shows
 // Mon-first, so it reorders via WEEKDAY_DISPLAY_ORDER.
@@ -57,4 +57,13 @@ export function quantileOpacity(values: number[]): (value: number) => number {
     while (bucket < cuts.length && value > cuts[bucket]) bucket++
     return LEVELS[bucket]
   }
+}
+
+export const EFFORT_LABELS: Record<EffortBucket, string> = {
+  max: 'Max',
+  xhigh: 'Xhigh',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  not_recorded: 'Not recorded'
 }

@@ -276,6 +276,10 @@ terminal totals; nothing is placed by session start.
 - One project's figures include the work continued in it from elsewhere: responses are filed with the
   session their lineage ends in, as tokens and cost are.
 - Usage at no known time is in no period. The report names it beside the total.
+- **Claude app chats are one group**, folded where the groups are made: each chat is a folder of its own,
+  so they would push real projects past the 100 groups a report holds.
+- **A percentage only between whole figures.** With either period partly covered, or cost that is a floor
+  or an estimate, it would measure what Megatron saw, not what was used. The panel says so instead.
 
 ## Stale skills
 

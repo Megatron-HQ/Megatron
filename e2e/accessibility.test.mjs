@@ -50,6 +50,7 @@ const SECTIONS = [
 const USAGE_PANELS = [
   'Activity',
   'History',
+  'Reports',
   'Tokens',
   'Cost',
   'Models',

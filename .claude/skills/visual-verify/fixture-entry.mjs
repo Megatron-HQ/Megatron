@@ -7,6 +7,7 @@ import { contextBaselineFixture } from './context-baseline-fixture.mjs'
 import { configFixture } from './config-fixture.mjs'
 import { healthFixture } from './health-fixture.mjs'
 import { agentsFixture } from './agents-fixture.mjs'
+import { reportsFixture } from './reports-fixture.mjs'
 import { projectsFixture } from './projects-fixture.mjs'
 import { MCP_ACTION_CHANNELS, mcpActionResult, mcpActionsFixture } from './mcp-actions-fixture.mjs'
 
@@ -227,6 +228,7 @@ globalThis.megatronVisualFixtures = {
       // Before `original`: the real handler would spawn the Claude Code CLI.
       if (mode.startsWith('context-baseline')) return contextBaselineFixture(mode)
       if (mode.startsWith('health-')) return healthFixture(mode)
+      if (mode.startsWith('reports-')) return reportsFixture(args[0], mode)
       if (mode.startsWith('agents-')) return agentsFixture(channel, args, mode)
       if (mode.startsWith('config-')) return configFixture(channel, args, mode)
       // Before `original`: the real handlers would open the native folder picker, or match the
