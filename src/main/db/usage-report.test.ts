@@ -216,6 +216,16 @@ describe('a session without a recorded counter', () => {
     ])
   })
 
+  it('leaves the time between its responses alone', () => {
+    expect(report().trend[5]).toMatchObject({ tokens: { total: 0 }, cost: { usd: 0 } })
+    session('resumed', at(2026, 9, 5))
+    response('3', at(2026, 11, 9), 'high', 'resumed')
+    expect(report()).toMatchObject({
+      sessionsWithoutCost: 2,
+      previous: { sessionsWithoutCost: 0, tokens: { total: 0 }, cost: { usd: 0 } }
+    })
+  })
+
   it('is counted beside what is recorded, and keeps the time covered', () => {
     tokens(at(2026, 11, 6), 5)
     expect(report()).toMatchObject({

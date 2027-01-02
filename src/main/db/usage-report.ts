@@ -56,11 +56,10 @@ interface GroupRows extends TimedRows {
   responses: ResponseRow[]
 }
 
-// A session Claude Code wrote no usable counter for, from its start to its last response.
+// A session Claude Code wrote no usable counter for.
 interface UncountedSession {
   project: string
-  from: string
-  to: string
+  activeAt: string[] // its start and its responses, oldest first
 }
 interface Interval {
   start: Date
@@ -152,6 +151,16 @@ function knownResponses(
   return known(responses, coverage.responses === 'available', sumResponses)
 }
 
+function firstFrom(count: number, timeAt: (position: number) => string, time: string): number {
+  let [low, high] = [0, count]
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (timeAt(middle) < time) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
 class ReportReader {
   private readonly promptRanges: CoverageRange[]
   private readonly transcriptRanges: CoverageRange[]
@@ -179,7 +188,7 @@ class ReportReader {
       .prepare('SELECT MIN(allocated_at) FROM history_token_shares')
       .pluck()
       .get() as string | null
-    this.uncounted = this.findUncounted()
+    this.uncounted = this.findUncounted(since.toISOString())
     this.costSince = [...this.costs.recorded]
       .map((id) => this.costs.sessions.get(id)!.startedAt)
       .reduce<string | null>((first, at) => (first === null || at < first ? at : first), null)
@@ -204,23 +213,26 @@ class ReportReader {
     return this.db.prepare(`SELECT * FROM ${table} ORDER BY start_at`).all() as CoverageRange[]
   }
 
-  private findUncounted(): UncountedSession[] {
-    const lastResponse = this.db
-      .prepare('SELECT MAX(invoked_at) FROM history_turns WHERE session_id = ?')
+  private findUncounted(since: string): UncountedSession[] {
+    const responses = this.db
+      .prepare('SELECT invoked_at FROM history_turns WHERE session_id = ? AND invoked_at >= ?')
       .pluck()
     return [...this.costs.sessions]
       .filter(([id, { isContinued }]) => !isContinued && !this.costs.lineageOf.has(id))
-      .map(([id, { project, startedAt }]) => ({
-        project: this.projectOf(project),
-        from: startedAt,
-        to: (lastResponse.get(id) as string | null) ?? startedAt
-      }))
+      .map(([id, { project, startedAt }]) => ({ id, startedAt, project: this.projectOf(project) }))
       .filter(({ project }) => this.isIncluded(project))
+      .map(({ id, startedAt, project }) => ({
+        project,
+        activeAt: [startedAt, ...(responses.all(id, since) as string[])].sort()
+      }))
   }
 
   uncountedIn({ start, end }: Interval): UncountedSession[] {
     const [from, until] = [start.toISOString(), end.toISOString()]
-    return this.uncounted.filter((session) => session.to >= from && session.from < until)
+    return this.uncounted.filter(({ activeAt }) => {
+      const first = activeAt[firstFrom(activeAt.length, (position) => activeAt[position], from)]
+      return first !== undefined && first < until
+    })
   }
 
   private isIncluded(project: string): boolean {
@@ -254,13 +266,7 @@ class ReportReader {
   }
 
   private firstCostFrom(time: string): number {
-    let [low, high] = [0, this.costRows.length]
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if (this.costRows[middle].allocatedAt < time) low = middle + 1
-      else high = middle
-    }
-    return low
+    return firstFrom(this.costRows.length, (position) => this.costRows[position].allocatedAt, time)
   }
 
   // Finding a response by its time means going through all of them, so they are read only when needed
