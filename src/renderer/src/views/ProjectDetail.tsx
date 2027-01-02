@@ -453,7 +453,8 @@ function LoadError({
 const CONFIG_PANELS: { panel: ConfigPanel; name: string }[] = [
   { panel: 'settings', name: 'Settings' },
   { panel: 'permissions', name: 'Permissions' },
-  { panel: 'hooks', name: 'Hooks' }
+  { panel: 'hooks', name: 'Hooks' },
+  { panel: 'instructions', name: 'Instructions' }
 ]
 
 function SectionTitle({

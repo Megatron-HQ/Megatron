@@ -4,6 +4,7 @@ import { RotateCw, Search } from 'lucide-react'
 import { motion } from 'motion/react'
 import { DisclosureRow, FileActions, Message } from '@/components/ConfigurationParts'
 import { HooksPanel } from '@/components/HooksPanel'
+import { InstructionsPanel } from '@/components/InstructionsPanel'
 import { ProjectName } from '@/components/ProjectName'
 import { TextLink } from '@/components/TextLink'
 import { Badge } from '@/components/ui/badge'
@@ -15,6 +16,7 @@ import {
   displayText,
   effectiveValue,
   permissionTag,
+  projectIdAt,
   SCOPE_LABELS,
   SETTING_NOTES,
   settingSummary,
@@ -28,7 +30,9 @@ import { SCREEN_TITLE_PROPS } from '@/lib/screen-focus'
 import { useSettle } from '@/lib/transitions'
 import { CONFIG_QUERY_KEY, useConfig } from '@/lib/use-config'
 import { useHooks } from '@/lib/use-hooks'
+import { useInstructions } from '@/lib/use-instructions'
 import { useProjectLabel } from '@/lib/use-project-label'
+import { useWorkspaceProjects } from '@/lib/use-workspace-projects'
 import { cn } from '@/lib/utils'
 import type {
   ConfigReport,
@@ -44,7 +48,15 @@ const SKELETON_ROWS = 6
 const PANEL_TITLES: Record<ConfigPanel, string> = {
   settings: 'Settings',
   permissions: 'Permissions',
-  hooks: 'Hooks'
+  hooks: 'Hooks',
+  instructions: 'Instructions'
+}
+// What the page reads, as its messages name it.
+const PANEL_SUBJECTS: Record<ConfigPanel, string> = {
+  settings: 'settings',
+  permissions: 'settings',
+  hooks: 'hooks',
+  instructions: 'instructions'
 }
 const DEFINITION_STATES: Record<DefinitionState, string> = {
   'in-effect': 'In effect',
@@ -65,6 +77,7 @@ interface ConfigurationViewProps {
   // Null for the user's own settings.
   project: string | null
   onManageFolders: () => void
+  onOpenProject: (id: string) => void
   onOpenSearch: () => void
 }
 
@@ -72,15 +85,20 @@ export function ConfigurationView({
   panel,
   project,
   onManageFolders,
+  onOpenProject,
   onOpenSearch
 }: ConfigurationViewProps): React.JSX.Element {
   const queryClient = useQueryClient()
   const resolveProjectLabel = useProjectLabel()
   const [comparing, setComparing] = useState(false)
-  const isHooks = panel === 'hooks'
-  const config = useConfig(project, !isHooks)
-  const hooks = useHooks(project, isHooks)
-  const { data, isPending, isError, isFetching, refetch } = isHooks ? hooks : config
+  const config = useConfig(project, panel === 'settings' || panel === 'permissions')
+  const hooks = useHooks(project, panel === 'hooks')
+  const instructions = useInstructions(project, panel === 'instructions')
+  const { data, isPending, isError, isFetching, refetch } =
+    panel === 'hooks' ? hooks : panel === 'instructions' ? instructions : config
+  const subject = PANEL_SUBJECTS[panel]
+  const { list } = useWorkspaceProjects()
+  const projectId = project === null ? undefined : projectIdAt(project, list?.projects ?? [])
   const isComparing = comparing && project !== null && panel === 'settings'
   const own = useConfig(null, isComparing)
   const ownReport = own.data?.ok ? own.data.report : null
@@ -148,7 +166,7 @@ export function ConfigurationView({
 
       {isError ? (
         <Message>
-          <p>Could not read the {isHooks ? 'hooks' : 'settings'}.</p>
+          <p>Could not read the {subject}.</p>
           <TextLink onClick={() => void refetch()}>Retry</TextLink>
         </Message>
       ) : isPending ? (
@@ -163,14 +181,12 @@ export function ConfigurationView({
             <p>This folder is no longer there.</p>
           ) : data.reason === 'unavailable' ? (
             <p>
-              Megatron can’t find your Claude Code folder right now, so it can’t read your{' '}
-              {isHooks ? 'hooks' : 'settings'}.
+              Megatron can’t find your Claude Code folder right now, so it can’t read your {subject}
+              .
             </p>
           ) : (
             <>
-              <p>
-                Megatron needs access to this folder to read its {isHooks ? 'hooks' : 'settings'}.
-              </p>
+              <p>Megatron needs access to this folder to read its {subject}.</p>
               <TextLink onClick={onManageFolders}>Open Project folders</TextLink>
             </>
           )}
@@ -181,23 +197,34 @@ export function ConfigurationView({
             ? hooks.data?.ok && (
                 <HooksPanel report={hooks.data.report} onManageFolders={onManageFolders} />
               )
-            : config.data?.ok && (
-                <>
-                  <Sources
-                    panel={panel}
-                    report={config.data.report}
+            : panel === 'instructions'
+              ? instructions.data?.ok && (
+                  <InstructionsPanel
+                    key={project}
+                    report={instructions.data.report}
                     onManageFolders={onManageFolders}
+                    onOpenProject={
+                      projectId === undefined ? undefined : () => onOpenProject(projectId)
+                    }
                   />
-                  {panel === 'settings' ? (
-                    <SettingsPanel
+                )
+              : config.data?.ok && (
+                  <>
+                    <Sources
+                      panel={panel}
                       report={config.data.report}
-                      own={isComparing ? ownReport : null}
+                      onManageFolders={onManageFolders}
                     />
-                  ) : (
-                    <PermissionsPanel report={config.data.report} />
-                  )}
-                </>
-              )}
+                    {panel === 'settings' ? (
+                      <SettingsPanel
+                        report={config.data.report}
+                        own={isComparing ? ownReport : null}
+                      />
+                    ) : (
+                      <PermissionsPanel report={config.data.report} />
+                    )}
+                  </>
+                )}
         </motion.div>
       )}
     </div>

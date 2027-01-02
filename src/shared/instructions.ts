@@ -56,6 +56,10 @@ export interface InstructionsReport {
   isComplete: boolean
 }
 
+// One file's text, read when the user opens it and never stored.
+export type InstructionText =
+  { status: 'read'; text: string } | { status: 'missing' | 'too-large' | 'unreadable' }
+
 export type InstructionsInspection =
   | { ok: true; report: InstructionsReport }
   | { ok: false; reason: 'needs-access' | 'missing' | 'unavailable' }

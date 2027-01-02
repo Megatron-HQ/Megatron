@@ -66,6 +66,7 @@ export const IPC_CHANNELS = {
   inspectConfig: 'config:inspect',
   inspectHooks: 'config:hooks',
   inspectInstructions: 'config:instructions',
+  readInstruction: 'config:read-instruction',
   revealConfigSource: 'config:revealSource',
   copyConfigText: 'config:copyText',
   getHealth: 'health:get',
