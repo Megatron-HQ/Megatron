@@ -10,9 +10,11 @@ import {
   resolveInitialSidebarCollapsed,
   resolveOnboarding,
   setStoredSection,
+  setShowsAutoMemory,
   setStoredSidebarCollapsed,
   setStoredTheme,
   resolveInitialTheme,
+  showsAutoMemory,
   type ThemeStore
 } from './theme'
 
@@ -95,6 +97,21 @@ describe('resolveInitialSidebarCollapsed', () => {
   it('stays pinned when a hand-edited preferences file holds a non-boolean', () => {
     store.set('sidebarCollapsed', 'yes' as never)
     expect(resolveInitialSidebarCollapsed(store)).toBe(false)
+  })
+})
+
+describe('showsAutoMemory', () => {
+  it('is off until the user turns it on, and can be turned off again', () => {
+    expect(showsAutoMemory(store)).toBe(false)
+    setShowsAutoMemory(store, true)
+    expect(showsAutoMemory(store)).toBe(true)
+    setShowsAutoMemory(store, false)
+    expect(showsAutoMemory(store)).toBe(false)
+  })
+
+  it('stays off when a hand-edited preferences file holds a non-boolean', () => {
+    store.set('showsAutoMemory', 'yes' as never)
+    expect(showsAutoMemory(store)).toBe(false)
   })
 })
 

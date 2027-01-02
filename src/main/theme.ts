@@ -14,6 +14,8 @@ export type ThemeStore = Store<{
   theme?: ThemePreference
   lastSection?: AppSection
   sidebarCollapsed?: boolean
+  // The user asked to see Claude's own notes (docs/instructions.md, Auto-memory).
+  showsAutoMemory?: boolean
   projectFolders?: ProjectFolder[]
   usageProjects?: UsageProjectLocation[]
   grantedFolders?: AllowedPathRow[]
@@ -64,6 +66,14 @@ export function setStoredSidebarCollapsed(store: ThemeStore, collapsed: boolean)
 
 export function resolveInitialSidebarCollapsed(store: ThemeStore): boolean {
   return store.get('sidebarCollapsed') === true
+}
+
+export function setShowsAutoMemory(store: ThemeStore, shows: boolean): void {
+  store.set('showsAutoMemory', shows)
+}
+
+export function showsAutoMemory(store: ThemeStore): boolean {
+  return store.get('showsAutoMemory') === true
 }
 
 // Onboarding exists to get folder access, so a user who already granted folders (an upgrade

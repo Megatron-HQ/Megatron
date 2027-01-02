@@ -159,6 +159,10 @@ describe('renderer trust boundary', () => {
     [IPC_CHANNELS.inspectConfig, [ABS]],
     [IPC_CHANNELS.inspectHooks, [null]],
     [IPC_CHANNELS.inspectHooks, [ABS]],
+    [IPC_CHANNELS.inspectInstructions, [null]],
+    [IPC_CHANNELS.inspectInstructions, [ABS]],
+    [IPC_CHANNELS.readInstruction, [null, ABS]],
+    [IPC_CHANNELS.readInstruction, [ABS, ABS]],
     [IPC_CHANNELS.revealConfigSource, [null, ABS]],
     [IPC_CHANNELS.revealConfigSource, [ABS, ABS]],
     [IPC_CHANNELS.copyConfigText, [null, { kind: 'setting', key: 'model', path: ABS }]],
@@ -231,6 +235,12 @@ describe('renderer trust boundary', () => {
     ],
     [IPC_CHANNELS.inspectConfig, []],
     [IPC_CHANNELS.inspectHooks, []],
+    [IPC_CHANNELS.inspectInstructions, []],
+    [IPC_CHANNELS.readInstruction, [ABS]],
+    [IPC_CHANNELS.readInstruction, [ABS, 'rel']],
+    [IPC_CHANNELS.readInstruction, ['rel', ABS]],
+    [IPC_CHANNELS.inspectInstructions, ['relative/repo']],
+    [IPC_CHANNELS.inspectInstructions, [ABS, ABS]],
     [IPC_CHANNELS.inspectHooks, ['relative/repo']],
     [IPC_CHANNELS.inspectHooks, [ABS, ABS]],
     [IPC_CHANNELS.revealConfigSource, [ABS]],
@@ -285,7 +295,8 @@ describe('renderer trust boundary', () => {
   it.each([
     [IPC_CHANNELS.getInitialSidebarCollapsed, []],
     [IPC_CHANNELS.setSidebarCollapsed, [true]],
-    [IPC_CHANNELS.setSidebarCollapsed, [false]]
+    [IPC_CHANNELS.setSidebarCollapsed, [false]],
+    [IPC_CHANNELS.setShowsAutoMemory, [true]]
   ])('accepts sidebar requests for %s', (channel, args) => {
     expect(() => security.validateIpcArguments(channel, args)).not.toThrow()
   })
@@ -294,7 +305,9 @@ describe('renderer trust boundary', () => {
     [IPC_CHANNELS.setSidebarCollapsed, []],
     [IPC_CHANNELS.setSidebarCollapsed, ['true']],
     [IPC_CHANNELS.setSidebarCollapsed, [1]],
-    [IPC_CHANNELS.setSidebarCollapsed, [true, false]]
+    [IPC_CHANNELS.setSidebarCollapsed, [true, false]],
+    [IPC_CHANNELS.setShowsAutoMemory, []],
+    [IPC_CHANNELS.setShowsAutoMemory, ['true']]
   ])('rejects malformed sidebar requests for %s', (channel, args) => {
     expect(() => security.validateIpcArguments(channel, args)).toThrow()
   })

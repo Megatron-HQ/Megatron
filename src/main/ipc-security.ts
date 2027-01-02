@@ -142,6 +142,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       break
     case IPC_CHANNELS.setAutoUpdateCheck:
     case IPC_CHANNELS.setSidebarCollapsed:
+    case IPC_CHANNELS.setShowsAutoMemory:
       valid = args.length === 1 && typeof value === 'boolean'
       break
     case IPC_CHANNELS.revokeAllowedPath:
@@ -193,9 +194,11 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     // Null: the user's own settings. A path: one granted folder, refused in main if it isn't.
     case IPC_CHANNELS.inspectConfig:
     case IPC_CHANNELS.inspectHooks:
+    case IPC_CHANNELS.inspectInstructions:
       valid = args.length === 1 && isProjectChoice(value)
       break
     case IPC_CHANNELS.revealConfigSource:
+    case IPC_CHANNELS.readInstruction:
       valid = args.length === 2 && isProjectChoice(value) && text(args[1]) && isAbsolute(args[1])
       break
     case IPC_CHANNELS.copyConfigText:

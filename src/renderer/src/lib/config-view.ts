@@ -9,9 +9,10 @@ import type {
 } from '../../../shared/config-inspector'
 import type { ProjectFolder } from '../../../shared/ipc'
 import { normalizeProjectPath } from '../../../shared/project-path'
+import type { WorkspaceProject } from '../../../shared/project-workspace'
 import type { ReadStatus } from '../../../shared/resource'
 
-export type ConfigPanel = 'settings' | 'permissions' | 'hooks'
+export type ConfigPanel = 'settings' | 'permissions' | 'hooks' | 'instructions'
 
 export const SCOPE_LABELS: Record<SettingsScope, string> = {
   user: 'User',
@@ -153,4 +154,15 @@ export function offeredProject(
   if (chosen === null) return null
   const key = normalizeProjectPath(chosen)
   return projects.find(({ path }) => normalizeProjectPath(path) === key)?.path ?? null
+}
+
+// The page of the project a folder belongs to, also for one of its worktrees.
+export function projectIdAt(
+  path: string,
+  projects: readonly Pick<WorkspaceProject, 'id' | 'path' | 'worktrees'>[]
+): string | undefined {
+  const key = normalizeProjectPath(path)
+  return projects.find((project) =>
+    [project, ...project.worktrees].some((place) => normalizeProjectPath(place.path) === key)
+  )?.id
 }

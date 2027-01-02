@@ -24,17 +24,32 @@ const isSameFolder = (a: string, b: string): boolean =>
 
 // The folder Claude Code calls the repository root: the checkout holding `folder`, or for a linked
 // worktree its main checkout. A folder above the grant can't be seen, so it isn't found.
-function repositoryRootOf(folder: string): string | null {
+export function repositoryRootOf(folder: string): string | null {
+  const found = checkoutAround(folder)
+  if (found === null) return null
+  // A worktree of a bare or separate git dir has no main checkout that its path can name.
+  return mainCheckoutOf(found.commonDir) ?? found.checkout
+}
+
+// What all worktrees of a repository share, as Claude Code names it for its notes: the main
+// checkout, or the git folder itself when that is bare or kept elsewhere (docs/instructions.md).
+export function sharedRepositoryPathOf(folder: string): string | null {
+  const found = checkoutAround(folder)
+  return found && (mainCheckoutOf(found.commonDir) ?? found.commonDir ?? found.checkout)
+}
+
+const mainCheckoutOf = (commonDir: string | null): string | null =>
+  commonDir !== null && basename(commonDir) === '.git' ? dirname(commonDir) : null
+
+// The common dir is null for a main checkout and for a submodule.
+function checkoutAround(folder: string): { checkout: string; commonDir: string | null } | null {
   const git = allowedStatSync(join(folder, '.git'))
   if (git === null) {
     const parent = dirname(folder)
-    return parent === folder ? null : repositoryRootOf(parent)
+    return parent === folder ? null : checkoutAround(parent)
   }
   const gitdir = git.isFile() ? readCheckoutGitdir(folder) : null
-  const commonDir = gitdir === null ? null : readCommonDir(gitdir)
-  // Submodules have no common dir. A worktree of a bare or separate git dir has no main checkout
-  // that its path can name.
-  return commonDir !== null && basename(commonDir) === '.git' ? dirname(commonDir) : folder
+  return { checkout: folder, commonDir: gitdir === null ? null : readCommonDir(gitdir) }
 }
 
 function isOwnedBy(userId: number | undefined, root: string): boolean {

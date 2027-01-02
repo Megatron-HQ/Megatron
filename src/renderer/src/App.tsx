@@ -1116,6 +1116,7 @@ function App(): React.JSX.Element {
         panel={configPanel}
         project={shownConfigProject}
         onManageFolders={manageFolders}
+        onOpenProject={(id) => openTarget({ kind: 'project', id })}
         onOpenSearch={() => setPaletteOpen(true)}
       />
     ) : section === 'skills' ? (

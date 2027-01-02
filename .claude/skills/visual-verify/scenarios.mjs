@@ -563,6 +563,42 @@ export const scenarios = [
         await openConfiguration(window, app, 'config-broken', { theme })
         await openHooks(window)
       }
+    },
+    {
+      name: `configuration-instructions-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-populated', { theme })
+        await openInstructions(window)
+      }
+    },
+    {
+      name: `configuration-instructions-open-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-populated', { theme })
+        await openInstructions(window)
+        await window.getByRole('button', { name: /^CLAUDE\.md/ }).click()
+        await window.getByRole('heading', { name: 'Team app' }).waitFor()
+      }
+    },
+    {
+      name: `configuration-instructions-memory-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-memory', { theme })
+        await openInstructions(window)
+        await window.getByRole('button', { name: /^user_role\.md/ }).click()
+        await window.getByRole('heading', { name: 'Team app' }).scrollIntoViewIfNeeded()
+      }
+    },
+    {
+      name: `configuration-instructions-broken-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-broken', { theme })
+        await openInstructions(window)
+      }
     }
   ]),
   {
@@ -612,6 +648,14 @@ export const scenarios = [
     async run(window, app) {
       await openConfiguration(window, app, 'config-empty')
       await openHooks(window)
+    }
+  },
+  {
+    name: 'configuration-instructions-empty',
+    screen: 'configuration',
+    async run(window, app) {
+      await openConfiguration(window, app, 'config-empty')
+      await openInstructions(window)
     }
   },
   {
@@ -4614,6 +4658,8 @@ async function openConfiguration(
   await app.evaluate((_, selected) => {
     globalThis.megatronVisualFixtures.set('config:inspect', selected)
     globalThis.megatronVisualFixtures.set('config:hooks', selected)
+    globalThis.megatronVisualFixtures.set('config:instructions', selected)
+    globalThis.megatronVisualFixtures.set('config:read-instruction', selected)
     globalThis.megatronVisualFixtures.set('projects:list', 'config-projects')
   }, mode)
   await window.evaluate((value) => window.api.setTheme(value), theme)
@@ -4634,6 +4680,14 @@ async function openConfiguration(
 async function openHooks(window) {
   await window.getByLabel('Configuration panels').getByRole('button', { name: 'Hooks' }).click()
   await window.getByRole('heading', { name: /^Hooks/, level: 2 }).waitFor()
+}
+
+async function openInstructions(window) {
+  await window
+    .getByLabel('Configuration panels')
+    .getByRole('button', { name: 'Instructions' })
+    .click()
+  await window.getByRole('heading', { name: /^Instructions/, level: 2 }).waitFor()
 }
 
 async function openPermissionRules(window) {

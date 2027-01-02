@@ -245,6 +245,131 @@ function hooksFixture(projectPath, mode) {
   }
 }
 
+const OWN_INSTRUCTIONS = at('.claude', 'CLAUDE.md')
+const PROJECT_INSTRUCTIONS = at('team-app', 'CLAUDE.md')
+const instruction = (path, load, characters, rest = {}) => ({
+  path,
+  scope: 'project',
+  kind: 'claude-md',
+  importedBy: [],
+  status: 'read',
+  load,
+  characters,
+  estimatedTokens: characters === null ? null : Math.ceil(characters / 4),
+  problems: [],
+  ...rest
+})
+const START = { when: 'start' }
+const INSTRUCTIONS = [
+  instruction(OWN_INSTRUCTIONS, START, 1840, { scope: 'user' }),
+  instruction(PROJECT_INSTRUCTIONS, START, 41_250, {
+    problems: [{ code: 'import-missing', path: 'docs/style.md' }, { code: 'very-long' }]
+  }),
+  instruction(at('team-app', 'docs', 'commands.md'), START, 920, {
+    kind: 'import',
+    importedBy: [PROJECT_INSTRUCTIONS]
+  }),
+  instruction(at('team-app', 'CLAUDE.local.md'), START, 310, { scope: 'local' }),
+  instruction(
+    at('team-app', '.claude', 'rules', 'api.md'),
+    { when: 'matching-file', paths: ['src/api/**/*.ts', 'src/server/**'] },
+    640,
+    { kind: 'rule' }
+  ),
+  instruction(
+    at('team-app', 'packages', 'a-package-with-a-rather-long-name', 'CLAUDE.md'),
+    {
+      when: 'folder-opened',
+      folders: [at('team-app', 'packages', 'a-package-with-a-rather-long-name')]
+    },
+    1200,
+    { problems: [{ code: 'same-text', path: OWN_INSTRUCTIONS }] }
+  ),
+  instruction(at('shared', 'house-style.md'), { when: 'unknown' }, null, {
+    kind: 'import',
+    status: 'needs-access',
+    importedBy: [PROJECT_INSTRUCTIONS]
+  }),
+  instruction(at('team-app', 'AGENTS.md'), { when: 'never', reason: 'claude-md-first' }, 2100, {
+    kind: 'agents-md'
+  }),
+  instruction(
+    at('team-app', '.claude', 'rules', 'old.md'),
+    { when: 'never', reason: 'excluded' },
+    480,
+    { kind: 'rule' }
+  )
+]
+const MEMORY = at('.claude', 'projects', 'C--Fixture-team-app', 'memory')
+const note = (name, bytes) => ({ path: [MEMORY, name].join(WINDOWS ? '\\' : '/'), bytes })
+const autoMemory = (overrides) => ({
+  status: 'shown',
+  folder: MEMORY,
+  folderDoubt: null,
+  use: 'on',
+  access: 'read',
+  index: { ...note('MEMORY.md', 31_200), estimatedTokens: 8333, isCut: true },
+  notes: [note('feedback_testing.md', 812), note('user_role.md', 240)],
+  isComplete: true,
+  ...overrides
+})
+const instructionsReport = (overrides) => ({
+  ok: true,
+  report: {
+    projectPath: CONFIG_PROJECT,
+    files: INSTRUCTIONS,
+    unreadAbove: null,
+    isComplete: true,
+    autoMemory: { status: 'not-shown' },
+    ...overrides
+  }
+})
+
+function instructionsFixture(projectPath, mode) {
+  const own = INSTRUCTIONS.filter(({ scope }) => scope === 'user')
+  if (projectPath === null) return instructionsReport({ projectPath, files: own, autoMemory: null })
+  switch (mode) {
+    case 'config-populated':
+      return instructionsReport({})
+    case 'config-empty':
+      return instructionsReport({
+        files: [],
+        autoMemory: autoMemory({ access: 'missing', index: null, notes: [] })
+      })
+    case 'config-memory':
+      return instructionsReport({ files: INSTRUCTIONS.slice(0, 2), autoMemory: autoMemory({}) })
+    case 'config-broken':
+      return instructionsReport({
+        files: [
+          ...own,
+          instruction(PROJECT_INSTRUCTIONS, { when: 'unknown' }, null, { status: 'unreadable' })
+        ],
+        unreadAbove: HOME,
+        isComplete: false,
+        autoMemory: autoMemory({
+          folderDoubt: 'repository-above',
+          use: 'off',
+          access: 'needs-access',
+          index: null,
+          notes: [],
+          isComplete: false
+        })
+      })
+    case 'config-needs-access':
+      return { ok: false, reason: 'needs-access' }
+    default:
+      throw new Error(`Unknown instructions fixture: ${mode}`)
+  }
+}
+
+const INSTRUCTION_TEXT = `# Team app
+
+Run \`npm test\` before every commit.
+
+- Keep functions small.
+- See @docs/commands.md and @docs/style.md.
+`
+
 export function configFixture(channel, args, mode) {
   if (channel === 'projects:list')
     return PROJECTS.map((path) => ({ path, kind: 'repository', status: 'available' }))
@@ -252,6 +377,8 @@ export function configFixture(channel, args, mode) {
   if (mode === 'config-unavailable') return { ok: false, reason: 'unavailable' }
   const [projectPath] = args
   if (channel === 'config:hooks') return hooksFixture(projectPath, mode)
+  if (channel === 'config:instructions') return instructionsFixture(projectPath, mode)
+  if (channel === 'config:read-instruction') return { status: 'read', text: INSTRUCTION_TEXT }
   if (projectPath === null)
     return report({
       projectPath: null,
@@ -260,6 +387,7 @@ export function configFixture(channel, args, mode) {
       permissions: RULES.filter(({ path }) => path === USER)
     })
   switch (mode) {
+    case 'config-memory':
     case 'config-populated':
       return report({})
     case 'config-empty':
