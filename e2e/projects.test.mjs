@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MARKETPLACE, e2eTest, folder, waitUntil, writeJson, writeSkill } from './harness.mjs'
 import { button, openRow, openSection, row, text } from './screen.mjs'
+import { writeTrackedSession } from './usage-fixture.mjs'
 
 const SMALLEST_WINDOW = { width: 860, height: 500 }
 const HOUR_MS = 3_600_000
@@ -132,6 +133,60 @@ e2eTest(
 )
 
 e2eTest(
+  'opens just this project for the chosen period, restores focus and clears the filter',
+  {
+    prepare: (fixture) => {
+      const work = inFixture(fixture, 'work', 'app')
+      writeTrackedSession({ ...fixture, project: work })
+      writeHistory(fixture, [
+        { project: work, prompts: 3 },
+        { project: work, prompts: 2, hoursAgo: 72 },
+        { project: inFixture(fixture, 'old', 'app'), prompts: 12 }
+      ])
+    }
+  },
+  async (session) => {
+    const { window, app } = session
+    await session.scansSettled()
+    await app.evaluate(({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()[0].setSize(size.width, size.height)
+    }, SMALLEST_WINDOW)
+    await openRow(window, 'Projects', 'work/app')
+    await part(window, 'Usage').getByRole('radio', { name: '7d' }).click()
+    assert.equal(await stat(window, 'Prompts'), '5')
+    const link = button(window, 'See usage for this project')
+    await link.focus()
+    await window.keyboard.press('Enter')
+    const table = window.getByRole('table', { name: 'Usage for work/app' })
+    const total = table.getByRole('row', { name: /^Total/ })
+    await total.getByRole('cell', { name: '5', exact: true }).waitFor()
+    assert.deepEqual(await total.getByRole('cell').allTextContents(), ['5', '300', '$1.25'])
+    const week = window.getByRole('radio', { name: '7 days' })
+    assert.equal(await week.getAttribute('aria-checked'), 'true')
+    await week.focus()
+    await window.keyboard.press('ArrowLeft')
+    await total.getByRole('cell', { name: '3', exact: true }).waitFor()
+    assert.deepEqual(await total.getByRole('cell').allTextContents(), ['3', '300', '$1.25'])
+    assert.equal(await table.getByRole('cell', { name: '$1.25', exact: true }).count(), 2)
+    await button(window, 'Back to project').click()
+    await isFocused(link)
+    assert.equal(await stat(window, 'Prompts'), '3')
+    await link.click()
+    await button(window, 'All projects').click()
+    await table.waitFor({ state: 'detached' })
+    const allPrompts = text(window, 'Prompts').filter({ visible: true }).locator('..')
+    await text(allPrompts, '15').waitFor()
+    await openSection(window, 'Projects')
+    await link.click()
+    const panels = window.getByRole('navigation', { name: 'Usage panels' })
+    await panels.getByRole('button', { name: 'History' }).click()
+    await panels.getByRole('button', { name: 'Activity' }).click()
+    await text(allPrompts, '15').waitFor()
+    assert.equal(await table.count(), 0)
+  }
+)
+
+e2eTest(
   'keeps the usage of a deleted project, and of one the user hides',
   {
     prepare: (fixture) => writeHistory(fixture, [{ project: fixture.project, prompts: 4 }])
@@ -156,6 +211,17 @@ e2eTest(
     assert.equal(await stat(window, 'Prompts'), '4')
     assert.equal(await part(window, 'In this project').count(), 0)
     await session.scansSettled()
+
+    const link = button(window, 'See usage for this project')
+    await link.click()
+    const table = window.getByRole('table', { name: 'Usage for fixture project' })
+    await table
+      .getByRole('row', { name: /^Total/ })
+      .getByText('4', { exact: true })
+      .waitFor()
+    await button(window, 'Back to project').click()
+    await isFocused(link)
+    assert.equal(await part(window, 'In this project').count(), 0)
 
     const filters = window.getByLabel('Project filters')
     await filters.getByRole('button', { name: /^All projects/ }).click()

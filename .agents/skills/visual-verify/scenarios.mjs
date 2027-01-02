@@ -4089,6 +4089,17 @@ export const scenarios = [
       }
     },
     {
+      name: `projects-usage-empty-${theme}`,
+      screen: ['projects', 'usage'],
+      async run(window, app) {
+        // This fixture supplies project totals only. The populated time series uses
+        // real buckets from the invented transcripts in e2e/projects.test.mjs.
+        await openProject(window, app, 'fresh-clone', theme)
+        await window.getByRole('button', { name: 'See usage for this project' }).click()
+        await window.getByRole('table', { name: 'Usage for fresh-clone' }).waitFor()
+      }
+    },
+    {
       name: `projects-detail-end-${theme}`,
       screen: 'projects',
       async run(window, app) {

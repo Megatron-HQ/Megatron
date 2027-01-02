@@ -11,6 +11,14 @@
         }
       },
       {
+        "title": "See usage for one project",
+        "body": "Open a project and follow its Usage link to see prompts, tokens and estimated API-equivalent cost by hour or day.",
+        "action": {
+          "kind": "section",
+          "section": "projects"
+        }
+      },
+      {
         "title": "See which folders are out of reach",
         "body": "The list says which projects need access, which folders are gone, and which ones you hid. Their past usage stays.",
         "action": {

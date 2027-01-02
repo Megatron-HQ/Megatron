@@ -74,7 +74,11 @@ import { McpInventory } from './views/McpInventory'
 import { UsageView, type ActivityWindowKey } from './views/UsageView'
 import { ConfigurationView } from './views/ConfigurationView'
 import { OverviewView } from './views/OverviewView'
-import { ProjectDetail, type ProjectInventoryLists } from './views/ProjectDetail'
+import {
+  ProjectDetail,
+  PROJECT_USAGE_LINK,
+  type ProjectInventoryLists
+} from './views/ProjectDetail'
 import { ProjectInventory } from './views/ProjectInventory'
 import type {
   AppSection,
@@ -161,6 +165,7 @@ function App(): React.JSX.Element {
     message: string
   } | null>(null)
   const [usagePanel, setUsagePanel] = useState<UsagePanel>('activity')
+  const [usageProjectId, setUsageProjectId] = useState<string | null>(null)
   const [usageActivityWindow, setUsageActivityWindow] = useState<ActivityWindowKey>('30d')
   const [usageTokenWindow, setUsageTokenWindow] = useState<SkillStatsWindowKey>('30d')
   const [usageCalendarYear, setUsageCalendarYear] = useState(() => new Date().getFullYear())
@@ -635,13 +640,27 @@ function App(): React.JSX.Element {
     openTarget(target, 'project')
   }
 
-  // The same period there; Usage has no view of one project.
   function openUsageFromProject(): void {
+    if (projectView.kind !== 'detail') return
+    handleSectionChange('usage')
+    setUsageProjectId(projectView.id)
     setUsagePanel('activity')
     setUsageActivityWindow(projectUsageWindow)
     setUsageTokenWindow(projectUsageWindow)
     setUsageCostWindow(projectUsageWindow)
-    handleSectionChange('usage')
+  }
+
+  function leaveProjectUsage(): void {
+    if (usageProjectId === null) return
+    handleSectionChange('projects')
+    openProject(usageProjectId)
+    setProjectUsageWindow(usageActivityWindow)
+    setReturnProjectItem(PROJECT_USAGE_LINK)
+  }
+
+  function showAllUsage(panel: UsagePanel): void {
+    setUsageProjectId(null)
+    setUsagePanel(panel)
   }
 
   function leaveMcpDetail(): void {
@@ -771,6 +790,7 @@ function App(): React.JSX.Element {
   }
 
   function handleSectionChange(next: AppSection): void {
+    setUsageProjectId(null)
     setReturnSkillId(null)
     setReturnAgentKey(null)
     setReturnPluginKey(null)
@@ -1034,7 +1054,7 @@ function App(): React.JSX.Element {
         onProjectChange={pickIn(target, setConfigProject)}
       />
     ) : (
-      <UsageSidebar panel={usagePanel} onPanelChange={pickIn(target, setUsagePanel)} />
+      <UsageSidebar panel={usagePanel} onPanelChange={pickIn(target, showAllUsage)} />
     )
 
   const shownConfigProject = offeredProject(configProject, projectCatalog)
@@ -1313,6 +1333,9 @@ function App(): React.JSX.Element {
     ) : (
       <UsageView
         panel={usagePanel}
+        projectId={usageProjectId}
+        onBackToProject={leaveProjectUsage}
+        onShowAllProjects={() => showAllUsage('activity')}
         activityWindow={usageActivityWindow}
         tokenWindow={usageTokenWindow}
         onTokenWindowChange={setUsageTokenWindow}
@@ -1360,7 +1383,7 @@ function App(): React.JSX.Element {
                   ? { key: 'mcp:list', depth: 0 }
                   : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
                 : { key: section, depth: 0 }
-  useScreenFocus(`${screen.key} ${filterPicks}`)
+  useScreenFocus(`${screen.key} ${filterPicks} ${usageProjectId ?? ''}`)
 
   const shell = (
     <TooltipProvider>

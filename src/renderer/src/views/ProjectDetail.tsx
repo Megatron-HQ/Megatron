@@ -25,6 +25,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { offeredProject, type ConfigPanel } from '@/lib/config-view'
 import { findingSubject } from '@/lib/health-view'
+import { USAGE_WINDOW_KEY } from '@/lib/project-usage'
 import {
   findingTargetIn,
   isCheckedForProblems,
@@ -61,6 +62,7 @@ import { formatExactTokenCount, formatTokenCount } from '../../../shared/token-f
 import type { UsageProjectCatalog } from '../../../shared/usage-projects'
 
 export type ProjectUsageWindow = '24h' | '7d' | '30d'
+export const PROJECT_USAGE_LINK = 'project-usage'
 
 export interface ProjectInventoryLists extends ListedResources {
   // Every file, where `agents` has one line per agent: which copy a project uses depends on it.
@@ -258,7 +260,7 @@ function Workspace({
     }
   }, [inventory, isHidden, isConfigPending, project, catalog, health, inspection])
 
-  const pendingItem = useRef(returnItemKey)
+  const pendingItem = useRef(returnItemKey === PROJECT_USAGE_LINK ? null : returnItemKey)
   const isHealthPending = health === undefined && !healthError
   const isReady = resources !== undefined && !isHealthPending
   useLayoutEffect(() => {
@@ -386,6 +388,7 @@ function Workspace({
             onWindowChange={onUsageWindowChange}
             onOpenProject={onOpenProject}
             onOpenUsage={onOpenUsage}
+            restoreFocus={returnItemKey === PROJECT_USAGE_LINK}
           />
           {worktrees.length > 0 && (
             <section aria-label="Worktrees" className="flex flex-col gap-2">
@@ -670,7 +673,6 @@ const USAGE_WINDOWS: { value: ProjectUsageWindow; label: string }[] = [
   { value: '7d', label: '7d' },
   { value: '30d', label: '30d' }
 ]
-const WINDOW_KEY = { '24h': 'last24h', '7d': 'last7d', '30d': 'last30d' } as const
 
 function Stat({
   label,
@@ -697,7 +699,8 @@ function Usage({
   window: shownWindow,
   onWindowChange,
   onOpenProject,
-  onOpenUsage
+  onOpenUsage,
+  restoreFocus
 }: {
   project: WorkspaceProject
   projects: WorkspaceProject[]
@@ -705,12 +708,15 @@ function Usage({
   onWindowChange: (window: ProjectUsageWindow) => void
   onOpenProject: (id: string) => void
   onOpenUsage: () => void
+  restoreFocus: boolean
 }): React.JSX.Element {
+  // The usage link can mount after the resource rows, or without them for a hidden project.
+  const focusLink = useRef(restoreFocus)
   const overviewQuery = useQuery(usageOverviewQuery)
   const activityQuery = useProjectActivity()
   const overview = overviewQuery.data
   const activity = activityQuery.data
-  const key = WINDOW_KEY[shownWindow]
+  const key = USAGE_WINDOW_KEY[shownWindow]
   const countedBy = projects.find(({ id }) => id === project.usageProjectId)
 
   let body: React.ReactNode
@@ -796,10 +802,16 @@ function Usage({
         )}
         {isCostPartial && <p className="text-[11px] text-muted-foreground">{MISSING_COST_NOTE}</p>}
         <TextLink
+          ref={(link) => {
+            if (link && focusLink.current) {
+              focusLink.current = false
+              link.focus()
+            }
+          }}
           onClick={onOpenUsage}
           className="self-start text-[13px] text-muted-foreground hover:text-foreground"
         >
-          See usage for all projects
+          See usage for this project
         </TextLink>
       </>
     )
