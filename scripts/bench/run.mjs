@@ -33,6 +33,7 @@ const REMOVE_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDela
 const MODULES = [
   'config-root',
   'db/agent-activity',
+  'db/project-activity',
   'db/known-calls',
   'db/mcp-queries',
   'db/mcp-usage',

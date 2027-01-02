@@ -18,6 +18,8 @@ export interface HooksForHealth {
   hooks: { project: string | null; hook: HookRow }[]
   unread: ({ project: string | null } & HookSourceRead)[]
   complete: boolean
+  // Where not. Null: in what every project shares.
+  incompleteIn: (string | null)[]
 }
 
 const isUserFile = (source: HookSource): boolean =>
@@ -42,7 +44,8 @@ export async function readHooksForHealth(
     readAt: new Date().toISOString(),
     hooks: [],
     unread: [],
-    complete: true
+    complete: true,
+    incompleteIn: []
   }
   let offByDefault: ReadonlySet<string> = new Set()
   for (const project of [null, ...projects]) {
@@ -73,11 +76,11 @@ export async function readHooksForHealth(
         (offByDefault.has(switchKey(source)) ? isOn(state) : !isUserFile(source))
       result.hooks.push(...hooks.filter(isAdded).map((hook) => ({ project, hook })))
       result.unread.push(...unread.filter(isAdded).map((read) => ({ project, ...read })))
-      result.complete &&= complete
+      if (!complete) result.incompleteIn.push(project)
       if (project === null) offByDefault = sharedOff(inspection.report)
-    } else if (inspection.reason === 'needs-access') result.complete = false
+    } else if (inspection.reason === 'needs-access') result.incompleteIn.push(project)
     // Hundreds of projects must not hold up the rest of the app.
     await nextTurn()
   }
-  return result
+  return { ...result, complete: result.incompleteIn.length === 0 }
 }

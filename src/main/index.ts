@@ -307,7 +307,7 @@ function reconcileProjectIdentity(): void {
 // Chat titles decorate this IPC result only; the owner persists locations alone.
 function usageProjectCatalogWithChats(): UsageProjectCatalog {
   return usageProjectCatalog(
-    { ...projectIdentity.snapshot(), locations: projectIdentity.locations() },
+    { ...projectIdentity.snapshot(), locations: projectIdentity.scannedLocations() },
     readClaudeAppChats(getDb(), getUsageArchive())
   )
 }
@@ -1305,6 +1305,10 @@ app.whenReady().then(() => {
   // Apart from usage:overview, which polls during a scan and needn't build the MCP snapshot.
   secureIpc.handle(IPC_CHANNELS.usageMcp, () =>
     readUsage({ read: 'mcp-usage', identity: projectIdentity.snapshot() })
+  )
+
+  secureIpc.handle(IPC_CHANNELS.projectActivity, () =>
+    readUsage({ read: 'project-activity', identity: projectIdentity.snapshot() })
   )
 
   secureIpc.on(IPC_CHANNELS.getInitialSection, (event) => {

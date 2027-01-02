@@ -18,6 +18,7 @@ import {
   readRepositoryIgnoreCase,
   type IgnoreScope
 } from './git-ignore-rules'
+import { MAX_UNREAD_FOLDERS } from '../../shared/scan-sources'
 
 const SKIP_DIRECTORIES = new Set(
   [
@@ -113,6 +114,8 @@ export interface ProjectDiscovery {
   skillRoots: SkillRoot[]
   agentRoots: AgentRoot[]
   incomplete: boolean
+  // At most one more than MAX_UNREAD_FOLDERS. Empty while incomplete when only links were skipped.
+  unreadFolders: string[]
   // Every worktree link seen this pass, from either side; see CONTEXT.md "Worktree".
   worktrees: WorktreeLink[]
   canonicalCheckouts: CanonicalCheckout[]
@@ -206,6 +209,8 @@ export function discoverProjects(
   }
   let incomplete = false
   const uncertainPaths: string[] = []
+  // Broken, or leading out of the granted folders. Most lead to a file, and nobody can say which.
+  const skippedLinks = new Set<string>()
   const isDiscoveryUncertain = (path: string): boolean =>
     uncertainPaths.some((uncertain) => {
       const key = pathKey(path)
@@ -331,6 +336,7 @@ export function discoverProjects(
       const stats = allowedStatSync(child)
       if (stats === null) {
         unavailable(child)
+        skippedLinks.add(child)
         continue
       }
       if (stats.isDirectory()) walk(child, depth + 1, childOwner, scope, false, rules)
@@ -483,6 +489,9 @@ export function discoverProjects(
     skillRoots: [...roots.values()],
     agentRoots: agentRoots.filter((root) => !isExcluded(root.projectRoot) && !isExcluded(root.dir)),
     incomplete,
+    unreadFolders: [...new Set(uncertainPaths)]
+      .filter((path) => !skippedLinks.has(path))
+      .slice(0, MAX_UNREAD_FOLDERS + 1),
     worktrees: findings.worktrees,
     // Only a checkout listed as a repository; a stand-in or hidden folder proves nothing.
     canonicalCheckouts: findings.canonicalCheckouts.filter(

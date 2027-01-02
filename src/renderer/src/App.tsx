@@ -15,11 +15,15 @@ import type { SettingsTarget } from '@/lib/settings-target'
 import { ScanStatusBanner, ScanUpdatingBanner } from '@/components/ScanStatus'
 import { ClaudeFolderBanner } from '@/components/ClaudeFolder'
 import { useScanBanner } from '@/lib/use-scan-banner'
+import { HEALTH_QUERY_KEY } from '@/lib/use-health'
+import { USAGE_PROJECTS_QUERY_KEY } from '@/lib/use-usage-projects'
 import { refreshScanQueries } from '@/lib/refresh-scan-queries'
 import { Sidebar } from '@/components/Sidebar'
 import { UsageSidebar, type UsagePanel } from '@/components/UsageSidebar'
 import { ConfigurationSidebar } from '@/components/ConfigurationSidebar'
 import { OverviewSidebar } from '@/components/OverviewSidebar'
+import { ProjectSidebar } from '@/components/ProjectSidebar'
+import type { ProjectFilter } from '@/lib/project-view'
 import { offeredProject, type ConfigPanel } from '@/lib/config-view'
 import type { HealthFilter, HealthLevel } from '@/lib/health-view'
 import {
@@ -37,7 +41,7 @@ import {
 } from '@/lib/whats-new'
 import type { WhatsNewAction } from '../../shared/whats-new'
 import { navigationTargetFor, type NavigationTarget } from '../../shared/navigation-target'
-import type { HealthFinding } from '../../shared/health'
+import type { HealthFinding, HealthTarget } from '../../shared/health'
 import { pluginKey } from '../../shared/resource'
 import { TREE_WIDTH_DEFAULT } from '@/lib/file-tree'
 import {
@@ -70,6 +74,12 @@ import { McpInventory } from './views/McpInventory'
 import { UsageView, type ActivityWindowKey } from './views/UsageView'
 import { ConfigurationView } from './views/ConfigurationView'
 import { OverviewView } from './views/OverviewView'
+import {
+  ProjectDetail,
+  PROJECT_USAGE_LINK,
+  type ProjectInventoryLists
+} from './views/ProjectDetail'
+import { ProjectInventory } from './views/ProjectInventory'
 import type {
   AppSection,
   ContextBudget,
@@ -93,9 +103,10 @@ type PluginView =
   { kind: 'list' } | { kind: 'detail'; name: string; marketplace: string; context?: PluginContext }
 type McpView = { kind: 'list' } | { kind: 'detail'; id: string }
 type AgentView = { kind: 'list' } | { kind: 'detail'; key: string }
-// Where Back leads from a detail page: its own list, the Overview or Usage panel that opened it, or
-// that panel's invocation dialog.
-type BackTarget = 'inventory' | 'overview' | 'usage' | 'usage-dialog'
+type ProjectView = { kind: 'list' } | { kind: 'detail'; id: string }
+// Where Back leads from a detail page: its own list, the project, Overview or Usage panel that opened
+// it, or that panel's invocation dialog.
+type BackTarget = 'inventory' | 'overview' | 'project' | 'usage' | 'usage-dialog'
 
 // Real value always arrives from the listSkills IPC round-trip almost immediately; this only
 // covers the brief pre-response instant.
@@ -131,6 +142,15 @@ function App(): React.JSX.Element {
   const [agentView, setAgentView] = useState<AgentView>({ kind: 'list' })
   const [agentFilter, setAgentFilter] = useState<AgentFilter>({ kind: 'all' })
   const [agentExpandedProjects, setAgentExpandedProjects] = useState(() => new Set(['$projects']))
+  const [projectView, setProjectView] = useState<ProjectView>({ kind: 'list' })
+  const [projectFilter, setProjectFilter] = useState<ProjectFilter>('all')
+  const [projectUsageWindow, setProjectUsageWindow] = useState<ActivityWindowKey>('30d')
+  // What was opened from a project's page, for Back to return to.
+  // By the kind of page opened: each section keeps its own open page, and so its own way back.
+  const [openedFromProject, setOpenedFromProject] = useState<
+    Partial<Record<NavigationTarget['kind'], { projectId: string; itemKey: string }>>
+  >({})
+  const [returnProjectItem, setReturnProjectItem] = useState<string | null>(null)
   const [mcpView, setMcpView] = useState<McpView>({ kind: 'list' })
   const [mcpFilter, setMcpFilter] = useState<McpFilter>({ kind: 'all' })
   const [mcpAddOpen, setMcpAddOpen] = useState(false)
@@ -145,6 +165,7 @@ function App(): React.JSX.Element {
     message: string
   } | null>(null)
   const [usagePanel, setUsagePanel] = useState<UsagePanel>('activity')
+  const [usageProjectId, setUsageProjectId] = useState<string | null>(null)
   const [usageActivityWindow, setUsageActivityWindow] = useState<ActivityWindowKey>('30d')
   const [usageTokenWindow, setUsageTokenWindow] = useState<SkillStatsWindowKey>('30d')
   const [usageCalendarYear, setUsageCalendarYear] = useState(() => new Date().getFullYear())
@@ -172,6 +193,7 @@ function App(): React.JSX.Element {
   const [returnSkillId, setReturnSkillId] = useState<number | null>(null)
   const [returnAgentKey, setReturnAgentKey] = useState<string | null>(null)
   const [returnPluginKey, setReturnPluginKey] = useState<string | null>(null)
+  const [returnProjectId, setReturnProjectId] = useState<string | null>(null)
   const [returnMcpId, setReturnMcpId] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -419,6 +441,13 @@ function App(): React.JSX.Element {
     [agents, agentActivity, pluginsData]
   )
   const mcpServers = useMemo(() => mcpData?.servers ?? [], [mcpData])
+  const projectInventory = useMemo<ProjectInventoryLists | undefined>(
+    () =>
+      data && agentsData && pluginsData && mcpData
+        ? { skills, agents: agentRows, agentFiles: agents, plugins, mcpServers }
+        : undefined,
+    [data, agentsData, pluginsData, mcpData, skills, agentRows, agents, plugins, mcpServers]
+  )
   const projectLabels = useMemo(
     () =>
       projectDisplayLabels([
@@ -536,6 +565,7 @@ function App(): React.JSX.Element {
   function leaveAgentDetail(): void {
     setAgentView({ kind: 'list' })
     if (agentBackTarget === 'overview') return returnToOverview()
+    if (agentBackTarget === 'project') return returnToProject('agent')
     if (agentView.kind === 'detail') setReturnAgentKey(agentView.key)
   }
 
@@ -570,9 +600,73 @@ function App(): React.JSX.Element {
     setReturnFindingId(openedFindingId)
   }
 
+  function retryInventory(): void {
+    for (const retry of [retrySkills, retryAgents, retryPlugins, retryMcp]) void retry()
+  }
+
+  function returnToProject(kind: NavigationTarget['kind']): void {
+    handleSectionChange('projects')
+    const origin = openedFromProject[kind]
+    if (origin === undefined) return
+    // The user may have opened another project since.
+    setProjectView({ kind: 'detail', id: origin.projectId })
+    setReturnProjectItem(origin.itemKey)
+  }
+
+  function openProject(id: string): void {
+    setReturnProjectId(null)
+    setReturnProjectItem(null)
+    setProjectView({ kind: 'detail', id })
+  }
+
+  function leaveProjectDetail(): void {
+    setProjectView({ kind: 'list' })
+    setReturnProjectItem(null)
+    if (projectView.kind === 'detail') setReturnProjectId(projectView.id)
+  }
+
+  function handleProjectFilterChange(next: ProjectFilter): void {
+    setReturnProjectId(null)
+    setProjectView({ kind: 'list' })
+    setProjectFilter(next)
+    setFilterPicks((picks) => picks + 1)
+  }
+
+  function openFromProject(target: NavigationTarget, itemKey: string): void {
+    if (projectView.kind === 'detail') {
+      const origin = { projectId: projectView.id, itemKey }
+      setOpenedFromProject((current) => ({ ...current, [target.kind]: origin }))
+    }
+    openTarget(target, 'project')
+  }
+
+  function openUsageFromProject(): void {
+    if (projectView.kind !== 'detail') return
+    handleSectionChange('usage')
+    setUsageProjectId(projectView.id)
+    setUsagePanel('activity')
+    setUsageActivityWindow(projectUsageWindow)
+    setUsageTokenWindow(projectUsageWindow)
+    setUsageCostWindow(projectUsageWindow)
+  }
+
+  function leaveProjectUsage(): void {
+    if (usageProjectId === null) return
+    handleSectionChange('projects')
+    openProject(usageProjectId)
+    setProjectUsageWindow(usageActivityWindow)
+    setReturnProjectItem(PROJECT_USAGE_LINK)
+  }
+
+  function showAllUsage(panel: UsagePanel): void {
+    setUsageProjectId(null)
+    setUsagePanel(panel)
+  }
+
   function leaveMcpDetail(): void {
     setMcpView({ kind: 'list' })
     if (mcpBackTarget === 'overview') return returnToOverview()
+    if (mcpBackTarget === 'project') return returnToProject('mcp')
     if (mcpBackTarget === 'usage') {
       setUsagePanel('mcp')
       handleSectionChange('usage')
@@ -592,6 +686,12 @@ function App(): React.JSX.Element {
     setSkillBackTarget(backTarget)
     handleSectionChange('skills')
     setView({ kind: 'detail', skillId })
+  }
+
+  function openConfiguration(panel: ConfigPanel, project: string | null): void {
+    setConfigPanel(panel)
+    setConfigProject(project)
+    handleSectionChange('configuration')
   }
 
   // Opens anything from outside its own list, switching section first. The filter is cleared, or
@@ -622,25 +722,39 @@ function App(): React.JSX.Element {
         handleSectionChange(target.section)
         if (target.section === 'skills') setView({ kind: 'list' })
         if (target.section === 'agents') setAgentView({ kind: 'list' })
+        if (target.section === 'projects') setProjectView({ kind: 'list' })
         if (target.section === 'plugins') setPluginView({ kind: 'list' })
         if (target.section === 'mcp') setMcpView({ kind: 'list' })
         break
+      case 'project':
+        handleSectionChange('projects')
+        setProjectFilter('all')
+        openProject(target.id)
+        break
       case 'hooks':
-        setConfigPanel('hooks')
-        setConfigProject(target.project)
-        handleSectionChange('configuration')
+        openConfiguration('hooks', target.project)
         break
       case 'settings':
         openSettings(target.pane)
     }
   }
 
+  function destinationOf(target: HealthTarget): NavigationTarget | null {
+    return target.kind === 'resource'
+      ? navigationTargetFor(target.ref, { skills, agents, plugins, mcpServers })
+      : target
+  }
+
+  function openFindingFromProject(target: HealthTarget, itemKey: string): boolean {
+    const destination = destinationOf(target)
+    if (destination === null) return false
+    openFromProject(destination, itemKey)
+    return true
+  }
+
   // False when what the finding is about has gone since.
   async function openFinding({ id, target }: HealthFinding): Promise<boolean> {
-    const destination =
-      target.kind === 'resource'
-        ? navigationTargetFor(target.ref, { skills, agents, plugins, mcpServers })
-        : target
+    const destination = destinationOf(target)
     if (destination === null) return false
     setOpenedFindingId(id)
     openTarget(destination, 'overview')
@@ -667,6 +781,7 @@ function App(): React.JSX.Element {
     if (skillBackTarget === 'inventory' && view.kind !== 'list') setReturnSkillId(view.skillId)
     setView({ kind: 'list' })
     if (skillBackTarget === 'overview') return returnToOverview()
+    if (skillBackTarget === 'project') return returnToProject('skill')
     if (skillBackTarget !== 'inventory') {
       setUsagePanel('skills')
       handleSectionChange('usage')
@@ -675,11 +790,14 @@ function App(): React.JSX.Element {
   }
 
   function handleSectionChange(next: AppSection): void {
+    setUsageProjectId(null)
     setReturnSkillId(null)
     setReturnAgentKey(null)
     setReturnPluginKey(null)
     setReturnMcpId(null)
     setReturnFindingId(null)
+    setReturnProjectId(null)
+    setReturnProjectItem(null)
     setMcpAddOpen(false)
     setSection(next)
     void window.api.setLastSection(next)
@@ -698,9 +816,9 @@ function App(): React.JSX.Element {
 
   function leavePluginDetail(): void {
     // Hiding a folder leaves a plugin page that may not be the one on screen.
-    if (section === 'plugins' && pluginBackTarget === 'overview') {
+    if (section === 'plugins' && pluginBackTarget !== 'inventory') {
       setPluginView({ kind: 'list' })
-      return returnToOverview()
+      return pluginBackTarget === 'project' ? returnToProject('plugin') : returnToOverview()
     }
     if (pluginView.kind === 'detail')
       setReturnPluginKey(
@@ -731,6 +849,13 @@ function App(): React.JSX.Element {
     void window.api.setTheme(next)
   }
 
+  // The scan that a change of folders starts ends much later. Until then the last health report would
+  // vouch for a folder it never covered; one read now says that a scan is running.
+  function forgetProjectStates(): void {
+    void queryClient.resetQueries({ queryKey: HEALTH_QUERY_KEY })
+    void queryClient.invalidateQueries({ queryKey: USAGE_PROJECTS_QUERY_KEY })
+  }
+
   async function applyGrantChange(change: Promise<GrantChangeResult>): Promise<SkippedGrant[]> {
     const result = await change
     await queryClient.cancelQueries({ queryKey: ['folders'] })
@@ -739,6 +864,7 @@ function App(): React.JSX.Element {
     void queryClient.invalidateQueries({ queryKey: ['projects'] })
     // Picking a hidden folder, or one inside it, shows it again.
     void queryClient.invalidateQueries({ queryKey: ['hiddenProjects'] })
+    forgetProjectStates()
     return result.skipped
   }
 
@@ -777,7 +903,9 @@ function App(): React.JSX.Element {
   }
 
   async function handleShowFolder(path: string): Promise<void> {
-    queryClient.setQueryData(['hiddenProjects'], await window.api.showProject(path))
+    const hidden = await window.api.showProject(path)
+    forgetProjectStates()
+    queryClient.setQueryData(['hiddenProjects'], hidden)
   }
 
   function handleNarrowFolder(path: string): Promise<SkippedGrant[]> {
@@ -800,6 +928,7 @@ function App(): React.JSX.Element {
       setPluginView({ kind: 'list' })
     void queryClient.invalidateQueries({ queryKey: ['skills'] })
     void queryClient.invalidateQueries({ queryKey: ['projects'] })
+    forgetProjectStates()
   }
 
   function finishOnboarding(): void {
@@ -857,6 +986,11 @@ function App(): React.JSX.Element {
   const renderSidebar = (target: AppSection): React.ReactNode =>
     target === 'overview' ? (
       <OverviewSidebar filter={healthFilter} onFilterChange={pickIn(target, setHealthFilter)} />
+    ) : target === 'projects' ? (
+      <ProjectSidebar
+        filter={projectFilter}
+        onFilterChange={pickIn(target, handleProjectFilterChange)}
+      />
     ) : target === 'skills' ? (
       <Sidebar
         filter={filter}
@@ -920,7 +1054,7 @@ function App(): React.JSX.Element {
         onProjectChange={pickIn(target, setConfigProject)}
       />
     ) : (
-      <UsageSidebar panel={usagePanel} onPanelChange={pickIn(target, setUsagePanel)} />
+      <UsageSidebar panel={usagePanel} onPanelChange={pickIn(target, showAllUsage)} />
     )
 
   const shownConfigProject = offeredProject(configProject, projectCatalog)
@@ -945,6 +1079,38 @@ function App(): React.JSX.Element {
         onHidden={(message, undo) => showPluginActionToast(message, { label: 'Undo', run: undo })}
         returnFindingId={returnFindingId}
       />
+    ) : section === 'projects' ? (
+      projectView.kind === 'detail' ? (
+        <ProjectDetail
+          id={projectView.id}
+          inventory={projectInventory}
+          inventoryError={skillsError || agentsError || pluginsError || mcpError}
+          onRetryInventory={retryInventory}
+          projectCatalog={projectCatalog}
+          scanning={scanning || !scanComplete}
+          usageWindow={projectUsageWindow}
+          onUsageWindowChange={setProjectUsageWindow}
+          onBack={leaveProjectDetail}
+          onOpenItem={openFromProject}
+          onOpenFinding={openFindingFromProject}
+          onOpenProject={openProject}
+          onOpenConfiguration={openConfiguration}
+          onOpenUsage={openUsageFromProject}
+          onAddFolders={handleAddFolders}
+          onHideFolder={handleHideFolder}
+          onManageFolders={manageFolders}
+          returnItemKey={returnProjectItem}
+        />
+      ) : (
+        <ProjectInventory
+          filter={projectFilter}
+          scanning={scanning || !scanComplete}
+          onSelect={openProject}
+          onOpenSearch={() => setPaletteOpen(true)}
+          onManageFolders={manageFolders}
+          restoreFocusId={returnProjectId}
+        />
+      )
     ) : section === 'configuration' ? (
       <ConfigurationView
         panel={configPanel}
@@ -959,6 +1125,7 @@ function App(): React.JSX.Element {
           summary={skills.find((skill) => skill.id === view.skillId)}
           usesSince={usesSince}
           onBack={leaveSkillDetail}
+          backLabel={skillBackTarget === 'project' ? 'Back to project' : undefined}
           onViewFiles={() => setView({ kind: 'files', skillId: view.skillId })}
           onNavigate={navigateSkillDetail}
         />
@@ -1058,6 +1225,7 @@ function App(): React.JSX.Element {
               : undefined
           }
           onBack={leavePluginDetail}
+          backLabel={pluginBackTarget === 'project' ? 'Back to project' : undefined}
           onViewSkills={handleViewSkillsForPlugin}
           folders={folders}
           onActionSuccess={showPluginActionToast}
@@ -1104,6 +1272,7 @@ function App(): React.JSX.Element {
           id={mcpView.id}
           summary={mcpServers.find((server) => server.id === mcpView.id)}
           onBack={leaveMcpDetail}
+          backLabel={mcpBackTarget === 'project' ? 'Back to project' : undefined}
           projectAvailability={projectAvailability}
           onCheckProject={requestMcpCheck}
           checkingProject={typeof mcpCheckingPath === 'string' ? mcpCheckingPath : null}
@@ -1164,6 +1333,9 @@ function App(): React.JSX.Element {
     ) : (
       <UsageView
         panel={usagePanel}
+        projectId={usageProjectId}
+        onBackToProject={leaveProjectUsage}
+        onShowAllProjects={() => showAllUsage('activity')}
         activityWindow={usageActivityWindow}
         tokenWindow={usageTokenWindow}
         onTokenWindowChange={setUsageTokenWindow}
@@ -1189,27 +1361,29 @@ function App(): React.JSX.Element {
   const screen =
     section === 'overview'
       ? { key: 'overview', depth: 0 }
-      : section === 'skills'
-        ? view.kind === 'list'
-          ? { key: 'skills:list', depth: 0 }
-          : { key: `skills:${view.kind}:${view.skillId}`, depth: view.kind === 'detail' ? 1 : 2 }
-        : section === 'plugins'
-          ? pluginView.kind === 'list'
-            ? { key: 'plugins:list', depth: 0 }
-            : {
-                key: `plugins:detail:${pluginRowKey(pluginView.name, pluginView.marketplace, pluginView.context ?? { kind: 'all' })}`,
-                depth: 1
-              }
-          : section === 'agents'
-            ? agentView.kind === 'list'
-              ? { key: 'agents:list', depth: 0 }
-              : { key: `agents:detail:${agentView.key}`, depth: 1 }
-            : section === 'mcp'
-              ? mcpView.kind === 'list'
-                ? { key: 'mcp:list', depth: 0 }
-                : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
-              : { key: section, depth: 0 }
-  useScreenFocus(`${screen.key} ${filterPicks}`)
+      : section === 'projects' && projectView.kind === 'detail'
+        ? { key: `projects:detail:${projectView.id}`, depth: 1 }
+        : section === 'skills'
+          ? view.kind === 'list'
+            ? { key: 'skills:list', depth: 0 }
+            : { key: `skills:${view.kind}:${view.skillId}`, depth: view.kind === 'detail' ? 1 : 2 }
+          : section === 'plugins'
+            ? pluginView.kind === 'list'
+              ? { key: 'plugins:list', depth: 0 }
+              : {
+                  key: `plugins:detail:${pluginRowKey(pluginView.name, pluginView.marketplace, pluginView.context ?? { kind: 'all' })}`,
+                  depth: 1
+                }
+            : section === 'agents'
+              ? agentView.kind === 'list'
+                ? { key: 'agents:list', depth: 0 }
+                : { key: `agents:detail:${agentView.key}`, depth: 1 }
+              : section === 'mcp'
+                ? mcpView.kind === 'list'
+                  ? { key: 'mcp:list', depth: 0 }
+                  : { key: `mcp:detail:${mcpView.id}`, depth: 1 }
+                : { key: section, depth: 0 }
+  useScreenFocus(`${screen.key} ${filterPicks} ${usageProjectId ?? ''}`)
 
   const shell = (
     <TooltipProvider>

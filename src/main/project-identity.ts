@@ -20,6 +20,9 @@ export interface ProjectIdentityOwner {
   identity(): ProjectIdentity
   // With live availability; the saved status is only a fallback.
   locations(): UsageProjectLocation[]
+  // For a window: the last Scan's statuses, because a live look in main freezes the app on a lost
+  // network drive. Live only for folders granted since.
+  scannedLocations(): UsageProjectLocation[]
   // As the last Scan left them, without touching the disk, which can hang on a lost network drive.
   // unchecked: granted, but no Scan has looked at it.
   scannedStatuses(): { path: string; status: FolderStatus | 'unchecked' }[]
@@ -67,15 +70,22 @@ export function createProjectIdentity(options: {
     snapshot = { locations, claudeCodeFolders }
     identity = readProjectIdentity(snapshot)
   }
+  const scannedStatus = ({ path, status }: UsageProjectLocation): FolderStatus | 'unchecked' => {
+    if (!isPathAllowed(path)) return ungrantedStatus(path, gone)
+    return (
+      checked.get(normalizeProjectPath(path)) ?? (status === 'needs_access' ? 'unchecked' : status)
+    )
+  }
   return {
     snapshot: () => snapshot,
     identity: () => identity,
     locations: () => refreshUsageProjectAvailability(locations, gone),
     scannedStatuses: () =>
-      locations.map(({ path, status }) => {
-        if (!isPathAllowed(path)) return { path, status: ungrantedStatus(path, gone) }
-        const found = checked.get(normalizeProjectPath(path))
-        return { path, status: found ?? (status === 'needs_access' ? 'unchecked' : status) }
+      locations.map((entry) => ({ path: entry.path, status: scannedStatus(entry) })),
+    scannedLocations: () =>
+      locations.map((entry) => {
+        const status = scannedStatus(entry)
+        return { ...entry, status: status === 'unchecked' ? grantedStatus(entry.path) : status }
       }),
     reconcile: () => commit(reconciled(locations)),
     recordScan(findings, goneFolders, checkedFolders) {

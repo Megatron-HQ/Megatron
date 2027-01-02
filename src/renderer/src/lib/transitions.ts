@@ -52,3 +52,7 @@ export function pluginTitleGlideId(rowKey: string): string {
 export function mcpTitleGlideId(serverId: string): string {
   return `mcp-title:${serverId}`
 }
+
+export function projectTitleGlideId(id: string): string {
+  return `project-title:${id}`
+}

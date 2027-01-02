@@ -3,6 +3,7 @@ import {
   BarChart3,
   Blocks,
   BrainCircuit,
+  FolderGit2,
   LayoutDashboard,
   PanelLeftOpen,
   Plug,
@@ -21,6 +22,7 @@ import type { AppSection } from '../../../shared/ipc'
 // Keep the section marks consistent with source badges and the Usage panel list.
 const SECTIONS: { section: AppSection; label: string; Icon: typeof Blocks }[] = [
   { section: 'overview', label: 'Overview', Icon: LayoutDashboard },
+  { section: 'projects', label: 'Projects', Icon: FolderGit2 },
   { section: 'skills', label: 'Skills', Icon: BrainCircuit },
   { section: 'agents', label: 'Agents', Icon: Workflow },
   { section: 'plugins', label: 'Plugins', Icon: Blocks },

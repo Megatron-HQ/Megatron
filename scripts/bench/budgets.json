@@ -12,6 +12,7 @@
     "query.oldArchive.usageMcp": 25,
     "query.oldArchive.mcpList": 25,
     "query.oldArchive.projectMatching": 10,
+    "query.oldArchive.projectActivity": 20,
     "query.oldArchive.shareRebuild": 500
   },
   "medium": {
@@ -27,6 +28,7 @@
     "query.oldArchive.usageMcp": 280,
     "query.oldArchive.mcpList": 350,
     "query.oldArchive.projectMatching": 70,
+    "query.oldArchive.projectActivity": 210,
     "query.oldArchive.shareRebuild": 9000
   },
   "large": {

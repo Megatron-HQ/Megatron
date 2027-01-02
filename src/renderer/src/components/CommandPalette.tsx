@@ -1,4 +1,4 @@
-import { Blocks, LayoutDashboard, Power, SlidersHorizontal } from 'lucide-react'
+import { Blocks, FolderGit2, LayoutDashboard, Power, SlidersHorizontal } from 'lucide-react'
 import { EntityGlyph } from '@/components/EntityGlyph'
 import { SOURCE_ICON, SYNCED_ICON } from '@/lib/source-icon'
 import { getSkillDisplayName, getSourceDisplayName } from '@/lib/source-name'
@@ -18,6 +18,8 @@ import { agentSourceLabel, agentState, isAgentOff, type AgentListRow } from '@/l
 import type { McpServerRow, PluginRow, SkillRow } from '../../../shared/ipc'
 import type { NavigationTarget } from '../../../shared/navigation-target'
 import { pluginKey } from '../../../shared/resource'
+import { shownProjects } from '@/lib/project-view'
+import { useWorkspaceProjects } from '@/lib/use-workspace-projects'
 
 interface CommandPaletteProps {
   open: boolean
@@ -36,6 +38,36 @@ function DisabledNote(): React.JSX.Element {
       <Power className="mr-1 size-3! text-dormant" />
       Disabled
     </span>
+  )
+}
+
+// Its own component, so the projects are read only while the palette is open.
+function ProjectItems({
+  onOpen
+}: {
+  onOpen: (target: NavigationTarget) => void
+}): React.JSX.Element | null {
+  const { list } = useWorkspaceProjects()
+  const projects = shownProjects(list?.projects ?? [], 'all')
+  if (projects.length === 0) return null
+  return (
+    <CommandGroup heading="Projects">
+      {projects.map(({ id, label, path }) => (
+        <CommandItem
+          key={id}
+          value={`${label} project ${path}`}
+          onSelect={() => onOpen({ kind: 'project', id })}
+        >
+          <span className="flex w-7 shrink-0 justify-center">
+            <FolderGit2 className="size-4!" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <ProjectName label={label} />
+            <span className="truncate text-xs text-muted-foreground">{path}</span>
+          </div>
+        </CommandItem>
+      ))}
+    </CommandGroup>
   )
 }
 
@@ -58,13 +90,14 @@ export function CommandPalette({
       open={open}
       onOpenChange={onOpenChange}
       title="Jump to skill, agent, plugin, or MCP server"
-      description="Search skills, agents, plugins, and MCP servers by name or description"
+      description="Search projects, skills, agents, plugins, and MCP servers by name or description"
     >
       <CommandInput placeholder="Search skills, agents, plugins, MCP servers, projects..." />
       <CommandList>
         <CommandEmpty>
           <span role="status">Nothing found.</span>
         </CommandEmpty>
+        <ProjectItems onOpen={openAndClose} />
         <CommandGroup heading="Plugins">
           {plugins.map((plugin) => (
             <CommandItem

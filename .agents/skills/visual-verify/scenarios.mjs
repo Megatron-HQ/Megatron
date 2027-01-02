@@ -12,7 +12,7 @@
 // Every scenario carries a `screen` — one of the names in SKILL.md's "Scope
 // the run" table (skill-inventory, skill-detail, skill-file-viewer, sidebar,
 // command-palette, context-budget-dialog, settings-dialog, plugin-inventory,
-// plugin-detail, mcp-inventory, mcp-detail, overview, configuration, usage, onboarding, quit-dialog), tagged by what the screenshot is actually testing. It's what
+// plugin-detail, mcp-inventory, mcp-detail, overview, projects, configuration, usage, onboarding, quit-dialog), tagged by what the screenshot is actually testing. It's what
 // `npm run verify:visual -- --only <screen>` filters on. The two interaction
 // guards (sidebar-filter-closes-open-detail, command-palette-skill-from-plugins-
 // section) list both screens they span. A new scenario MUST have one.
@@ -25,6 +25,8 @@
 // load-bearing: renaming or removing one of those skills breaks the matching
 // scenario. Disabled-skill scenarios instead find any local disabled skill and
 // explicitly skip when none exists.
+
+import { PROJECTS_CHANNELS } from './projects-fixture.mjs'
 
 /** @typedef {{ name: string, screen: string | string[], shouldSkip?: (window: import('playwright-core').Page) => Promise<string | null>, run(window: import('playwright-core').Page, app: import('playwright-core').ElectronApplication): Promise<void> }} Scenario */
 
@@ -72,6 +74,12 @@ async function collapseSidebar(window) {
   await window.waitForTimeout(MOTION_SETTLE_MS)
 }
 
+// The sidebar's Projects heading. The rail has a Projects button too.
+const projectsGroup = (window) =>
+  window
+    .getByRole('button', { name: 'Projects', exact: true })
+    .and(window.locator(':not([aria-label="Main navigation"] *)'))
+
 async function enableProjectHierarchy(window, app, mode = 'project-tree') {
   await app.evaluate((_, selectedMode) => {
     for (const channel of [
@@ -86,7 +94,7 @@ async function enableProjectHierarchy(window, app, mode = 'project-tree') {
   }, mode)
   await window.reload()
   await window.getByRole('button', { name: 'Skills', exact: true }).click()
-  await window.getByRole('button', { name: 'Projects', exact: true }).waitFor()
+  await projectsGroup(window).waitFor()
 }
 
 // Megatron's installs are listed but ungranted, and Megatron-site is granted
@@ -791,7 +799,7 @@ export const scenarios = [
     async run(window, app) {
       await enableUngrantedProjects(window, app)
       await openPluginsSection(window)
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
       await window.getByText('Project Plugins').waitFor()
       await window.getByRole('button', { name: 'Manage Folders', exact: true }).click()
       await window.waitForFunction(() => document.activeElement?.id === 'settings-project-folders')
@@ -822,7 +830,7 @@ export const scenarios = [
     async run(window, app) {
       await enableUngrantedProjects(window, app)
       await openMcpSection(window)
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
       await window.getByRole('button', { name: /^Megatron(?:\s|Needs folder access)*1$/ }).click()
       await window
         .getByText('Megatron needs folder access to read its .mcp.json', { exact: false })
@@ -896,7 +904,7 @@ export const scenarios = [
       )
       await enableUngrantedProjects(window, app)
       await openPluginsSection(window)
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
       await window.getByRole('button', { name: /^Megatron(?:\s|Needs folder access)*\d+$/ }).click()
       await window.getByRole('button', { name: 'Hide', exact: true }).click()
       await window.getByText(/^Hid Megatron\. Show it again from Settings/).waitFor()
@@ -923,7 +931,7 @@ export const scenarios = [
       await app.evaluate(() =>
         globalThis.megatronVisualFixtures.set('folders:pickAndAdd', 'project-tree-ungranted')
       )
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
       await window
         .getByRole('button', { name: 'Grant a folder to scan for skills', exact: true })
         .click()
@@ -1832,7 +1840,7 @@ export const scenarios = [
     name: 'project-filter-empty-state',
     screen: 'skill-inventory',
     async run(window) {
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
     }
   },
   {
@@ -2210,7 +2218,7 @@ export const scenarios = [
     name: 'sidebar-projects-expanded',
     screen: 'sidebar',
     async run(window) {
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
       await window.waitForTimeout(MOTION_SETTLE_MS)
     }
   },
@@ -2445,7 +2453,7 @@ export const scenarios = [
     screen: 'plugin-inventory',
     async run(window) {
       await openPluginsSection(window)
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
       await window.getByText('Project Plugins').waitFor()
       await window.waitForTimeout(MOTION_SETTLE_MS)
     }
@@ -2458,7 +2466,7 @@ export const scenarios = [
     shouldSkip: (window) => skipWithoutScopedPlugin(window, 'Local'),
     async run(window) {
       await openPluginsSection(window)
-      await window.getByRole('button', { name: 'Projects', exact: true }).click()
+      await projectsGroup(window).click()
       await window.waitForTimeout(MOTION_SETTLE_MS)
       await window.locator('nav button').filter({ hasText: 'Megatron' }).first().click()
       // Unanchored: the header renders the title followed by a " · N" count span.
@@ -4065,6 +4073,87 @@ export const scenarios = [
   },
   ...['light', 'dark'].flatMap((theme) => [
     {
+      name: `projects-list-${theme}`,
+      screen: 'projects',
+      async run(window, app) {
+        await openProjects(window, app, 'projects-sample', theme)
+        await window.getByText('experiments', { exact: true }).waitFor()
+      }
+    },
+    {
+      name: `projects-detail-${theme}`,
+      screen: 'projects',
+      async run(window, app) {
+        await openProject(window, app, 'team-app', theme)
+        await window.getByText('Off in this project', { exact: true }).first().waitFor()
+      }
+    },
+    {
+      name: `projects-usage-empty-${theme}`,
+      screen: ['projects', 'usage'],
+      async run(window, app) {
+        // This fixture supplies project totals only. The populated time series uses
+        // real buckets from the invented transcripts in e2e/projects.test.mjs.
+        await openProject(window, app, 'fresh-clone', theme)
+        await window.getByRole('button', { name: 'See usage for this project' }).click()
+        await window.getByRole('table', { name: 'Usage for fresh-clone' }).waitFor()
+      }
+    },
+    {
+      name: `projects-detail-end-${theme}`,
+      screen: 'projects',
+      async run(window, app) {
+        await openProject(window, app, 'team-app', theme)
+        await window.getByRole('button', { name: /^Hooks for/ }).scrollIntoViewIfNeeded()
+        await window.waitForTimeout(MOTION_SETTLE_MS)
+      }
+    }
+  ]),
+  ...[
+    ['needs-access', 'clients/website'],
+    ['missing', 'experiments'],
+    ['linked', 'team-app-old'],
+    ['folder', 'notes']
+  ].map(([name, project]) => ({
+    name: `projects-detail-${name}`,
+    screen: 'projects',
+    run: (window, app) => openProject(window, app, project, 'light')
+  })),
+  {
+    name: 'projects-detail-hidden',
+    screen: 'projects',
+    async run(window, app) {
+      await openProjects(window, app, 'projects-sample', 'light')
+      await window
+        .getByLabel('Project filters')
+        .getByRole('button', { name: /^Hidden/ })
+        .click()
+      await window.locator('tbody tr[aria-label^="prototype,"]').click()
+      await window.getByText('Prompts', { exact: true }).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    name: 'projects-none',
+    screen: 'projects',
+    async run(window, app) {
+      await openProjects(window, app, 'projects-none', 'light')
+      await window.getByText('No projects yet', { exact: true }).waitFor()
+    }
+  },
+  {
+    name: 'command-palette-projects',
+    screen: ['command-palette', 'projects'],
+    async run(window, app) {
+      await openProjects(window, app, 'projects-sample', 'light')
+      await window.keyboard.press('ControlOrMeta+k')
+      await window.getByRole('dialog').getByRole('combobox').fill('website project')
+      await window.getByRole('option', { name: /clients\/website/ }).waitFor()
+      await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  ...['light', 'dark'].flatMap((theme) => [
+    {
       name: `agents-list-${theme}`,
       screen: 'agents',
       async run(window, app) {
@@ -4455,6 +4544,33 @@ async function pasteMcpServer(dialog, config) {
 async function openMcpSection(window) {
   await window.getByRole('button', { name: 'MCP servers', exact: true }).click()
   await window.getByRole('heading', { name: /^All MCP servers · \d+$/ }).waitFor()
+}
+
+async function openProjects(window, app, mode, theme) {
+  await app.evaluate(
+    (_, [channels, selected]) => {
+      for (const channel of channels) globalThis.megatronVisualFixtures.set(channel, selected)
+    },
+    [PROJECTS_CHANNELS, mode]
+  )
+  await window.evaluate((value) => window.api.setTheme(value), theme)
+  await window.reload()
+  await window
+    .getByLabel('Main navigation')
+    .getByRole('button', { name: 'Projects', exact: true })
+    .click()
+  await window.getByRole('heading', { name: /^All projects/ }).waitFor()
+  await window.waitForTimeout(MOTION_SETTLE_MS)
+}
+
+async function openProject(window, app, name, theme) {
+  await openProjects(window, app, 'projects-sample', theme)
+  await window.locator(`tbody tr[aria-label^="${name},"]`).click()
+  await window
+    .getByRole('region', { name: 'Usage', exact: true })
+    .getByText(/Prompts|counts there/)
+    .waitFor()
+  await window.waitForTimeout(MOTION_SETTLE_MS)
 }
 
 async function openAgents(window, app, mode, theme) {

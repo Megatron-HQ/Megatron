@@ -26,6 +26,7 @@ import type {
   McpServerDetail,
   McpServerList,
   McpUsageStats,
+  ProjectActivityList,
   PluginActionInput,
   PluginUpdateProgress,
   PluginActionResult,
@@ -103,6 +104,7 @@ export interface Api {
   getUsageDay: (date: string) => Promise<UsageDayDetails>
   getUsageSkillInvocations: (input: SkillInvocationSliceInput) => Promise<SkillInvocationRecord[]>
   getUsageMcp: () => Promise<McpUsageStats>
+  getProjectActivity: () => Promise<ProjectActivityList>
   // Null for the user's own settings; otherwise a folder Megatron has access to.
   inspectConfig: (projectPath: string | null) => Promise<ConfigInspection>
   // Every hook that can run there, from settings, plugins and skills.

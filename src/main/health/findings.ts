@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import {
   MAX_HEALTH_DETAILS,
   type HealthFinding,
+  type HealthGaps,
   type HealthSeverity,
   type HealthSource,
   type HealthSourceName,
@@ -20,10 +21,11 @@ import type {
   AgentRow,
   InventorySkillRow,
   LintFindingRow,
+  PluginInstall,
   PluginRow,
   ScanIssue
 } from '../../shared/ipc'
-import { normalizeProjectPath } from '../../shared/project-path'
+import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import {
   agentProjectFolder,
   agentRef,
@@ -37,7 +39,7 @@ import {
   type ResourceRef,
   type ResourceScope
 } from '../../shared/resource'
-import { SCAN_SOURCE_LABELS } from '../../shared/scan-sources'
+import { MAX_UNREAD_FOLDERS, SCAN_SOURCE_LABELS } from '../../shared/scan-sources'
 import { isUpdateAvailable } from '../../shared/version'
 import type { McpServerFindings } from '../db/mcp-queries'
 import type { ScanSourceRecord } from '../scan-record'
@@ -229,9 +231,26 @@ interface Observation {
   resource: ResourceRef | null
   resourceName: string | null
   scope: ResourceScope
+  // Only when `scope` can't name them: it holds one project, or none for what a plugin brings.
+  projectPaths?: string[]
   observedAt: string | null
   coverage: HealthSourceState
   target: HealthTarget
+}
+
+const projectsOf = ({ projectPaths, scope }: Observation): string[] =>
+  projectPaths ?? (scope.projectPath === null ? [] : [scope.projectPath])
+
+const isInUse = (install: PluginInstall): boolean =>
+  install.disabled_reason === null && !install.project_missing
+
+// The projects that use the very copy of a plugin this file is in: each version has its own folder.
+function projectsWithPluginFile(path: string, plugins: PluginRow[]): string[] {
+  return plugins.flatMap(({ installs }) =>
+    installs
+      .filter((install) => isInUse(install) && isWithinProjectPath(path, install.install_path))
+      .flatMap(({ project_path: project }) => project ?? [])
+  )
 }
 
 function toFindings(observations: Observation[]): ObservedFinding[] {
@@ -255,6 +274,7 @@ function toFindings(observations: Observation[]): ObservedFinding[] {
       resource: first.resource,
       resourceName: first.resourceName,
       scope: first.scope,
+      projectPaths: [...new Set(group.flatMap(projectsOf))],
       title: known?.title ?? first.detail,
       details: details.slice(0, MAX_HEALTH_DETAILS),
       moreDetails: Math.max(0, details.length - MAX_HEALTH_DETAILS),
@@ -277,7 +297,10 @@ interface Checked {
   checkedAt: (name: HealthSourceName) => string | null
 }
 
-function skillObservations({ skills, lint }: HealthInput, checked: Checked): Observation[] {
+function skillObservations(
+  { skills, lint, plugins }: HealthInput,
+  checked: Checked
+): Observation[] {
   const byId = new Map(skills.map((skill) => [skill.id, skill]))
   return lint.flatMap((row) => {
     const skill = byId.get(row.skill_id)
@@ -292,6 +315,9 @@ function skillObservations({ skills, lint }: HealthInput, checked: Checked): Obs
         ...onResource(ref),
         resourceName: skill.name,
         scope: skillScope(skill),
+        ...(skill.source_type === 'plugin'
+          ? { projectPaths: projectsWithPluginFile(skill.source_path, plugins) }
+          : {}),
         observedAt: row.detected_at,
         coverage: checked.stateOf('skills')
       }
@@ -336,10 +362,29 @@ function cutDescriptionObservations({ skills, context }: HealthInput): Observati
     }))
 }
 
-function mcpObservations({ mcp }: HealthInput, checked: Checked): Observation[] {
+function mcpObservations({ mcp, plugins }: HealthInput, checked: Checked): Observation[] {
+  // A plugin server's id names its plugin without the marketplace.
+  const usesServer = ({ id }: McpServerFindings, project: string): boolean => {
+    const [kind, name] = id.split(':')
+    return (
+      kind !== 'plugin' ||
+      plugins.some(
+        (plugin) =>
+          plugin.name === name &&
+          plugin.installs.some(
+            (install) =>
+              isInUse(install) &&
+              install.project_path !== null &&
+              normalizeProjectPath(install.project_path) === normalizeProjectPath(project)
+          )
+      )
+    )
+  }
   return mcp.flatMap((server) =>
     server.findings.map((finding): Observation => {
       const ref = mcpServerRef(server)
+      // Any other finding names its project, or is about the user's own copy of the server.
+      const isAboutWholeServer = finding.ruleId === 'mcp-prefix-collision'
       return {
         ruleId: finding.ruleId,
         severity: finding.severity,
@@ -352,6 +397,12 @@ function mcpObservations({ mcp }: HealthInput, checked: Checked): Observation[] 
         ...onResource(ref),
         resourceName: server.name,
         scope: { ...EVERYWHERE, level: finding.scope ?? 'user', projectPath: finding.projectPath },
+        projectPaths: (isAboutWholeServer
+          ? server.projectPaths
+          : finding.projectPath === null
+            ? []
+            : [finding.projectPath]
+        ).filter((project) => usesServer(server, project)),
         observedAt: checked.checkedAt('mcp'),
         coverage: checked.stateOf('mcp')
       }
@@ -383,6 +434,7 @@ function pluginObservations(
           ...onResource(ref),
           resourceName: plugin.name,
           scope: { ...EVERYWHERE, plugin: pluginKey(plugin.name, plugin.marketplace) },
+          projectPaths: install.project_path === null ? [] : [install.project_path],
           observedAt: catalogUpdatedAt.get(plugin.marketplace) ?? null,
           coverage: checked.stateOf('plugins')
         }
@@ -487,6 +539,9 @@ function agentObservations(input: HealthInput, checked: Checked): Observation[] 
     ...onResource(agentRef(agent)),
     resourceName: agent.name,
     scope: agentScope(agent),
+    ...(agent.scope === 'plugin'
+      ? { projectPaths: projectsWithPluginFile(agent.source_path, input.plugins) }
+      : {}),
     observedAt: checked.checkedAt('agents'),
     coverage: checked.stateOf('agents')
   })
@@ -709,6 +764,52 @@ function whatWasChecked(input: HealthInput): Checked & { sources: HealthSource[]
   }
 }
 
+// Every scan a project's lists come from.
+const INVENTORY_SCANS = ['scanSkills', 'scanAgents', 'scanPluginRegistry', 'scanMcpDeclarations']
+
+function whatWasMissed({ scan, unavailableFolder, scanRunning }: HealthInput): HealthGaps {
+  const latest = new Map(scan.map(({ source }) => [source.name, source]))
+  const sources = INVENTORY_SCANS.map((name) => latest.get(name))
+  const files = new Set(
+    sources.flatMap((source) =>
+      (source?.issues ?? [])
+        .filter(({ code }) => code !== 'permission_required' && code !== 'project_missing')
+        .map(({ path }) => path)
+    )
+  )
+  const folders = new Set(sources.flatMap((source) => source?.unreadFolders ?? []))
+  const isUnnamed = (source: (typeof sources)[number]): boolean =>
+    source === undefined ||
+    source.status === 'failed' ||
+    (source.status === 'partial' && !source.issues?.length && source.unreadFolders === undefined)
+  const everywhere =
+    scanRunning ||
+    unavailableFolder !== null ||
+    latest.has(WORKER) ||
+    sources.some(isUnnamed) ||
+    files.size > MAX_UNREAD_FOLDERS ||
+    folders.size > MAX_UNREAD_FOLDERS
+  // Nothing more to say by naming some of them.
+  return everywhere
+    ? { everywhere, files: [], folders: [] }
+    : { everywhere, files: [...files], folders: [...folders] }
+}
+
+// A failed lint or a hook that wasn't read hides problems of a project whose lists are complete.
+function whereProblemsCanHide({ scan, hooks }: HealthInput, gaps: HealthGaps): HealthGaps {
+  const lint = scan.find(({ source }) => source.name === 'runLinter')
+  const unreadProjects = (hooks?.incompleteIn ?? []).filter((project) => project !== null)
+  const folders = [...new Set([...gaps.folders, ...unreadProjects])]
+  const everywhere =
+    gaps.everywhere ||
+    lint === undefined ||
+    !wasReadFully(lint) ||
+    hooks === null ||
+    hooks.incompleteIn.includes(null) ||
+    folders.length > MAX_UNREAD_FOLDERS
+  return everywhere ? { everywhere, files: [], folders: [] } : { ...gaps, folders }
+}
+
 function inOrder(first: ObservedFinding, second: ObservedFinding): number {
   const ruleRank = ({ ruleId }: ObservedFinding): number => {
     const rank = RULE_ORDER.indexOf(ruleId)
@@ -747,10 +848,13 @@ export function buildHealth(input: HealthInput): {
   findings: ObservedFinding[]
   omittedFindings: number
   sources: HealthSource[]
+  gaps: HealthGaps
+  problemGaps: HealthGaps
   // Whether a finding of this rule that isn't listed is really gone, or was only not looked for.
   isSettled: (ruleId: string) => boolean
 } {
   const checked = whatWasChecked(input)
+  const gaps = whatWasMissed(input)
   const findings = toFindings([
     ...scanObservations(input),
     ...skillObservations(input, checked),
@@ -765,6 +869,8 @@ export function buildHealth(input: HealthInput): {
     findings: findings.slice(0, MAX_FINDINGS),
     omittedFindings: Math.max(0, findings.length - MAX_FINDINGS),
     sources: checked.sources,
+    gaps,
+    problemGaps: whereProblemsCanHide(input, gaps),
     isSettled: (ruleId) =>
       !input.scanRunning && findings.length <= MAX_FINDINGS && isRuleSettled(ruleId, input, checked)
   }

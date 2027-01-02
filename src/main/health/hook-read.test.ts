@@ -135,6 +135,19 @@ it('reads a shared hook again in a project that turns it on', async () => {
   ])
 })
 
+it('names the projects whose hooks it couldn’t read fully', async () => {
+  const fine = addProject('fine', {})
+  const broken = addProject('broken', {})
+  writeFileSync(join(broken, '.claude', 'settings.json'), '{')
+  const ungranted = join(dirname(root), 'never-granted')
+  const incompleteIn = async (): Promise<(string | null)[]> =>
+    (await readHooksForHealth([fine, broken, ungranted, join(root, 'gone')], owners, userFile))
+      .incompleteIn
+  expect(await incompleteIn()).toEqual([broken, ungranted])
+  writeFileSync(userFile, '{')
+  expect((await incompleteIn())[0]).toBeNull()
+})
+
 it('is complete when the only file it can’t read belongs to a plugin that is off', async () => {
   const plugin = join(root, 'plugin')
   mkdirSync(join(plugin, 'hooks'), { recursive: true })

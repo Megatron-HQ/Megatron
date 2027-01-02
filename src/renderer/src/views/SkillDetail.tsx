@@ -42,6 +42,7 @@ interface SkillDetailProps {
   // Since when Uses counts every use (SkillsListResult.usesSince), named in its tooltip.
   usesSince?: string | null
   onBack: () => void
+  backLabel?: string
   onViewFiles: () => void
   onNavigate: (id: number) => void
 }
@@ -69,6 +70,7 @@ export function SkillDetail({
   summary,
   usesSince = null,
   onBack,
+  backLabel,
   onViewFiles,
   onNavigate
 }: SkillDetailProps): React.JSX.Element {
@@ -127,7 +129,12 @@ export function SkillDetail({
     if (!titleSkill) return status
     return (
       <div className="flex flex-1 flex-col overflow-hidden">
-        <DetailHeader skill={titleSkill} onBack={onBack} onViewFiles={onViewFiles} />
+        <DetailHeader
+          skill={titleSkill}
+          onBack={onBack}
+          backLabel={backLabel}
+          onViewFiles={onViewFiles}
+        />
         {status}
       </div>
     )
@@ -154,7 +161,7 @@ export function SkillDetail({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <DetailHeader skill={skill} onBack={onBack} onViewFiles={onViewFiles} />
+      <DetailHeader skill={skill} onBack={onBack} backLabel={backLabel} onViewFiles={onViewFiles} />
 
       <motion.div {...settle} className="flex min-h-0 flex-1 flex-col">
         {skill.shadowed_by_skill_id !== null && (
@@ -343,10 +350,12 @@ export function SkillDetail({
 function DetailHeader({
   skill,
   onBack,
+  backLabel = 'Back to skills',
   onViewFiles
 }: {
   skill: SkillRow
   onBack: () => void
+  backLabel?: string
   onViewFiles: () => void
 }): React.JSX.Element {
   return (
@@ -356,7 +365,7 @@ function DetailHeader({
           variant="ghost"
           size="icon-sm"
           onClick={onBack}
-          aria-label="Back to skills"
+          aria-label={backLabel}
           className="shrink-0 text-muted-foreground"
         >
           <ArrowLeft className="size-4" />

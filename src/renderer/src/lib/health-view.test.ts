@@ -17,6 +17,7 @@ function finding(id: string, over: Partial<HealthFinding> = {}): HealthFinding {
     resource: { kind: 'skill', key: id },
     resourceName: id,
     scope: { level: 'user', projectPath: null, plugin: null },
+    projectPaths: [],
     title: id,
     details: [],
     moreDetails: 0,
@@ -39,6 +40,8 @@ const report = (over: Partial<HealthReport> = {}): HealthReport => ({
   findings: [],
   omittedFindings: 0,
   sources: SOURCES,
+  gaps: { everywhere: false, files: [], folders: [] },
+  problemGaps: { everywhere: false, files: [], folders: [] },
   contextMeasuredAt: null,
   ...over
 })

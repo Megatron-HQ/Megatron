@@ -147,6 +147,18 @@ describe('listMcpFindings', () => {
     for (const { id, findings } of found) expect(findings).toHaveLength(server(id).warnings)
   })
 
+  it('names the projects that declare the server', () => {
+    declare({ scope: 'user', name: 'skipped', transport: null, problem: 'no_endpoint' })
+    declare({
+      scope: 'local',
+      project: '/a',
+      name: 'skipped',
+      transport: null,
+      problem: 'no_endpoint'
+    })
+    expect(listMcpFindings(db).map(({ projectPaths }) => projectPaths)).toEqual([['/a']])
+  })
+
   it('looks a command up only through the lookup it is given', () => {
     declare({ scope: 'user', name: 'docs', transport: 'stdio', location: 'uvx', bare: true })
     expect(listMcpFindings(db)).toEqual([])
@@ -190,6 +202,7 @@ describe('listMcpServers', () => {
       transports: ['stdio'],
       location: 'npx',
       scopes: ['plugin'],
+      installPaths: ['/cache/a/1.0', '/cache/b/1.0'],
       pluginDisabled: false
     })
   })

@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { SegmentedControl } from '@/components/SegmentedControl'
+import { TextLink } from '@/components/TextLink'
+import { ProjectName } from '@/components/ProjectName'
+import { projectUsageDetail, USAGE_WINDOW_KEY } from '@/lib/project-usage'
+import { useWorkspaceProjects } from '@/lib/use-workspace-projects'
 import { usageOverviewQuery } from '@/lib/usage-overview-query'
 import { mcpUsageQuery } from '@/lib/mcp-usage-query'
 import { motion, useReducedMotion } from 'motion/react'
 import {
   Activity,
+  ArrowLeft,
   BrainCircuit,
   CircleDollarSign,
   Cpu,
@@ -42,7 +47,9 @@ import type { SkillInvocationSelection } from '@/components/usage/SkillInvocatio
 import { ModelsSection } from '@/components/usage/ModelsSection'
 import { McpUsageSection } from '@/components/usage/McpUsageSection'
 import { ResidentTaxRefresh, ResidentTaxSection } from '@/components/usage/ResidentTaxSection'
-import { formatCount } from '@/components/usage/chart-utils'
+import { formatCount, formatUsd } from '@/components/usage/chart-utils'
+import { atLeastUsd, isMinimumCost, MISSING_COST_NOTE } from '@/components/usage/minimum-usd'
+import { formatExactTokenCount } from '../../../shared/token-format'
 import { promptCount } from '@/components/usage/coverage-copy'
 import type { UsagePanel } from '@/components/UsageSidebar'
 import type {
@@ -50,7 +57,8 @@ import type {
   ActivityStats,
   ActivityWindow,
   CostWindowKey,
-  SkillStatsWindowKey
+  SkillStatsWindowKey,
+  UsageOverview
 } from '../../../shared/ipc'
 
 export type ActivityWindowKey = '24h' | '7d' | '30d'
@@ -77,6 +85,9 @@ const PANEL_META = {
 
 export function UsageView({
   panel,
+  projectId,
+  onBackToProject,
+  onShowAllProjects,
   activityWindow,
   onActivityWindowChange,
   tokenWindow,
@@ -96,6 +107,9 @@ export function UsageView({
   onShowInvocations
 }: {
   panel: UsagePanel
+  projectId: string | null
+  onBackToProject: () => void
+  onShowAllProjects: () => void
   activityWindow: ActivityWindowKey
   onActivityWindowChange: (window: ActivityWindowKey) => void
   tokenWindow: SkillStatsWindowKey
@@ -138,7 +152,7 @@ export function UsageView({
 
   useEffect(() => {
     scrollContainerRef.current?.scrollTo({ top: 0 })
-  }, [panel])
+  }, [panel, projectId])
 
   // One identity for both panels, so a model's tint never differs between Cost and Models.
   const identifyModel = useMemo(
@@ -205,7 +219,7 @@ export function UsageView({
           className="flex items-center gap-1.5 text-[13px] font-semibold outline-none"
         >
           <Icon aria-hidden="true" className="size-3.5" />
-          {label}
+          {projectId ? 'Project activity' : label}
         </h2>
         <div className="flex min-w-0 items-center gap-3">
           {/* Resident tax reads Claude Code's /context, not the index, so it never waits on a scan
@@ -273,6 +287,15 @@ export function UsageView({
 
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         <div className="w-full px-6">
+          {projectId && (
+            <div className="flex items-center justify-between gap-3 pt-4 text-[13px]">
+              <TextLink onClick={onBackToProject} className="gap-1.5">
+                <ArrowLeft aria-hidden="true" className="size-3.5" />
+                Back to project
+              </TextLink>
+              <TextLink onClick={onShowAllProjects}>All projects</TextLink>
+            </div>
+          )}
           {damaged && panel !== 'resident-tax' && <DamagedHistoryNotice controls={usageHistory} />}
           {!isError && !projects.isError && !loading && (
             // Retain the dense calendar and its tooltip effects instead of reconnecting them on return.
@@ -311,6 +334,12 @@ export function UsageView({
                 </div>
               ) : loading || mcpLoading ? (
                 <UsageSkeleton panel={panel} />
+              ) : projectId ? (
+                <ProjectActivityPanel
+                  projectId={projectId}
+                  overview={data}
+                  period={activityWindow}
+                />
               ) : panel === 'mcp' ? (
                 mcp.data && mcp.data.last30d.calls > 0 ? (
                   <McpUsageSection
@@ -369,6 +398,126 @@ export function UsageView({
         </div>
       </div>
     </div>
+  )
+}
+
+function ProjectActivityPanel({
+  projectId,
+  overview,
+  period
+}: {
+  projectId: string
+  overview: UsageOverview
+  period: ActivityWindowKey
+}): React.JSX.Element {
+  const { list, isError, retry } = useWorkspaceProjects()
+  const project = list?.projects.find(({ id }) => id === projectId)
+  const detail = useMemo(
+    () => project && projectUsageDetail(project, overview, period),
+    [project, overview, period]
+  )
+  if (isError)
+    return (
+      <p role="alert" className="py-6 text-[13px]">
+        Could not load this project. <TextLink onClick={retry}>Retry</TextLink>
+      </p>
+    )
+  if (!list) return <Skeleton className="my-6 h-32" />
+  if (!project || !detail)
+    return (
+      <p role="alert" className="py-6 text-[13px]">
+        This project no longer has separate usage.
+      </p>
+    )
+
+  const { summary, rows } = detail
+  const hourly = period === '24h'
+  const cost = overview.cost?.[USAGE_WINDOW_KEY[period]]
+  const date = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(hourly && { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  })
+  const figures = (
+    prompts: number | null,
+    tokens: number | null,
+    costUsd: number | null,
+    isCostMinimum: boolean
+  ): React.JSX.Element => (
+    <>
+      <td>{prompts === null ? '—' : formatCount(prompts)}</td>
+      <td>{tokens === null ? '—' : formatExactTokenCount(tokens)}</td>
+      <td>
+        {costUsd === null
+          ? '—'
+          : isCostMinimum
+            ? atLeastUsd(costUsd)
+            : formatUsd(costUsd, { cents: true })}
+      </td>
+    </>
+  )
+
+  return (
+    <section className="flex flex-col gap-4 py-5">
+      <h3 className="flex text-[15px] font-semibold" title={project.label}>
+        <ProjectName label={project.label} />
+      </h3>
+      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <p>
+          Estimated API-equivalent cost may not match your bill. A dash means no data was recorded.
+        </p>
+        {summary.coverage !== 'available' && (
+          <p>
+            {summary.coverage === 'unavailable'
+              ? 'Prompt history is unavailable for this period.'
+              : 'Prompt history is incomplete for this period.'}
+          </p>
+        )}
+        {summary.costUsd !== null && cost?.hasPartialCost && <p>{MISSING_COST_NOTE}</p>}
+        {summary.costUsd !== null && cost?.hasUnknownModelCost && (
+          <p>Claude Code couldn’t price every model in this period. Cost may be too low.</p>
+        )}
+      </div>
+      <table
+        aria-label={`Usage for ${project.label}`}
+        className="w-full text-right text-[13px] tabular-nums [&_tr]:border-b [&_th]:py-2 [&_th]:font-medium [&_th:first-child]:text-left"
+      >
+        <thead className="text-[11px] tracking-wide text-muted-foreground uppercase">
+          <tr>
+            <th scope="col">{hourly ? 'Hour starting' : 'Day'}</th>
+            <th scope="col">Prompts</th>
+            <th scope="col">Tokens</th>
+            <th scope="col">Cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="font-semibold">
+            <th scope="row">Total</th>
+            {figures(
+              summary.coverage === 'unavailable' ? null : summary.prompts,
+              summary.tokens?.total ?? null,
+              summary.costUsd,
+              cost ? isMinimumCost(cost) : false
+            )}
+          </tr>
+          {rows.map((row) => (
+            <tr key={row.startAt}>
+              <th scope="row">
+                <time dateTime={row.startAt}>{date.format(new Date(row.startAt))}</time>
+              </th>
+              {figures(row.prompts, row.tokens, row.costUsd, row.isCostMinimum)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted-foreground">
+        {rows.length === 0
+          ? 'No usage recorded for this project in this period.'
+          : hourly
+            ? 'Only hours with recorded usage are shown.'
+            : 'Only days with recorded usage are shown.'}
+      </p>
+    </section>
   )
 }
 

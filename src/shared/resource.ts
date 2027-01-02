@@ -38,6 +38,9 @@ export interface ResourceFinding {
   message: string
 }
 
+// The marketplace Megatron gives a plugin that claude.ai syncs. It has no row in the plugin list.
+export const SYNCED_PLUGIN_MARKETPLACE = 'synced'
+
 export function pluginKey(name: string, marketplace: string): string {
   return `${name}@${marketplace}`
 }

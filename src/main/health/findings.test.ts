@@ -97,11 +97,13 @@ const mcpFinding = (over: Partial<McpLintFinding> = {}): McpLintFinding => ({
 const server = (
   name: string,
   findings: McpLintFinding[],
-  prefix = name
+  prefix = name,
+  projectPaths: string[] = []
 ): HealthInput['mcp'][0] => ({
   id: `configured:${name}`,
   name,
   prefix,
+  projectPaths,
   findings
 })
 const record = (over: Partial<ScanSourceSummary> & { name: string }): HealthInput['scan'][0] => ({
@@ -131,7 +133,7 @@ const hook = (over: Partial<HookRow> = {}): HookRow => ({
 const hooksWith = (
   over: Partial<NonNullable<HealthInput['hooks']>> = {}
 ): Partial<HealthInput> => ({
-  hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true, ...over }
+  hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true, incompleteIn: [], ...over }
 })
 function input(over: Partial<HealthInput> = {}): HealthInput {
   return {
@@ -146,7 +148,7 @@ function input(over: Partial<HealthInput> = {}): HealthInput {
     unavailableFolder: null,
     scanRunning: false,
     context: null,
-    hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true },
+    hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true, incompleteIn: [] },
     ...over
   }
 }
@@ -154,6 +156,303 @@ const found = (over: Partial<HealthInput>): ObservedFinding[] => buildHealth(inp
 const rules = (over: Partial<HealthInput>): string[] => found(over).map(({ ruleId }) => ruleId)
 const stateOf = (over: Partial<HealthInput>, name: string): string | undefined =>
   buildHealth(input(over)).sources.find((source) => source.name === name)?.state
+
+describe('the projects a finding is about', () => {
+  const projectsOf = (over: Partial<HealthInput>): string[][] =>
+    found(over).map(({ projectPaths }) => projectPaths)
+  const installedIn = (project: string, over: Partial<PluginInstall> = {}): PluginInstall =>
+    install({ scope: 'project', project_path: project, available_version: '1.0.0', ...over })
+
+  it('are all those that share the plugin whose hook is broken', () => {
+    const source: HookSource = {
+      kind: 'plugin',
+      plugin: 'kit@market',
+      path: '/plugins/kit/1.0.0/hooks/hooks.json'
+    } as HookSource
+    expect(
+      projectsOf(
+        hooksWith({
+          hooks: [
+            { project: '/work/a', hook: hook({ source }) },
+            { project: '/work/b', hook: hook({ source }) }
+          ]
+        })
+      )
+    ).toEqual([['/work/a', '/work/b']])
+  })
+
+  it('are only those whose own copy of a plugin is out of date', () => {
+    expect(
+      projectsOf({
+        plugins: [
+          plugin('kit', [
+            installedIn('/work/a', { installed_version: '2.0.0', available_version: '2.0.0' }),
+            installedIn('/work/b', { installed_version: '1.0.0', available_version: '2.0.0' }),
+            install({ installed_version: '1.0.0', available_version: '2.0.0' })
+          ])
+        ]
+      })
+    ).toEqual([['/work/b']])
+  })
+
+  it('are those of every server in a name collision, whichever comes first', () => {
+    const collision = mcpFinding({ ruleId: 'mcp-prefix-collision', scope: null })
+    expect(
+      projectsOf({
+        mcp: [
+          server('my.server', [collision], 'my_server'),
+          server('my_server', [collision], 'my_server', ['/work/app'])
+        ]
+      })
+    ).toEqual([['/work/app']])
+  })
+
+  it('leave out a project that declares a server when only the user’s copy has the problem', () => {
+    expect(projectsOf({ mcp: [server('docs', [mcpFinding()], 'docs', ['/work/app'])] })).toEqual([
+      []
+    ])
+  })
+
+  it('leave out a project whose own copy of a plugin’s server is fine', () => {
+    const problems = [
+      mcpFinding({ scope: 'plugin', ruleId: 'mcp-server-skipped' }),
+      mcpFinding({ scope: 'plugin', ruleId: 'mcp-server-skipped', projectPath: '/work/b' })
+    ]
+    const fromPlugin = server('db', problems, 'plugin_kit_db', ['/work/a', '/work/b'])
+    const plugins = [
+      plugin('kit', [
+        install({ available_version: '1.0.0' }),
+        installedIn('/work/a'),
+        installedIn('/work/b')
+      ])
+    ]
+    expect(projectsOf({ plugins, mcp: [{ ...fromPlugin, id: 'plugin:kit:db' }] }).sort()).toEqual([
+      [],
+      ['/work/b']
+    ])
+  })
+
+  it('leave out a project that turned off the plugin a server comes from', () => {
+    const projects = ['/work/a', '/work/off', '/work/gone']
+    const fromPlugin = {
+      ...server(
+        'db',
+        [
+          mcpFinding({ scope: null, ruleId: 'mcp-prefix-collision' }),
+          ...projects.map((projectPath) =>
+            mcpFinding({ scope: 'plugin', ruleId: 'mcp-server-skipped', projectPath })
+          )
+        ],
+        'plugin_kit_db',
+        projects
+      ),
+      id: 'plugin:kit:db'
+    }
+    const plugins = [
+      plugin('kit', [
+        installedIn('/work/a'),
+        installedIn('/work/off', { disabled_reason: 'plugin' }),
+        installedIn('/work/gone', { project_missing: true })
+      ])
+    ]
+    expect(projectsOf({ plugins, mcp: [fromPlugin] }).sort()).toEqual([
+      [],
+      [],
+      ['/work/a'],
+      ['/work/a']
+    ])
+  })
+
+  it('leave out a project that turned the plugin off or was deleted', () => {
+    expect(
+      projectsOf({
+        plugins: [
+          plugin('kit', [
+            installedIn('/work/a'),
+            installedIn('/work/off', { disabled_reason: 'plugin' }),
+            installedIn('/work/gone', { project_missing: true })
+          ])
+        ],
+        agents: [
+          agent('helper', {
+            scope: 'plugin',
+            plugin: 'kit@market',
+            source_path: '/plugins/demo/1.0.0/agents/helper.md',
+            problem: 'settings-unreadable'
+          })
+        ]
+      })
+    ).toEqual([['/work/a']])
+  })
+
+  it('are those that have the very version of a plugin the skill or agent is in', () => {
+    const plugins = [
+      plugin('kit', [
+        installedIn('/work/a', { install_path: '/plugins/kit/1' }),
+        installedIn('/work/b', { install_path: '/plugins/kit/10' })
+      ])
+    ]
+    expect(
+      projectsOf({
+        plugins,
+        skills: [
+          skill(1, 's', {
+            source_type: 'plugin',
+            plugin_name: 'kit@market',
+            source_path: '/plugins/kit/1/skills/s'
+          })
+        ],
+        lint: [lint(1, 'missing-description')],
+        agents: [
+          agent('helper', {
+            scope: 'plugin',
+            plugin: 'kit@market',
+            source_path: '/plugins/kit/10/agents/helper.md',
+            problem: 'settings-unreadable'
+          })
+        ]
+      })
+    ).toEqual([['/work/a'], ['/work/b']])
+  })
+
+  it('are the one a project’s skill is in, and none for the user’s', () => {
+    expect(
+      projectsOf({
+        skills: [
+          skill(1, 'a', { source_type: 'project', project_root: '/work/app' }),
+          skill(2, 'b')
+        ],
+        lint: [lint(1, 'missing-description'), lint(2, 'missing-description')]
+      })
+    ).toEqual([['/work/app'], []])
+  })
+})
+
+describe('what the scans couldn’t read', () => {
+  const gapsOf = (over: Partial<HealthInput>): ReturnType<typeof buildHealth>['gaps'] =>
+    buildHealth(input(over)).gaps
+
+  it('is nothing after complete scans, whatever the history scans did', () => {
+    expect(
+      gapsOf({ scan: scanWith(record({ name: 'archivePrompts', status: 'failed' })) })
+    ).toEqual({ everywhere: false, files: [], folders: [] })
+  })
+
+  it('names files and folders, and leaves out projects without access or deleted', () => {
+    expect(
+      gapsOf({
+        scan: scanWith(
+          record({
+            name: 'scanSkills',
+            status: 'partial',
+            unreadFolders: ['/work/a/.claude'],
+            issues: [
+              { code: 'permission_required', path: '/work/b' },
+              { code: 'project_missing', path: '/work/c' }
+            ]
+          }),
+          record({
+            name: 'scanMcpDeclarations',
+            status: 'partial',
+            issues: [{ code: 'source_invalid', path: '/work/d/.mcp.json' }]
+          })
+        )
+      })
+    ).toEqual({ everywhere: false, files: ['/work/d/.mcp.json'], folders: ['/work/a/.claude'] })
+  })
+
+  it('is nothing when a scan says it only skipped links', () => {
+    expect(
+      gapsOf({
+        scan: scanWith(record({ name: 'scanSkills', status: 'partial', unreadFolders: [] }))
+      })
+    ).toEqual({ everywhere: false, files: [], folders: [] })
+  })
+
+  it.each<[string, Partial<HealthInput>]>([
+    ['a scan failed', { scan: scanWith(record({ name: 'scanAgents', status: 'failed' })) }],
+    [
+      'a scan hasn’t run',
+      { scan: scanWith().filter(({ source }) => source.name !== 'scanSkills') }
+    ],
+    [
+      'a scan doesn’t say what it missed',
+      { scan: scanWith(record({ name: 'scanPluginRegistry', status: 'partial' })) }
+    ],
+    ['the scan stopped', { scan: scanWith(record({ name: 'scanWorker', status: 'failed' })) }],
+    ['a scan is still replacing what is listed', { scanRunning: true }],
+    ['the Claude Code folder can’t be read', { unavailableFolder: '/home/a/.claude' }],
+    [
+      'there are too many to name',
+      {
+        scan: scanWith(
+          record({
+            name: 'scanSkills',
+            status: 'partial',
+            unreadFolders: Array.from({ length: 101 }, (_, n) => `/work/${n}`)
+          })
+        )
+      }
+    ]
+  ])('could be anything when %s', (_reason, over) => {
+    expect(gapsOf(over).everywhere).toBe(true)
+  })
+})
+
+describe('where a problem can be missing', () => {
+  const NONE = { everywhere: false, files: [], folders: [] }
+  const hooks = (over: object = {}): HealthInput['hooks'] => ({
+    readAt: SCANNED_AT,
+    hooks: [],
+    unread: [],
+    complete: true,
+    incompleteIn: [],
+    ...over
+  })
+  const problemGapsOf = (
+    over: Partial<HealthInput>
+  ): ReturnType<typeof buildHealth>['problemGaps'] => buildHealth(input(over)).problemGaps
+
+  it('is nowhere after every check ran', () => {
+    expect(problemGapsOf({ hooks: hooks() })).toEqual(NONE)
+  })
+
+  it.each(['failed', 'partial'] as const)(
+    'is anywhere when the lint is %s, though the lists are complete',
+    (status) => {
+      const over = { hooks: hooks(), scan: scanWith(record({ name: 'runLinter', status })) }
+      expect(problemGapsOf(over).everywhere).toBe(true)
+      expect(buildHealth(input(over)).gaps).toEqual(NONE)
+    }
+  )
+
+  it('is anywhere when the hooks weren’t read, or the shared ones not fully', () => {
+    expect(problemGapsOf({ hooks: null }).everywhere).toBe(true)
+    const shared = hooks({ complete: false, incompleteIn: ['/work/a', null] })
+    expect(problemGapsOf({ hooks: shared }).everywhere).toBe(true)
+  })
+
+  it('is in the project whose hooks were not read fully, and only there', () => {
+    const one = hooks({ complete: false, incompleteIn: ['/work/a'] })
+    expect(problemGapsOf({ hooks: one })).toEqual({ ...NONE, folders: ['/work/a'] })
+  })
+
+  it('is nowhere for a file that doesn’t matter, such as one of a plugin that is off', () => {
+    const unread = [
+      {
+        project: null,
+        source: { kind: 'plugin', plugin: 'off@m', path: '/plugins/off/hooks.json' } as HookSource,
+        status: 'invalid' as const,
+        state: 'plugin-off' as HookState
+      }
+    ]
+    expect(problemGapsOf({ hooks: hooks({ unread }) })).toEqual(NONE)
+  })
+
+  it('is wherever the scans missed something too', () => {
+    expect(problemGapsOf({ hooks: hooks(), scanRunning: true }).everywhere).toBe(true)
+  })
+})
 
 describe('findings', () => {
   it('gives one finding for each of the four problems of issue #118', () => {
