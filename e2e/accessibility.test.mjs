@@ -39,6 +39,7 @@ const ignoreTimeout = (error) => {
 const DEMO = { name: 'demo', version: '1.0.0', scope: 'user' }
 const SECTIONS = [
   'Overview',
+  'Projects',
   'Skills',
   'Agents',
   'Plugins',

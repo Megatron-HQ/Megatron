@@ -35,7 +35,8 @@ export function createHealthService({
   return {
     async get() {
       const input = await read()
-      const { findings, omittedFindings, sources, gaps, isSettled } = buildHealth(input)
+      const { findings, omittedFindings, sources, gaps, problemGaps, isSettled } =
+        buildHealth(input)
       settleDismissals(store, folder(), findings, (id) => isSettled(id.slice(0, id.indexOf(':'))))
       const dismissals = readDismissals(store, folder())
       const at = now()
@@ -48,6 +49,7 @@ export function createHealthService({
         omittedFindings,
         sources,
         gaps,
+        problemGaps,
         contextMeasuredAt: input.context?.measuredAt ?? null
       }
     },

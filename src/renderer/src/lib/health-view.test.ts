@@ -41,6 +41,7 @@ const report = (over: Partial<HealthReport> = {}): HealthReport => ({
   omittedFindings: 0,
   sources: SOURCES,
   gaps: { everywhere: false, files: [], folders: [] },
+  problemGaps: { everywhere: false, files: [], folders: [] },
   contextMeasuredAt: null,
   ...over
 })

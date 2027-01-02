@@ -859,6 +859,7 @@ export interface McpServerDetail {
 
 export const APP_SECTIONS = [
   'overview',
+  'projects',
   'skills',
   'agents',
   'plugins',

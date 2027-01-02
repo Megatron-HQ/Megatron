@@ -13,6 +13,7 @@ const MISSING_MESSAGE =
 export function ProjectAvailabilityNotice({
   status,
   message,
+  missingMessage = MISSING_MESSAGE,
   projects,
   onAddFolders,
   onHideFolder
@@ -20,6 +21,7 @@ export function ProjectAvailabilityNotice({
   status?: ProjectFolder['status']
   // Replaces the needs-access wording, so a screen can say what this grant unlocks there.
   message?: string
+  missingMessage?: string
   // The recorded project folders this notice is about, as main listed them. One aims the picker
   // and offers Hide; several open Review…, since one picker can't be aimed at all of them.
   projects?: string[]
@@ -48,7 +50,7 @@ export function ProjectAvailabilityNotice({
     )
   }
   if (status === 'missing' && only && onHideFolder)
-    return <MissingNotice onHide={() => onHideFolder(only)} />
+    return <MissingNotice message={missingMessage} onHide={() => onHideFolder(only)} />
   return (
     <p
       role="status"
@@ -60,7 +62,7 @@ export function ProjectAvailabilityNotice({
           ? (message ??
             'Folder access is required. Grant this project or a parent folder in Settings.')
           : status === 'missing'
-            ? MISSING_MESSAGE
+            ? missingMessage
             : 'This folder could not be refreshed. Showing its last available data. Megatron will retry automatically.'}
       </span>
     </p>
@@ -208,11 +210,17 @@ function ReviewNotice({
 
 // Megatron can't tell a deleted folder from a moved one, and the CLI can't act on a folder that
 // is gone, so Hide is the one way to stop seeing it.
-function MissingNotice({ onHide }: { onHide: () => Promise<void> }): React.JSX.Element {
+function MissingNotice({
+  message,
+  onHide
+}: {
+  message: string
+  onHide: () => Promise<void>
+}): React.JSX.Element {
   const hide = useFolderAction(onHide)
   return (
     <NoticeBand
-      message={MISSING_MESSAGE}
+      message={message}
       actions={<HideButton pending={hide.pending} onClick={() => void hide.run()} />}
       feedback={
         <FolderActionFeedback

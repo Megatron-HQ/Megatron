@@ -9,6 +9,7 @@ const LONG_PROJECT = WINDOWS
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 function finding(number, overrides) {
+  const { projectPath } = overrides.scope ?? { projectPath: null }
   return {
     id: `fixture:${String(number).padStart(16, '0')}`,
     ruleId: 'fixture',
@@ -16,7 +17,7 @@ function finding(number, overrides) {
     resource: null,
     resourceName: null,
     scope: { level: 'user', projectPath: null, plugin: null },
-    projectPaths: [],
+    projectPaths: projectPath === null ? [] : [projectPath],
     title: '',
     details: [],
     moreDetails: 0,
@@ -137,6 +138,7 @@ export function healthFixture(mode) {
     omittedFindings: 0,
     sources: sources(),
     gaps: { everywhere: false, files: [], folders: [] },
+    problemGaps: { everywhere: false, files: [], folders: [] },
     contextMeasuredAt: null
   }
   switch (mode) {

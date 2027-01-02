@@ -24,6 +24,7 @@ function populatedClient(): QueryClient {
   ]) {
     client.setQueryData([key], { available: true })
   }
+  client.setQueryData(['usage', 'projects'], { available: true })
   return client
 }
 
@@ -50,6 +51,8 @@ describe('scan query refresh scope', () => {
     for (const key of ['agents', 'agent-activity', 'agent-run-detail', 'agent-instructions'])
       expect(client.getQueryState([key])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['usage'])?.isInvalidated).toBe(false)
+    // A folder that came, went or was granted changes its project’s state.
+    expect(client.getQueryState(['usage', 'projects'])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['skill-history'])?.isInvalidated).toBe(false)
     expect(client.getQueryState(['usage-skill-invocations'])?.isInvalidated).toBe(false)
     client.clear()

@@ -11,6 +11,7 @@ export type NavigationTarget =
   | { kind: 'section'; section: AppSection }
   | { kind: 'settings'; pane?: SettingsPane }
   | { kind: 'hooks'; project: string | null }
+  | { kind: 'project'; id: string }
 
 export interface NavigationInventory {
   skills: Pick<SkillRow, 'id' | 'name' | 'source_type' | 'source_path' | 'plugin_name'>[]

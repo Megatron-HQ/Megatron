@@ -269,6 +269,45 @@ describe('Usage Projects', () => {
     }
   })
 
+  it('lists locations as the last Scan left them, and looks only at folders granted since', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'usage-project-scanned-'))
+    const added = mkdtempSync(join(tmpdir(), 'usage-project-added-'))
+    try {
+      const { owner, state } = harness()
+      const gone = join(directory, 'gone')
+      state.projects = [repository(directory), repository(gone)]
+      state.paths = ['/deleted']
+      owner.reconcile()
+      const statuses = (): string[] => owner.scannedLocations().map(({ status }) => status)
+      grantPath(directory)
+      const findings = { worktrees: [], canonicalCheckouts: [] }
+      // The opposite of what the disk says, so a look at it would show.
+      owner.recordScan(
+        findings,
+        ['/deleted'],
+        [
+          { path: directory, status: 'missing' },
+          { path: gone, status: 'available' }
+        ]
+      )
+      expect(statuses()).toEqual(['missing', 'available', 'missing'])
+      expect(owner.scannedLocations().map(({ id }) => id)).toEqual(
+        owner.locations().map(({ id }) => id)
+      )
+
+      resetGrantedPaths()
+      expect(statuses()).toEqual(['needs_access', 'needs_access', 'missing'])
+
+      state.paths.push(added)
+      owner.reconcile()
+      grantPath(added)
+      expect(owner.scannedLocations().find(({ path }) => path === added)?.status).toBe('available')
+    } finally {
+      resetGrantedPaths()
+      for (const folder of [directory, added]) rmSync(folder, { recursive: true, force: true })
+    }
+  })
+
   it('checks only granted folders during a Scan', () => {
     const directory = mkdtempSync(join(tmpdir(), 'usage-project-checked-'))
     try {

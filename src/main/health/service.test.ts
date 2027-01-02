@@ -62,7 +62,7 @@ beforeEach(() => {
     unavailableFolder: null,
     scanRunning: false,
     context: null,
-    hooks: { readAt: AT, hooks: [], unread: [], complete: true }
+    hooks: { readAt: AT, hooks: [], unread: [], complete: true, incompleteIn: [] }
   }
   health = createHealthService({
     store,

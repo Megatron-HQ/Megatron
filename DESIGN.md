@@ -145,6 +145,17 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 - Fixed row height and `table-fixed` columns, with Description filling the remainder: no horizontal scroll, no variable row height.
 - Hover and selection share one absolutely-positioned highlight box that glides between rows on a spring instead of each row repainting; full-bleed and unrounded, matching the flat elevation.
 
+### Projects section
+
+- `FolderGit2` on the rail, right after Overview. A project isn't an entity, so it has no tile: its page's header carries the same icon in muted ink, `Folder` when it isn't a Git repository.
+- **Sidebar:** All projects, then each state that has any: Ready, Needs access, Not found, Can't be read, Hidden. Hidden projects show only under Hidden and never count under All.
+- **Table:** Project, State, Problems, Last active, latest active first. Problems leaves out suggestions and what the user hid in Overview; a dash means nobody can say, which isn't "None".
+- **State pill:** `CircleCheck` success for Ready; `FolderLock`, `FolderX` and `CircleAlert` in the warning tone for Needs access, Not found and Can't be read; `EyeOff` muted for Hidden. "Not found" covers a folder that was deleted, moved, or is on a drive that isn't connected, since Megatron can't tell them apart; the notice names all three.
+- **Detail:** the folder notice, Problems and suggestions, **In this project**, **From your setup**, Usage with its own period, Worktrees, then links to this project's Settings, Permissions and Hooks. Each resource list shows eight rows, then "Show all N".
+- **An empty list is never left to speak for itself.** A line says that the project has nothing of its own only when everything was read; otherwise it says what Megatron couldn't read.
+- **Off in this project** (`Power` dormant) marks a plugin the user has on that this project's settings turn off, and everything that plugin brings. Disabled means off for the user too; Unknown (`CircleHelp`) means a settings file couldn't be read.
+- Back from a resource returns to the project and to the row that opened it. Nothing here changes a project: Add folder and Hide are the same as everywhere else.
+
 ### Agents section
 
 - An ink `Workflow` on the rail, between Skills and Plugins; the orange tile stays on the agent itself (AgentDetail header, ⌘K rows).
