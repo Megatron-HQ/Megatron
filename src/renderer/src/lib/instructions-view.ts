@@ -197,13 +197,15 @@ export const NO_TEXT: Record<Exclude<InstructionText['status'], 'read'>, string>
 }
 
 export function autoMemoryNotices(memory: Extract<AutoMemory, { status: 'shown' }>): string[] {
-  const { use, isFolderCertain, access, index, notes, isComplete } = memory
+  const { use, folderDoubt, access, index, notes, isComplete } = memory
   const notices: string[] = []
   if (use === 'off')
     notices.push('Auto-memory is turned off here, so Claude Code sends none of this.')
   if (use === 'unknown')
     notices.push('A settings file couldn’t be read, so Megatron can’t tell if auto-memory is on.')
-  if (!isFolderCertain)
+  if (folderDoubt === 'unread-settings')
+    notices.push('A settings file that Megatron couldn’t read may name another folder.')
+  if (folderDoubt === 'repository-above')
     notices.push(
       'If this project is inside a repository, Claude Code uses the repository’s notes instead. Megatron can’t see the folders above.'
     )
@@ -213,4 +215,37 @@ export function autoMemoryNotices(memory: Extract<AutoMemory, { status: 'shown' 
   else if (index === null && notes.length === 0)
     notices.push('Claude has written no notes for this project.')
   return notices
+}
+
+type AutoMemoryUse = Extract<AutoMemory, { status: 'shown' }>['use']
+
+interface NoteDescription {
+  when: string
+  text: string
+}
+
+const UNKNOWN_USE: NoteDescription = {
+  when: 'Can’t tell',
+  text: 'Megatron can’t tell if auto-memory is on here, so it can’t say if this is used.'
+}
+
+export function describeIndex(use: AutoMemoryUse, isCut: boolean): NoteDescription {
+  if (use === 'unknown') return UNKNOWN_USE
+  if (use === 'off')
+    return { when: 'Not sent', text: 'Auto-memory is off here, so this index isn’t sent.' }
+  return {
+    when: 'Sent at the start',
+    text: isCut
+      ? 'Claude Code sends only its first 200 lines or 25,000 characters, whichever comes first.'
+      : 'Claude Code sends this index so Claude knows which notes exist.'
+  }
+}
+
+export function describeNote(use: AutoMemoryUse): NoteDescription {
+  if (use === 'unknown') return UNKNOWN_USE
+  if (use === 'off') return { when: 'Not used', text: 'Auto-memory is off here.' }
+  return {
+    when: 'When Claude needs it',
+    text: 'Claude opens this note when it looks useful. It isn’t sent at the start.'
+  }
 }

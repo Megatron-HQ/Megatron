@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { AutoMemory, InstructionFile } from '../../../shared/instructions'
 import {
   autoMemoryNotices,
+  describeIndex,
+  describeNote,
   displayPath,
   groupByLoad,
   loadReason,
@@ -101,7 +103,7 @@ describe('what the auto-memory section says', () => {
   const memory = (rest: Partial<ShownAutoMemory> = {}): ShownAutoMemory => ({
     status: 'shown',
     folder: '/home/.claude/projects/-p/memory',
-    isFolderCertain: true,
+    folderDoubt: null,
     use: 'on',
     access: 'read',
     index: null,
@@ -125,11 +127,28 @@ describe('what the auto-memory section says', () => {
   })
 
   it('puts first that Claude Code doesn’t use them here', () => {
-    expect(autoMemoryNotices(memory({ use: 'off', isFolderCertain: false }))).toEqual([
+    expect(autoMemoryNotices(memory({ use: 'off', folderDoubt: 'repository-above' }))).toEqual([
       'Auto-memory is turned off here, so Claude Code sends none of this.',
       'If this project is inside a repository, Claude Code uses the repository’s notes instead. Megatron can’t see the folders above.',
       'Claude has written no notes for this project.'
     ])
+  })
+})
+
+describe('what an auto-memory row says', () => {
+  it.each([
+    ['on', false, 'Sent at the start', 'When Claude needs it'],
+    ['off', true, 'Not sent', 'Not used'],
+    ['unknown', false, 'Can’t tell', 'Can’t tell']
+  ] as const)('with auto-memory %s', (use, isCut, index, note) => {
+    expect(describeIndex(use, isCut).when).toBe(index)
+    expect(describeNote(use).when).toBe(note)
+  })
+
+  it('never claims that a file is sent unless auto-memory is on', () => {
+    for (const use of ['off', 'unknown'] as const)
+      for (const text of [describeIndex(use, true).text, describeNote(use).text])
+        expect(text).not.toMatch(/^Claude Code sends|^Claude opens/)
   })
 })
 

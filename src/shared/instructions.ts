@@ -58,8 +58,9 @@ export type AutoMemory =
   | {
       status: 'shown'
       folder: string
-      // False when the project may be inside a repository Megatron can't see, which would use its own.
-      isFolderCertain: boolean
+      // Why Claude Code may use another folder: a repository around the project, or a settings file,
+      // that Megatron can't read.
+      folderDoubt: 'repository-above' | 'unread-settings' | null
       use: 'on' | 'off' | 'unknown'
       access: Extract<ReadStatus, 'read' | 'missing' | 'needs-access' | 'unreadable'>
       // `MEMORY.md`, the only file sent at the start.

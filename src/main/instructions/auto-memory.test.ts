@@ -13,6 +13,9 @@ import {
 } from '../permissions'
 import { inspectAutoMemory, memoryFolderName } from './auto-memory'
 
+// Over Megatron's own limit for a settings file, not Claude Code's.
+const TOO_LARGE = JSON.stringify({ padding: 'x'.repeat(2 * 1024 * 1024) })
+
 let root: string
 let home: string
 let project: string
@@ -74,13 +77,26 @@ describe('where a project’s notes are', () => {
     git('commit', '-qm', 'x')
     git('worktree', 'add', '-q', '../wt')
     for (const path of [project, join(project, 'sub'), join(root, 'wt')])
-      expect(inspect(path)).toMatchObject({ folder: folderOf(project), isFolderCertain: true })
+      expect(inspect(path)).toMatchObject({ folder: folderOf(project), folderDoubt: null })
+  })
+
+  it('is named after the shared git folder for a worktree of a bare repository', () => {
+    write(join(project, 'a.txt'), 'a')
+    git('init', '-q')
+    git('add', '.')
+    git('commit', '-qm', 'x')
+    git('clone', '-q', '--bare', '.', '../team.git')
+    git('-C', '../team.git', 'worktree', 'add', '-q', '../feature')
+    expect(inspect(join(root, 'feature'))).toMatchObject({
+      folder: folderOf(join(root, 'team.git')),
+      folderDoubt: null
+    })
   })
 
   it('isn’t certain when a repository could be around the project, out of sight', () => {
     resetGrantedPaths()
     grantPath(project)
-    expect(inspect()).toMatchObject({ folder: folderOf(project), isFolderCertain: false })
+    expect(inspect()).toMatchObject({ folder: folderOf(project), folderDoubt: 'repository-above' })
   })
 
   it('can be moved by a setting, the project’s before the user’s', () => {
@@ -88,12 +104,20 @@ describe('where a project’s notes are', () => {
     write(claudeConfig().settings, JSON.stringify({ autoMemoryDirectory: '~/mine' }))
     expect(inspect().folder).toBe(join(home, 'mine'))
     write(join(project, '.claude/settings.json'), JSON.stringify({ autoMemoryDirectory: custom }))
-    expect(inspect()).toMatchObject({ folder: custom, isFolderCertain: true })
+    expect(inspect()).toMatchObject({ folder: custom, folderDoubt: null })
   })
 
   it('ignores a setting that is not a full path', () => {
     write(claudeConfig().settings, JSON.stringify({ autoMemoryDirectory: 'notes' }))
     expect(inspect().folder).toBe(folderOf(project))
+  })
+
+  it('isn’t certain when a settings file above the deciding one couldn’t be read', () => {
+    const shared = join(project, '.claude/settings.json')
+    write(shared, TOO_LARGE)
+    expect(inspect()).toMatchObject({ folder: folderOf(project), folderDoubt: 'unread-settings' })
+    write(join(project, '.claude/settings.local.json'), '{"autoMemoryDirectory":"~/mine"}')
+    expect(inspect()).toMatchObject({ folder: join(home, 'mine'), folderDoubt: null })
   })
 
   it('says so when that folder is out of reach', () => {
@@ -116,11 +140,17 @@ describe('whether Claude Code uses them', () => {
   })
 
   it('is unknown when a file that could decide can’t be read', () => {
-    write(join(project, '.claude/settings.json'), '{ broken')
+    write(join(project, '.claude/settings.json'), TOO_LARGE)
     expect(inspect().use).toBe('unknown')
     write(join(project, '.claude/settings.local.json'), '{"autoMemoryEnabled":false}')
     expect(inspect().use).toBe('off')
   })
+})
+
+it('passes over a settings file that isn’t valid, as Claude Code does', () => {
+  write(claudeConfig().settings, '{"autoMemoryEnabled":false,"autoMemoryDirectory":"~/mine"}')
+  write(join(project, '.claude/settings.json'), '{ broken')
+  expect(inspect()).toMatchObject({ use: 'off', folder: join(home, 'mine'), folderDoubt: null })
 })
 
 describe('the notes', () => {
@@ -143,6 +173,11 @@ describe('the notes', () => {
     expect(JSON.stringify(memory)).not.toContain('SECRET-TEXT')
   })
 
+  it('include those in folders of their own', () => {
+    const nested = write(join(folderOf(project), 'topics', 'api.md'), 'x')
+    expect(inspect()).toMatchObject({ index: null, notes: [{ path: nested, bytes: 1 }] })
+  })
+
   it('are none when Claude has written nothing', () => {
     expect(inspect()).toMatchObject({ access: 'missing', index: null, notes: [], isComplete: true })
   })
@@ -151,7 +186,11 @@ describe('the notes', () => {
     ['200 lines', 'x\n'.repeat(200), false],
     ['201 lines', 'x\n'.repeat(200) + 'x', true],
     ['25,000 characters', 'x'.repeat(25_000), false],
-    ['25,001 characters', 'x'.repeat(25_001), true]
+    ['25,001 characters', 'x'.repeat(25_001), true],
+    ['a comment that isn’t sent', `<!--\n${'c\n'.repeat(100)}-->\n${'x\n'.repeat(150)}`, false],
+    ['a comment inside a line, which is', `x <!-- ${'c'.repeat(25_000)} -->`, true],
+    ['a comment inside code, which is', `\`\`\`\n<!--\n${'c\n'.repeat(200)}-->\n\`\`\``, true],
+    ['a comment that never ends, which is', `<!--\n${'c\n'.repeat(201)}`, true]
   ])('are cut after a limit: %s', (_name, content, isCut) => {
     write(join(folderOf(project), 'MEMORY.md'), content)
     expect(inspect().index).toMatchObject({ isCut })

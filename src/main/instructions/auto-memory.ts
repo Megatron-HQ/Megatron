@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'path'
 import type { AutoMemory, AutoMemoryFile } from '../../shared/instructions'
 import { readSources, type SourceContent } from '../config/config-inspector'
 import { withoutFrontmatter } from '../ingest/claude-frontmatter'
-import { repositoryRootOf } from '../ingest/local-settings'
+import { sharedRepositoryPathOf } from '../ingest/local-settings'
 import {
   allowedStatSync,
   claudeConfig,
@@ -12,7 +12,9 @@ import {
   readAllowedFile
 } from '../permissions'
 import { CHARS_PER_TOKEN } from '../ingest/skill-parser'
+import { withoutCommentBlocks } from './comment-blocks'
 import { hasUnreadFolderAbove } from './load-rules'
+import { markdownFilesIn } from './locate'
 
 // Claude's own notes about a project: docs/instructions.md, Auto-memory. Call only once the user
 // has asked to see them.
@@ -23,7 +25,6 @@ const INDEX_FILE = 'MEMORY.md'
 const SENT_LINES = 200
 const SENT_CHARACTERS = 25_000
 const MAX_INDEX_BYTES = 4 * 1024 * 1024
-const MAX_NOTES = 1_000
 const MAX_FOLDER_NAME = 200
 
 // Claude Code's own suffix for a name it had to cut.
@@ -41,28 +42,57 @@ export function memoryFolderName(projectRoot: string): string {
     : `${name.slice(0, MAX_FOLDER_NAME)}-${suffixOf(projectRoot)}`
 }
 
-function chosenFolder(sources: readonly SourceContent[], home: string): string | null {
-  for (const { settings } of sources) {
-    const value = settings.autoMemoryDirectory
-    if (typeof value !== 'string') continue
-    if (value.startsWith('~/')) return join(home, value.slice(2))
-    if (isAbsolute(value)) return join(value)
+// A project's file decides before the user's. Claude Code passes over a file that isn't valid JSON,
+// but one that only Megatron couldn't read may hold the answer.
+function decide<Value>(
+  sources: readonly SourceContent[],
+  read: (settings: SourceContent['settings']) => Value | null
+): { value: Value | null; isCertain: boolean } {
+  for (const { settings, status } of sources) {
+    if (status !== 'read' && status !== 'missing' && status !== 'invalid')
+      return { value: null, isCertain: false }
+    const value = read(settings)
+    if (value !== null) return { value, isCertain: true }
   }
-  return null
+  return { value: null, isCertain: true }
 }
 
-// A file that couldn't be read leaves the answer open only when nothing above it decides.
-function stateOfUse(sources: readonly SourceContent[]): ShownAutoMemory['use'] {
-  for (const { settings, status } of sources) {
-    if (status !== 'read' && status !== 'missing') return 'unknown'
-    if (typeof settings.autoMemoryEnabled === 'boolean')
-      return settings.autoMemoryEnabled ? 'on' : 'off'
+function folderSetting(value: unknown, home: string): string | null {
+  if (typeof value !== 'string') return null
+  if (value.startsWith('~/')) return join(home, value.slice(2))
+  return isAbsolute(value) ? join(value) : null
+}
+
+function locateFolder(
+  projectPath: string,
+  sources: readonly SourceContent[],
+  home: string
+): Pick<ShownAutoMemory, 'folder' | 'folderDoubt'> {
+  const chosen = decide(sources, (settings) => folderSetting(settings.autoMemoryDirectory, home))
+  if (chosen.value !== null) return { folder: chosen.value, folderDoubt: null }
+  const repository = sharedRepositoryPathOf(projectPath)
+  const name = memoryFolderName(repository ?? projectPath)
+  const isRepositoryKnown = repository !== null || !hasUnreadFolderAbove(projectPath)
+  return {
+    folder: join(claudeConfig().projects, name, 'memory'),
+    folderDoubt: !chosen.isCertain
+      ? 'unread-settings'
+      : isRepositoryKnown
+        ? null
+        : 'repository-above'
   }
-  return 'on'
+}
+
+function stateOfUse(sources: readonly SourceContent[]): ShownAutoMemory['use'] {
+  const { value, isCertain } = decide(sources, ({ autoMemoryEnabled }) =>
+    typeof autoMemoryEnabled === 'boolean' ? autoMemoryEnabled : null
+  )
+  if (!isCertain) return 'unknown'
+  return value === false ? 'off' : 'on'
 }
 
 function sentPart(contents: string): { text: string; isCut: boolean } {
-  const text = withoutFrontmatter(contents).trim()
+  const text = withoutCommentBlocks(withoutFrontmatter(contents)).trim()
   const sent = text.split('\n').slice(0, SENT_LINES).join('\n').slice(0, SENT_CHARACTERS)
   return { text: sent, isCut: sent.length < text.length }
 }
@@ -75,49 +105,38 @@ function readIndex(file: AutoMemoryFile): ShownAutoMemory['index'] {
   return { ...file, estimatedTokens: Math.round(text.length / CHARS_PER_TOKEN), isCut }
 }
 
-function accessTo(folder: string): {
-  access: ShownAutoMemory['access']
-  names: string[]
-} {
-  if (!isPathAllowed(folder)) return { access: 'needs-access', names: [] }
-  const { status, entries, unapprovedTarget } = readAllowedDirectoryEntries(folder)
-  if (unapprovedTarget !== undefined) return { access: 'needs-access', names: [] }
-  if (status === 'ok') return { access: 'read', names: entries.map(({ name }) => name) }
-  return { access: status === 'missing' ? 'missing' : 'unreadable', names: [] }
+function accessTo(folder: string): ShownAutoMemory['access'] {
+  if (!isPathAllowed(folder)) return 'needs-access'
+  const { status, unapprovedTarget } = readAllowedDirectoryEntries(folder)
+  if (unapprovedTarget !== undefined) return 'needs-access'
+  if (status === 'ok') return 'read'
+  return status === 'missing' ? 'missing' : 'unreadable'
+}
+
+function fileAt(path: string): AutoMemoryFile | null {
+  const stats = allowedStatSync(path)
+  return stats?.isFile() ? { path, bytes: stats.size } : null
 }
 
 export function inspectAutoMemory(projectPath: string, home: string = homedir()): ShownAutoMemory {
   const { sources } = readSources(projectPath, claudeConfig().settings)
-  const repositoryRoot = repositoryRootOf(projectPath)
-  const chosen = chosenFolder(sources, home)
-  const folder =
-    chosen ??
-    join(claudeConfig().projects, memoryFolderName(repositoryRoot ?? projectPath), 'memory')
-
-  const { access, names } = accessTo(folder)
-  const noteNames = names.filter((name) => name.endsWith('.md') && name !== INDEX_FILE)
-  const fileAt = (name: string): AutoMemoryFile | null => {
-    const path = join(folder, name)
-    const stats = allowedStatSync(path)
-    return stats?.isFile() ? { path, bytes: stats.size } : null
-  }
-  const notes = noteNames
-    .slice(0, MAX_NOTES)
-    .map(fileAt)
-    .filter((file) => file !== null)
-  const index = names.includes(INDEX_FILE) ? fileAt(INDEX_FILE) : null
+  const { folder, folderDoubt } = locateFolder(projectPath, sources, home)
+  const access = accessTo(folder)
+  const listing = access === 'read' ? markdownFilesIn(folder) : { files: [], isComplete: true }
+  const files = listing.files.map(fileAt).filter((file) => file !== null)
+  const indexPath = join(folder, INDEX_FILE)
+  const index = files.find(({ path }) => path === indexPath)
   return {
     status: 'shown',
     folder,
-    isFolderCertain:
-      chosen !== null || repositoryRoot !== null || !hasUnreadFolderAbove(projectPath),
+    folderDoubt,
     use: stateOfUse(sources),
     access,
-    index: index && readIndex(index),
-    notes,
+    index: index ? readIndex(index) : null,
+    notes: files.filter((file) => file !== index),
     isComplete:
       (access === 'read' || access === 'missing') &&
-      notes.length === noteNames.length &&
-      (index !== null || !names.includes(INDEX_FILE))
+      listing.isComplete &&
+      files.length === listing.files.length
   }
 }

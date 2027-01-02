@@ -3,7 +3,12 @@ import { FILE_COLUMNS, FileText, PathCell } from '@/components/InstructionFilePa
 import { TextLink } from '@/components/TextLink'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { autoMemoryNotices, splitPath } from '@/lib/instructions-view'
+import {
+  autoMemoryNotices,
+  describeIndex,
+  describeNote,
+  displayPath
+} from '@/lib/instructions-view'
 import { useShowAutoMemory } from '@/lib/use-instructions'
 import { cn } from '@/lib/utils'
 import type { AutoMemory, AutoMemoryFile } from '../../../shared/instructions'
@@ -30,13 +35,15 @@ export function AutoMemorySection({
         <span className="min-w-0 truncate font-normal text-muted-foreground">
           Notes Claude writes for itself about this project.
         </span>
-        {/* One button for both, so it keeps the focus when its label changes. */}
+        {/* One button for both, and never `disabled`, so it keeps the focus. */}
         <Button
           type="button"
           variant="ghost"
           size="xs"
-          disabled={show.isPending}
-          onClick={() => show.mutate(!isShown)}
+          aria-disabled={show.isPending}
+          onClick={() => {
+            if (!show.isPending) show.mutate(!isShown)
+          }}
           className="-mr-2 ml-auto shrink-0"
         >
           {isShown ? 'Hide' : 'Show'}
@@ -76,10 +83,10 @@ function Notes({
   search: string
   onManageFolders: () => void
 }): React.JSX.Element {
-  const { folder, access, index, notes } = memory
+  const { folder, use, access, index, notes } = memory
   const wanted = search.trim().toLowerCase()
   const isWanted = ({ path }: AutoMemoryFile): boolean =>
-    splitPath(path)[1].toLowerCase().includes(wanted)
+    displayPath(path, folder).toLowerCase().includes(wanted)
   return (
     <>
       <div className="flex flex-col gap-1.5 border-b border-border px-4 py-3 text-[13px]">
@@ -104,30 +111,26 @@ function Notes({
         {index && isWanted(index) && (
           <NoteRow
             file={index}
+            folder={folder}
             project={project}
-            when={memory.use === 'off' ? 'Not sent' : 'Sent at the start'}
+            description={describeIndex(use, index.isCut)}
             size={
               index.estimatedTokens === null
                 ? null
                 : `${index.estimatedTokens.toLocaleString()} tokens`
             }
-            isCut={index.isCut}
-          >
-            {index.isCut
-              ? 'It’s too long: Claude Code sends only its first 200 lines or 25,000 characters, whichever comes first.'
-              : 'Claude Code sends this index so Claude knows which notes exist.'}
-          </NoteRow>
+            isCut={index.isCut && use === 'on'}
+          />
         )}
         {notes.filter(isWanted).map((note) => (
           <NoteRow
             key={note.path}
             file={note}
+            folder={folder}
             project={project}
-            when="When Claude needs it"
+            description={describeNote(use)}
             size={`${note.bytes.toLocaleString()} bytes`}
-          >
-            Claude opens this note when it looks useful. It isn’t sent at the start.
-          </NoteRow>
+          />
         ))}
       </ul>
     </>
@@ -136,28 +139,28 @@ function Notes({
 
 function NoteRow({
   file,
+  folder,
   project,
-  when,
+  description,
   size,
-  isCut = false,
-  children
+  isCut = false
 }: {
   file: AutoMemoryFile
+  folder: string
   project: string | null
-  when: string
+  description: { when: string; text: string }
   size: string | null
   isCut?: boolean
-  children: React.ReactNode
 }): React.JSX.Element {
   return (
     <DisclosureRow
       summary={
         <span className={cn('grid min-w-0 flex-1 items-center gap-4', FILE_COLUMNS)}>
-          <PathCell path={file.path} shownPath={splitPath(file.path)[1]} />
+          <PathCell path={file.path} shownPath={displayPath(file.path, folder)} />
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-xs text-muted-foreground">
               <span className="sr-only">, </span>
-              {when}
+              {description.when}
             </span>
             {isCut && (
               <Badge
@@ -176,7 +179,7 @@ function NoteRow({
         </span>
       }
     >
-      <p>{children}</p>
+      <p>{description.text}</p>
       <div className="flex min-w-0 items-center justify-between gap-3">
         <span
           className="min-w-0 truncate font-mono text-[11px] text-muted-foreground select-text"

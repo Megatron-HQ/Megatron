@@ -305,7 +305,7 @@ const note = (name, bytes) => ({ path: [MEMORY, name].join(WINDOWS ? '\\' : '/')
 const autoMemory = (overrides) => ({
   status: 'shown',
   folder: MEMORY,
-  isFolderCertain: true,
+  folderDoubt: null,
   use: 'on',
   access: 'read',
   index: { ...note('MEMORY.md', 31_200), estimatedTokens: 8333, isCut: true },
@@ -347,7 +347,7 @@ function instructionsFixture(projectPath, mode) {
         unreadAbove: HOME,
         isComplete: false,
         autoMemory: autoMemory({
-          isFolderCertain: false,
+          folderDoubt: 'repository-above',
           use: 'off',
           access: 'needs-access',
           index: null,
