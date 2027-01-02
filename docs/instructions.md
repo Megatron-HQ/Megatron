@@ -108,11 +108,11 @@ Measured the same way, 2027-01-02. Claude keeps notes about a project for itself
   project's file wins over the user's. The folder must be a full path or start with `~/`. A settings file with
   broken JSON is passed over.
 - **Only `MEMORY.md` is sent,** up to 200 lines or 25,000 characters. Its settings block and any comment
-  that starts a line are taken out before counting. A comment inside a sentence or code is sent. Its `@path`s are not imports. Claude opens the other notes when it needs them.
+  that starts a line are taken out before counting. A comment inside a sentence, a list or code is sent. Its `@path`s are not imports. Claude opens the other notes when it needs them.
 
 **Megatron doesn't look until the user chooses Show,** because the notes can be personal. The choice is
 one switch for all projects, off by default, kept in `preferences.json` as `showsAutoMemory`. While it is off
-the folder isn't even listed. Once on, main reads `MEMORY.md` for its size and lists the others. Text is
+the folder isn't even listed. Once on, main reads `MEMORY.md` for its size and lists up to 500 others, without hidden folders or installed packages. Text is
 read only when a note is opened, and never stored.
 
 ## Not seen

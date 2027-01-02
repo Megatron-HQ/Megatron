@@ -129,6 +129,12 @@ describe('where a project’s notes are', () => {
     expect(inspect()).toMatchObject({ folder: join(home, 'mine'), folderDoubt: null })
   })
 
+  it('uses the folder a lower file names, with that doubt', () => {
+    write(join(project, '.claude/settings.json'), TOO_LARGE)
+    write(claudeConfig().settings, '{"autoMemoryDirectory":"~/mine"}')
+    expect(inspect()).toMatchObject({ folder: join(home, 'mine'), folderDoubt: 'unread-settings' })
+  })
+
   it('says so when that folder is out of reach', () => {
     resetGrantedPaths()
     grantPath(project)
@@ -185,6 +191,38 @@ describe('the notes', () => {
   it('include those in folders of their own', () => {
     const nested = write(join(folderOf(project), 'topics', 'api.md'), 'x')
     expect(inspect()).toMatchObject({ index: null, notes: [{ path: nested, bytes: 1 }] })
+  })
+
+  it('always include the index, however many others there are', () => {
+    const folder = folderOf(project)
+    const index = write(join(folder, 'MEMORY.md'), 'x')
+    for (let note = 0; note < 510; note++) write(join(folder, `1-${note}.md`), 'x')
+    const memory = inspect()
+    expect(memory).toMatchObject({ index: { path: index }, isComplete: false })
+    expect(memory.notes.length).toBe(500)
+  })
+
+  it('leave out packages and hidden folders, for a folder that holds more than notes', () => {
+    const folder = folderOf(project)
+    const note = write(join(folder, 'build', 'a.md'), 'x')
+    write(join(folder, 'node_modules', 'pkg', 'README.md'), 'x')
+    write(join(folder, '.git', 'b.md'), 'x')
+    expect(inspect()).toMatchObject({ notes: [{ path: note }], isComplete: true })
+  })
+
+  it('are incomplete when the index is there but can’t be opened', () => {
+    const folder = folderOf(project)
+    mkdirSync(folder, { recursive: true })
+    symlinkSync(join(root, 'gone'), join(folder, 'MEMORY.md'), 'junction')
+    expect(inspect()).toMatchObject({ index: null, isComplete: false })
+  })
+
+  it('stop at a limit of folders', () => {
+    const folder = folderOf(project)
+    for (let index = 0; index < 60; index++) write(join(folder, `${index}`, 'a.md'), 'x')
+    const memory = inspect()
+    expect(memory.isComplete).toBe(false)
+    expect(memory.notes.length).toBeLessThan(51)
   })
 
   it('are none when Claude has written nothing', () => {
