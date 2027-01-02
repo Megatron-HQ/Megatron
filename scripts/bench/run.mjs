@@ -41,6 +41,7 @@ const MODULES = [
   'db/schema',
   'db/stale-skills',
   'db/usage-archive',
+  'db/usage-report',
   'ingest/git-repos',
   'ingest/project-discovery',
   'ingest/scan-all',

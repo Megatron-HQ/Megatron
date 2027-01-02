@@ -4,6 +4,12 @@ import { IPC_CHANNELS, type PluginActionInput, type PluginRow } from '../shared/
 
 const ABS = process.platform === 'win32' ? 'C:\\repo' : '/repo'
 
+const REPORT = {
+  period: { kind: 'month', from: '2026-11-01', to: '2026-11-30' },
+  groupBy: 'project',
+  project: null
+}
+
 describe('renderer trust boundary', () => {
   it('accepts project linking by IDs and rejects renderer-supplied paths or incomplete requests', () => {
     expect(() =>
@@ -76,7 +82,9 @@ describe('renderer trust boundary', () => {
 
   it.each([
     [IPC_CHANNELS.usageCalendar, [2026]],
-    [IPC_CHANNELS.usageDay, ['2024-02-29']]
+    [IPC_CHANNELS.usageDay, ['2024-02-29']],
+    [IPC_CHANNELS.usageReport, [REPORT]],
+    [IPC_CHANNELS.usageReport, [{ ...REPORT, groupBy: 'effort', project: 'C:\\work\\app' }]]
   ])('accepts valid calendar requests for %s', (channel, args) => {
     expect(() => security.validateIpcArguments(channel, args)).not.toThrow()
   })
@@ -411,6 +419,16 @@ describe('renderer trust boundary', () => {
     [IPC_CHANNELS.usageDay, ['2026-02-30']],
     [IPC_CHANNELS.usageDay, ['2026-2-3']],
     [IPC_CHANNELS.usageDay, ['../../preferences.json']],
+    [IPC_CHANNELS.usageReport, []],
+    [IPC_CHANNELS.usageReport, [REPORT, 'extra']],
+    [IPC_CHANNELS.usageReport, [{ ...REPORT, groupBy: 'session' }]],
+    [IPC_CHANNELS.usageReport, [{ ...REPORT, project: 4 }]],
+    [IPC_CHANNELS.usageReport, [{ ...REPORT, project: 'a'.repeat(5000) }]],
+    [IPC_CHANNELS.usageReport, [{ ...REPORT, sql: '' }]],
+    [
+      IPC_CHANNELS.usageReport,
+      [{ ...REPORT, period: { kind: 'custom', from: '2026-02-30', to: '2026-03-01' } }]
+    ],
     [IPC_CHANNELS.openSkill, [-1]],
     [IPC_CHANNELS.openSkill, ['1']],
     [IPC_CHANNELS.setTheme, ['purple']],

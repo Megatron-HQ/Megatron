@@ -38,6 +38,7 @@ const [
   { getMcpUsageStats },
   { getAgentRunDetail, listAgentActivity },
   { listProjectActivity },
+  { getUsageReport },
   { getProjectUsageCalendar, getUsageOverviewData, usageSessionPaths },
   { createProjectIdentity },
   { PROJECT_DISCOVERY_LIMITS, discoverProjects },
@@ -59,6 +60,7 @@ const [
     'mcp-usage',
     'agent-activity',
     'project-activity',
+    'usage-report',
     'usage-projects',
     'project-identity',
     'project-discovery',
@@ -282,6 +284,13 @@ function addAgentThatRan(index, identity) {
   return agent.key
 }
 
+// The longest preset. The year before is read too, for the comparison.
+function yearReport(groupBy) {
+  const year = NOW.getFullYear()
+  const period = { kind: 'year', from: `${year}-01-01`, to: `${year}-12-31` }
+  return { period, groupBy, project: null }
+}
+
 // What each request the window makes costs the main process, which can do nothing else meanwhile, and
 // two parts of the scan worker's job that are worth a row of their own.
 async function measureQueries(folders, profile, { withDiscovery }) {
@@ -300,6 +309,8 @@ async function measureQueries(folders, profile, { withDiscovery }) {
     },
     usageOverview: () => getUsageOverviewData(index, archive, identity, NOW),
     usageCalendar: () => getProjectUsageCalendar(archive, NOW.getUTCFullYear(), identity, NOW),
+    usageReport: () => getUsageReport(index, identity, yearReport('project'), NOW),
+    effortReport: () => getUsageReport(index, identity, yearReport('effort'), NOW),
     usageMcp: () => getMcpUsageStats(index, identity, NOW),
     agentActivity: () => listAgentActivity(index, identity),
     projectActivity: () => listProjectActivity(index, archive, identity, NOW),

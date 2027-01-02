@@ -1034,9 +1034,9 @@ interface ModelTurnRow {
   invoked_at: string
 }
 
-const EFFORT_ORDER = ['max', 'xhigh', 'high', 'medium', 'low', 'not_recorded'] as const
+export const EFFORT_ORDER = ['max', 'xhigh', 'high', 'medium', 'low', 'not_recorded'] as const
 
-const effortBucket = (effort: string | null): EffortBucket =>
+export const effortBucket = (effort: string | null): EffortBucket =>
   EFFORT_ORDER.find((known) => known === effort) ?? 'not_recorded'
 
 function reduceModelStatsWindow(

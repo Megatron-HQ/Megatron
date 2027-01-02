@@ -103,6 +103,9 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
         (value as number) >= 1970 &&
         (value as number) <= 9999
       break
+    case IPC_CHANNELS.usageReport:
+      valid = args.length === 1 && isUsageReportRequest(value)
+      break
     case IPC_CHANNELS.usageDay: {
       const date =
         typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -268,6 +271,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
   }
   if (!valid) throw new Error('Invalid application request')
 }
+import { isUsageReportRequest } from '../shared/usage-report'
 import { isAbsolute, resolve } from 'path'
 import { HEALTH_FINDING_ID, HEALTH_SNOOZE_DAYS } from '../shared/health'
 import {

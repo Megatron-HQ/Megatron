@@ -58,6 +58,7 @@ export const IPC_CHANNELS = {
   usageOverview: 'usage:overview',
   usageCalendar: 'usage:calendar',
   usageDay: 'usage:day',
+  usageReport: 'usage:report',
   usageProjects: 'usage:projects',
   usageLinkProjects: 'usage:projects:link',
   usageUnlinkProject: 'usage:projects:unlink',

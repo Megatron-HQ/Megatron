@@ -14,6 +14,7 @@ import {
   type ProjectIdentity,
   type ProjectIdentitySnapshot
 } from '../shared/project-identity'
+import type { UsageReport, UsageReportRequest } from '../shared/usage-report'
 import { createCommandLookup, type CommandLookup } from './command-lookup'
 import { getAgentRunDetail, listAgentActivity } from './db/agent-activity'
 import { listAgents } from './db/agents'
@@ -23,6 +24,7 @@ import { getMcpUsageStats } from './db/mcp-usage'
 import { listProjectActivity } from './db/project-activity'
 import { getContextBudget, listLintFindings, listSkills } from './db/queries'
 import { findStaleSkillIds } from './db/stale-skills'
+import { getUsageReport } from './db/usage-report'
 import { executableStatusSync } from './permissions'
 import { getProjectUsageCalendar, getProjectUsageDay, getUsageOverviewData } from './usage-projects'
 
@@ -59,6 +61,10 @@ interface UsageReadShapes {
   day: {
     request: { date: string; identity: ProjectIdentitySnapshot }
     result: ReturnType<typeof getProjectUsageDay>
+  }
+  report: {
+    request: { report: UsageReportRequest; identity: ProjectIdentitySnapshot }
+    result: UsageReport
   }
   'mcp-usage': {
     request: { identity: ProjectIdentitySnapshot }
@@ -153,6 +159,8 @@ export function createUsageAnswers(
         return getProjectUsageCalendar(archive(), request.year, identityOf(request.identity), now)
       case 'day':
         return getProjectUsageDay(archive(), request.date, identityOf(request.identity), now)
+      case 'report':
+        return getUsageReport(index, identityOf(request.identity), request.report, now)
       case 'mcp-usage':
         return getMcpUsageStats(index, identityOf(request.identity), now)
       case 'agent-activity':

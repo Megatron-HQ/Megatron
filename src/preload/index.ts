@@ -7,6 +7,7 @@ import type { InstructionText, InstructionsInspection } from '../shared/instruct
 import type { HealthReport, HealthSnoozeDays } from '../shared/health'
 import type { SupportReportSave } from '../shared/support-report'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
+import type { UsageReport, UsageReportRequest } from '../shared/usage-report'
 import type { WhatsNewAnchorId, WhatsNewInitialState } from '../shared/whats-new'
 import {
   IPC_CHANNELS,
@@ -141,6 +142,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.usageCalendar, year),
   getUsageDay: (date: string): Promise<UsageDayDetails> =>
     ipcRenderer.invoke(IPC_CHANNELS.usageDay, date),
+  getUsageReport: (request: UsageReportRequest): Promise<UsageReport> =>
+    ipcRenderer.invoke(IPC_CHANNELS.usageReport, request),
   getUsageSkillInvocations: (input: SkillInvocationSliceInput): Promise<SkillInvocationRecord[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.usageSkillInvocations, input),
   getUsageMcp: (): Promise<McpUsageStats> => ipcRenderer.invoke(IPC_CHANNELS.usageMcp),

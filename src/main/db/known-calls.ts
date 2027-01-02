@@ -172,11 +172,11 @@ export function knownAgentResponsesSql(db: Database.Database): string {
 }
 
 const INDEX_RESPONSES = `
-  SELECT tu.model, tu.effort, tu.output_tokens, tu.invoked_at FROM turn_usage tu`
+  SELECT tu.session_id, tu.model, tu.effort, tu.output_tokens, tu.invoked_at FROM turn_usage tu`
 
 // The archive keeps the largest token counts it saw, and a response's first model and time.
 const ARCHIVED_RESPONSES = `
-  SELECT a.model, COALESCE(tu.effort, same.effort, f.effort) AS effort,
+  SELECT a.session_id, a.model, COALESCE(tu.effort, same.effort, f.effort) AS effort,
     MAX(a.output_tokens, COALESCE(tu.output_tokens, same.output_tokens, 0)) AS output_tokens,
     a.invoked_at
   FROM ${ARCHIVE_SCHEMA}.history_turns a
@@ -186,7 +186,7 @@ const ARCHIVED_RESPONSES = `
     AND NOT EXISTS (SELECT 1 FROM ${ARCHIVE_SCHEMA}.history_turns k
                     WHERE k.logical_turn_key = same.logical_turn_key)`
 
-// A parenthesized subquery with model, effort (NULL when not recorded), output_tokens and
+// A parenthesized subquery with session_id, model, effort (NULL when not recorded), output_tokens and
 // invoked_at: every model response Megatron knows of, once. The archive may hold one under another
 // key, matched by its record id.
 export function knownResponsesSql(db: Database.Database): string {

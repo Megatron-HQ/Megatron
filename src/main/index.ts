@@ -63,6 +63,7 @@ import { deleteUnreadableAgents, isAgentFile, listAgents } from './db/agents'
 import { readIndexCounts } from './db/index-counts'
 import { expectedConfigDirectory } from './config-root'
 import { usageProjectCatalog, usageSessionPaths, readClaudeAppChats } from './usage-projects'
+import type { UsageReportRequest } from '../shared/usage-report'
 import type { HealthSnoozeDays } from '../shared/health'
 import type { UsageProjectCatalog } from '../shared/usage-projects'
 import { createProjectIdentity } from './project-identity'
@@ -1261,6 +1262,9 @@ app.whenReady().then(() => {
   )
   secureIpc.handle(IPC_CHANNELS.usageDay, (_event, date: string) =>
     readUsage({ read: 'day', date, identity: projectIdentity.snapshot() })
+  )
+  secureIpc.handle(IPC_CHANNELS.usageReport, (_event, report: UsageReportRequest) =>
+    readUsage({ read: 'report', report, identity: projectIdentity.snapshot() })
   )
   secureIpc.handle(IPC_CHANNELS.usageHistoryStatus, () => usageHistory.status())
   secureIpc.handle(IPC_CHANNELS.backUpUsageHistory, (event) =>
