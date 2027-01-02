@@ -3,19 +3,20 @@ import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfigRoot, grantPath, resetGrantedPaths, setClaudeConfig } from '../permissions'
-import { inspectProjectInstructions, readInstruction, revealableInstruction } from './listed-file'
+import { createInstructionFiles, type InstructionFiles } from './listed-file'
 
 let root: string
-let home: string
 let project: string
+let files: InstructionFiles
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'megatron-listed-')))
-  home = join(root, 'home')
+  const home = join(root, 'home')
   project = join(root, 'repo')
   mkdirSync(project)
   setClaudeConfig(defaultConfigRoot(home))
   grantPath(project)
+  files = createInstructionFiles({ home })
 })
 
 afterEach(() => {
@@ -33,32 +34,49 @@ function write(path: string, content: string | Buffer = 'Use tabs.'): string {
 
 it('lists files below the project too', async () => {
   const nested = write('repo/web/CLAUDE.md')
-  const inspection = await inspectProjectInstructions(project, { home })
+  const inspection = await files.inspect(project)
   expect(inspection).toMatchObject({ ok: true, report: { files: [{ path: nested }] } })
 })
 
 describe('opening one file', () => {
   it('gives its whole text, settings block included', async () => {
     const rule = write('repo/.claude/rules/r.md', '---\npaths: src/**\n---\nUse tabs.')
-    expect(await readInstruction(project, rule, { home })).toEqual({
+    await files.inspect(project)
+    expect(files.read(project, rule)).toEqual({
       status: 'read',
       text: '---\npaths: src/**\n---\nUse tabs.'
     })
-    expect(await revealableInstruction(project, rule, { home })).toBe(rule)
+    expect(files.revealable(project, rule)).toBe(rule)
   })
 
-  it('refuses a readable file that the project’s list doesn’t hold', async () => {
-    write('repo/CLAUDE.md')
+  it('refuses a readable file that the project’s last list didn’t hold', async () => {
+    const shared = write('repo/CLAUDE.md')
     const other = write('repo/.env', 'TOKEN=1')
-    expect(await readInstruction(project, other, { home })).toEqual({ status: 'missing' })
-    expect(await revealableInstruction(project, other, { home })).toBeNull()
+    expect(files.read(project, shared)).toEqual({ status: 'missing' })
+    await files.inspect(project)
+    expect(files.read(project, shared).status).toBe('read')
+    expect(files.read(null, shared)).toEqual({ status: 'missing' })
+    expect(files.read(project, other)).toEqual({ status: 'missing' })
+    expect(files.revealable(project, other)).toBeNull()
+  })
+
+  it('stops once the folder’s access is taken away', async () => {
+    const shared = write('repo/CLAUDE.md')
+    await files.inspect(project)
+    resetGrantedPaths()
+    expect(files.read(project, shared).status).not.toBe('read')
+    expect(files.revealable(project, shared)).toBeNull()
+    await files.inspect(project)
+    grantPath(project)
+    expect(files.read(project, shared)).toEqual({ status: 'missing' })
   })
 
   it('never opens a listed import from a folder Megatron may not read', async () => {
     write('repo/CLAUDE.md', '@../secret.md')
     const secret = write('secret.md', 'token')
-    expect(await readInstruction(project, secret, { home })).toEqual({ status: 'unreadable' })
-    expect(await revealableInstruction(project, secret, { home })).toBeNull()
+    await files.inspect(project)
+    expect(files.read(project, secret)).toEqual({ status: 'unreadable' })
+    expect(files.revealable(project, secret)).toBeNull()
   })
 
   it.each([
@@ -66,6 +84,7 @@ describe('opening one file', () => {
     ['unreadable', Buffer.from([0x61, 0, 0x62])]
   ])('says a file is %s', async (status, content) => {
     const file = write('repo/CLAUDE.md', content)
-    expect(await readInstruction(project, file, { home })).toEqual({ status })
+    await files.inspect(project)
+    expect(files.read(project, file)).toEqual({ status })
   })
 })

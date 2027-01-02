@@ -51,6 +51,8 @@ describe('the path shown', () => {
     ['C:\\Work\\App\\.claude\\rules\\a.md', 'c:\\work\\app', '.claude/rules/a.md'],
     ['/work/app/CLAUDE.md', '/work/app', 'CLAUDE.md'],
     ['/work/CLAUDE.md', '/work/app', '/work/CLAUDE.md'],
+    ['/CLAUDE.md', '/', 'CLAUDE.md'],
+    ['C:\\İş\\app\\CLAUDE.md', 'C:\\İş\\app\\', 'CLAUDE.md'],
     ['/home/.claude/CLAUDE.md', null, '/home/.claude/CLAUDE.md']
   ])('of %s in %s is %s', (path, project, expected) => {
     expect(displayPath(path, project)).toBe(expected)

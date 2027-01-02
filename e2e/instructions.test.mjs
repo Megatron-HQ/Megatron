@@ -70,9 +70,15 @@ e2eTest(
       'It imports @docs/gone.md, but there is no such file. Claude Code skips it without saying so.'
     ).waitFor()
 
+    await later.getByRole('button', { name: /^\.claude.*api\.md/ }).click()
+    await window
+      .getByRole('region', { name: 'Text of .claude/rules/api.md' })
+      .filter({ hasText: /paths: src\/\*\*.*Validate input\./s })
+      .waitFor()
+
     const search = window.getByRole('searchbox', { name: 'Search instruction files' })
     await search.fill('rules')
-    await later.getByRole('button', { name: /api\.md/ }).waitFor()
+    await later.getByRole('button', { name: /^\.claude.*api\.md/ }).waitFor()
     assert.equal(await start.count(), 0)
     await search.fill('')
 

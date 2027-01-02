@@ -20,11 +20,13 @@ import {
   splitPath,
   type InstructionSection
 } from '@/lib/instructions-view'
+import { isMarkdownFile, splitFrontmatter } from '@/lib/markdown'
 import { useInstructionText } from '@/lib/use-instructions'
 import { cn } from '@/lib/utils'
 import type { InstructionFile, InstructionsReport } from '../../../shared/instructions'
 
 const FILE_COLUMNS = 'grid-cols-[minmax(0,6fr)_minmax(0,5fr)_3.5rem_5.5rem]'
+const PLAIN_TEXT = 'font-mono text-xs break-words whitespace-pre-wrap select-text'
 
 export function InstructionsPanel({
   report,
@@ -281,7 +283,32 @@ function FileText({ project, path }: { project: string | null; path: string }): 
       tabIndex={0}
       className="max-h-96 max-w-[820px] overflow-y-auto rounded-md border border-border px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <MarkdownView content={data.text} currentPath="" files={[]} onSelectFile={() => undefined} />
+      {isMarkdownFile(path) ? (
+        <MarkdownText text={data.text} />
+      ) : (
+        <pre className={PLAIN_TEXT}>{data.text}</pre>
+      )}
     </div>
+  )
+}
+
+// The settings block stays visible: a rule's `paths` decides when it loads.
+function MarkdownText({ text }: { text: string }): React.JSX.Element {
+  const { frontmatter, body } = splitFrontmatter(text)
+  return (
+    <>
+      {frontmatter !== null && (
+        <pre className={cn(PLAIN_TEXT, 'mb-3 text-muted-foreground')}>
+          {`---\n${frontmatter}\n---`}
+        </pre>
+      )}
+      {/* MarkdownView would take a second leading `---` for settings too. */}
+      <MarkdownView
+        content={`\n${body}`}
+        currentPath=""
+        files={[]}
+        onSelectFile={() => undefined}
+      />
+    </>
   )
 }

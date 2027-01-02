@@ -71,7 +71,8 @@ report then says it is incomplete.
 - **An import outside the starting folder waits for approval,** kept in `.claude.json` under the project
   as `hasClaudeMdExternalIncludesApproved`. In a git repository the key is its root, or the main checkout
   for a worktree, and an approval under a subfolder does nothing. Outside one it is the starting folder
-  itself. An import in the user's own files needs none.
+  itself. An import in the user's own files needs none. Claude Code asks once per project and not again after
+  a refusal (its docs).
 
 ## Leaving files out
 
@@ -89,7 +90,7 @@ tell.
   reaches them, and says why for each.
 - **Sizes are estimates** from the file's length, never a measurement. `/context` measures them.
 - **Opening a file reads it again,** up to 256 KiB, and shows it as Markdown that loads nothing and runs
-  nothing. The window can ask only for a file in that project's list at that moment. No text is stored.
+  nothing. The window can ask only for a file in that project's last list, and access is checked again. No text is stored.
 - **It reports only what is certain:** a missing import, identical text, a pattern that matches nothing, a
   very long file. Whether two files contradict each other is a judgement it doesn't make.
 

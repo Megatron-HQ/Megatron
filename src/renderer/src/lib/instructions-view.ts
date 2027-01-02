@@ -5,7 +5,7 @@ import type {
   InstructionProblem,
   InstructionText
 } from '../../../shared/instructions'
-import { isWithinProjectPath, normalizeProjectPath } from '../../../shared/project-path'
+import { isWithinProjectPath } from '../../../shared/project-path'
 import type { ReadStatus } from '../../../shared/resource'
 import { SOURCE_STATUS } from './config-view'
 
@@ -58,7 +58,9 @@ const withForwardSlashes = (path: string): string => path.replaceAll('\\', '/')
 // Below the project a file goes by its place in it, elsewhere by its full path.
 export function displayPath(path: string, projectPath: string | null): string {
   if (projectPath === null || !isWithinProjectPath(path, projectPath)) return path
-  return withForwardSlashes(path).slice(normalizeProjectPath(projectPath).length + 1) || '.'
+  // Not measured on the normalized path: lowercasing can change a name's length.
+  const folder = withForwardSlashes(projectPath).replace(/\/+$/, '')
+  return withForwardSlashes(path).slice(folder.length + 1) || '.'
 }
 
 // A row cuts the folder short before the file's name.
@@ -86,7 +88,7 @@ const NEVER_REASONS: Record<Extract<InstructionLoad, { when: 'never' }>['reason'
   'claude-md-first': 'Claude Code reads AGENTS.md only where no CLAUDE.md loads.',
   'agents-md-off': 'Your settings tell Claude Code not to read AGENTS.md.',
   'needs-approval':
-    'It’s outside the project, and Claude Code hasn’t been allowed to import from there. Claude Code asks the next time you start it in this project.'
+    'It’s outside the project, and Claude Code isn’t allowed to import from there. Claude Code asks about this once in each project, and leaves such files out if you decline.'
 }
 
 const UNREAD_REASONS: Partial<Record<ReadStatus, string>> = {

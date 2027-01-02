@@ -6,41 +6,40 @@ import type { InstructionHost } from './locate'
 
 const MAX_PREVIEW_BYTES = 256 * 1024
 
-export async function inspectProjectInstructions(
-  projectPath: string | null,
-  host: Partial<InstructionHost> = {}
-): Promise<InstructionsInspection> {
-  const below = await findInstructionFoldersBelow(projectPath)
-  return inspectInstructions(projectPath, { ...host, below })
+export interface InstructionFiles {
+  inspect: (projectPath: string | null) => Promise<InstructionsInspection>
+  read: (projectPath: string | null, path: string) => InstructionText
+  revealable: (projectPath: string | null, path: string) => string | null
 }
 
-// The window names the file, so it must be one the project's own list holds at that moment.
-async function isListed(
-  projectPath: string | null,
-  path: string,
-  host: Partial<InstructionHost>
-): Promise<boolean> {
-  const inspection = await inspectProjectInstructions(projectPath, host)
-  return inspection.ok && inspection.report.files.some((file) => file.path === path)
-}
+// The window names the file to open, so it must be one the project's last list held. Searching again
+// for each would be slow in a large repository, and could run out of time before finding it. Access
+// is still checked on every read.
+export function createInstructionFiles(host: Partial<InstructionHost> = {}): InstructionFiles {
+  const listedPaths = new Map<string | null, ReadonlySet<string>>()
+  const isListed = (projectPath: string | null, path: string): boolean =>
+    listedPaths.get(projectPath)?.has(path) ?? false
 
-export async function readInstruction(
-  projectPath: string | null,
-  path: string,
-  host: Partial<InstructionHost> = {}
-): Promise<InstructionText> {
-  if (!(await isListed(projectPath, path, host))) return { status: 'missing' }
-  const { status, contents } = readAllowedFile(path, MAX_PREVIEW_BYTES)
-  if (status === 'missing') return { status: 'missing' }
-  if (status === 'too_large') return { status: 'too-large' }
-  if (contents === null || contents.includes(0)) return { status: 'unreadable' }
-  return { status: 'read', text: contents.toString('utf8').replace(/^\uFEFF/, '') }
-}
+  return {
+    async inspect(projectPath) {
+      const below = await findInstructionFoldersBelow(projectPath)
+      const inspection = inspectInstructions(projectPath, { ...host, below })
+      if (inspection.ok)
+        listedPaths.set(projectPath, new Set(inspection.report.files.map(({ path }) => path)))
+      else listedPaths.delete(projectPath)
+      return inspection
+    },
 
-export async function revealableInstruction(
-  projectPath: string | null,
-  path: string,
-  host: Partial<InstructionHost> = {}
-): Promise<string | null> {
-  return allowedStatSync(path) !== null && (await isListed(projectPath, path, host)) ? path : null
+    read(projectPath, path) {
+      if (!isListed(projectPath, path)) return { status: 'missing' }
+      const { status, contents } = readAllowedFile(path, MAX_PREVIEW_BYTES)
+      if (status === 'missing') return { status: 'missing' }
+      if (status === 'too_large') return { status: 'too-large' }
+      if (contents === null || contents.includes(0)) return { status: 'unreadable' }
+      return { status: 'read', text: contents.toString('utf8').replace(/^\uFEFF/, '') }
+    },
+
+    revealable: (projectPath, path) =>
+      isListed(projectPath, path) && allowedStatSync(path) !== null ? path : null
+  }
 }
