@@ -155,6 +155,7 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 - **An empty list is never left to speak for itself.** A line says that the project has nothing of its own only when everything was read; otherwise it says what Megatron couldn't read.
 - **Off in this project** (`Power` dormant) marks a plugin the user has on that this project's settings turn off, and everything that plugin brings. Disabled means off for the user too; Unknown (`CircleHelp`) means a settings file couldn't be read.
 - Back from a resource returns to the project and to the row that opened it. Nothing here changes a project: Add folder and Hide are the same as everywhere else.
+- **See usage for this project** opens Activity for the same project and period. The table keeps prompts, tokens and estimated API-equivalent cost together by hour or local day. A dash means no figure was recorded. Back returns to the link with the selected period. All projects or a sidebar choice returns to ordinary Usage.
 
 ### Agents section
 
