@@ -141,7 +141,7 @@ function ownerLookup({ locations }: UsageProjectCatalog): OwnerLookup {
 // looked up as the folder itself.
 const SETTINGS_PLACE = /^(.+)\/(?:\.claude(?:\/.*)?|\.mcp\.json)$/
 
-function isReadFully(
+export function isReadFully(
   { id, path, state, worktrees }: WorkspaceProject,
   catalog: UsageProjectCatalog,
   gaps: HealthGaps

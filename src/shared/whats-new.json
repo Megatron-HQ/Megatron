@@ -1,4 +1,25 @@
 {
+  "next": {
+    "title": "A page for every project",
+    "highlights": [
+      {
+        "title": "Everything about one project",
+        "body": "Projects shows what each project has, what comes from your own setup, what needs fixing, and how much you used Claude Code there.",
+        "action": {
+          "kind": "section",
+          "section": "projects"
+        }
+      },
+      {
+        "title": "See which folders are out of reach",
+        "body": "The list says which projects need access, which folders are gone, and which ones you hid. Their past usage stays.",
+        "action": {
+          "kind": "section",
+          "section": "projects"
+        }
+      }
+    ]
+  },
   "0.12.0": {
     "title": "Meet your agents",
     "highlights": [

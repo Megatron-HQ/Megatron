@@ -795,6 +795,21 @@ function whatWasMissed({ scan, unavailableFolder, scanRunning }: HealthInput): H
     : { everywhere, files: [...files], folders: [...folders] }
 }
 
+// A failed lint or a hook that wasn't read hides problems of a project whose lists are complete.
+function whereProblemsCanHide({ scan, hooks }: HealthInput, gaps: HealthGaps): HealthGaps {
+  const lint = scan.find(({ source }) => source.name === 'runLinter')
+  const unreadProjects = (hooks?.incompleteIn ?? []).filter((project) => project !== null)
+  const folders = [...new Set([...gaps.folders, ...unreadProjects])]
+  const everywhere =
+    gaps.everywhere ||
+    lint === undefined ||
+    !wasReadFully(lint) ||
+    hooks === null ||
+    hooks.incompleteIn.includes(null) ||
+    folders.length > MAX_UNREAD_FOLDERS
+  return everywhere ? { everywhere, files: [], folders: [] } : { ...gaps, folders }
+}
+
 function inOrder(first: ObservedFinding, second: ObservedFinding): number {
   const ruleRank = ({ ruleId }: ObservedFinding): number => {
     const rank = RULE_ORDER.indexOf(ruleId)
@@ -834,10 +849,12 @@ export function buildHealth(input: HealthInput): {
   omittedFindings: number
   sources: HealthSource[]
   gaps: HealthGaps
+  problemGaps: HealthGaps
   // Whether a finding of this rule that isn't listed is really gone, or was only not looked for.
   isSettled: (ruleId: string) => boolean
 } {
   const checked = whatWasChecked(input)
+  const gaps = whatWasMissed(input)
   const findings = toFindings([
     ...scanObservations(input),
     ...skillObservations(input, checked),
@@ -852,7 +869,8 @@ export function buildHealth(input: HealthInput): {
     findings: findings.slice(0, MAX_FINDINGS),
     omittedFindings: Math.max(0, findings.length - MAX_FINDINGS),
     sources: checked.sources,
-    gaps: whatWasMissed(input),
+    gaps,
+    problemGaps: whereProblemsCanHide(input, gaps),
     isSettled: (ruleId) =>
       !input.scanRunning && findings.length <= MAX_FINDINGS && isRuleSettled(ruleId, input, checked)
   }

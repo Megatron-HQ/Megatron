@@ -307,7 +307,7 @@ function reconcileProjectIdentity(): void {
 // Chat titles decorate this IPC result only; the owner persists locations alone.
 function usageProjectCatalogWithChats(): UsageProjectCatalog {
   return usageProjectCatalog(
-    { ...projectIdentity.snapshot(), locations: projectIdentity.locations() },
+    { ...projectIdentity.snapshot(), locations: projectIdentity.scannedLocations() },
     readClaudeAppChats(getDb(), getUsageArchive())
   )
 }

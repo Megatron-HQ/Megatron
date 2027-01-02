@@ -7,6 +7,7 @@ import { contextBaselineFixture } from './context-baseline-fixture.mjs'
 import { configFixture } from './config-fixture.mjs'
 import { healthFixture } from './health-fixture.mjs'
 import { agentsFixture } from './agents-fixture.mjs'
+import { projectsFixture } from './projects-fixture.mjs'
 import { MCP_ACTION_CHANNELS, mcpActionResult, mcpActionsFixture } from './mcp-actions-fixture.mjs'
 
 const registeredHandlers = new Map()
@@ -240,6 +241,7 @@ globalThis.megatronVisualFixtures = {
         return mcpActionResult(channel, mode)
       const fixtureProjectRescan = channel === 'app:rescan' && PROJECT_SCAN_MODES.includes(mode)
       const result = fixtureProjectRescan ? undefined : await original(event, ...args)
+      if (mode.startsWith('projects-')) return projectsFixture(channel, args, result, mode)
       if (mode.startsWith('usage-history')) return usageHistoryFixture(channel, args, result, mode)
       if (channel === 'claudeFolder:get' && mode.startsWith('claude-folder-'))
         return claudeFolderFixture(result, mode)

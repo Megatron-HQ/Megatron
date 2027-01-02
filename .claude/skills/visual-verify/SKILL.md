@@ -32,30 +32,31 @@ Run the **full sweep** — `npm run verify:visual`, no `--only` — when any of 
 Otherwise **scope it** — `npm run verify:visual -- --only <screen>,<screen>` — mapping your changed
 files to screens:
 
-| Changed file(s)                                                                            | `--only` screen(s)               |
-| ------------------------------------------------------------------------------------------ | -------------------------------- |
-| `views/SkillInventory.tsx`, `components/ClaudeIcon.tsx`                                    | `skill-inventory`                |
-| `views/SkillDetail.tsx`                                                                    | `skill-detail`                   |
-| `views/SkillFileViewer.tsx`, `components/FileTree.tsx`, `components/MarkdownView.tsx`      | `skill-file-viewer`              |
-| `components/SourceBadge.tsx`, `components/LintStatusBadge.tsx`                             | `skill-inventory,skill-detail`   |
-| `components/LintFindingsPanel.tsx`                                                         | `skill-detail,skill-file-viewer` |
-| `components/Sidebar.tsx`                                                                   | `sidebar`                        |
-| `components/ContextBudgetDialog.tsx`                                                       | `context-budget-dialog`          |
-| `components/CommandPalette.tsx`                                                            | `command-palette`                |
-| `components/settings/**`                                                                   | `settings-dialog`                |
-| `views/PluginInventory.tsx`                                                                | `plugin-inventory`               |
-| `views/PluginDetail.tsx`                                                                   | `plugin-detail`                  |
-| `components/PluginBadges.tsx`                                                              | `plugin-inventory,plugin-detail` |
-| `views/McpInventory.tsx`, `components/McpSidebar.tsx`, `components/McpBadges.tsx`          | `mcp-inventory`                  |
-| `views/McpDetail.tsx`                                                                      | `mcp-detail`                     |
-| `views/AgentInventory.tsx`, `views/AgentDetail.tsx`, `components/Agent*.tsx`               | `agents`                         |
-| `views/OverviewView.tsx`, `components/OverviewSidebar.tsx`, `lib/health-view.ts`           | `overview`                       |
-| `views/ConfigurationView.tsx`, `components/ConfigurationSidebar.tsx`, `lib/config-view.ts` | `configuration`                  |
-| `views/UsageView.tsx`, `components/usage/**`, `components/UsageSidebar.tsx`                | `usage`                          |
-| `components/onboarding/**`                                                                 | `onboarding`                     |
-| `components/QuitDialog.tsx`                                                                | `quit-dialog`                    |
-| `components/ManageFoldersButton.tsx`                                                       | `plugin-inventory,mcp-inventory` |
-| `lib/detected-folders.ts`                                                                  | `settings-dialog,onboarding`     |
+| Changed file(s)                                                                                                 | `--only` screen(s)               |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `views/SkillInventory.tsx`, `components/ClaudeIcon.tsx`                                                         | `skill-inventory`                |
+| `views/SkillDetail.tsx`                                                                                         | `skill-detail`                   |
+| `views/SkillFileViewer.tsx`, `components/FileTree.tsx`, `components/MarkdownView.tsx`                           | `skill-file-viewer`              |
+| `components/SourceBadge.tsx`, `components/LintStatusBadge.tsx`                                                  | `skill-inventory,skill-detail`   |
+| `components/LintFindingsPanel.tsx`                                                                              | `skill-detail,skill-file-viewer` |
+| `components/Sidebar.tsx`                                                                                        | `sidebar`                        |
+| `components/ContextBudgetDialog.tsx`                                                                            | `context-budget-dialog`          |
+| `components/CommandPalette.tsx`                                                                                 | `command-palette`                |
+| `components/settings/**`                                                                                        | `settings-dialog`                |
+| `views/PluginInventory.tsx`                                                                                     | `plugin-inventory`               |
+| `views/PluginDetail.tsx`                                                                                        | `plugin-detail`                  |
+| `components/PluginBadges.tsx`                                                                                   | `plugin-inventory,plugin-detail` |
+| `views/McpInventory.tsx`, `components/McpSidebar.tsx`, `components/McpBadges.tsx`                               | `mcp-inventory`                  |
+| `views/McpDetail.tsx`                                                                                           | `mcp-detail`                     |
+| `views/AgentInventory.tsx`, `views/AgentDetail.tsx`, `components/Agent*.tsx`                                    | `agents`                         |
+| `views/OverviewView.tsx`, `components/OverviewSidebar.tsx`, `lib/health-view.ts`                                | `overview`                       |
+| `views/ProjectInventory.tsx`, `views/ProjectDetail.tsx`, `components/ProjectSidebar.tsx`, `lib/project-view.ts` | `projects`                       |
+| `views/ConfigurationView.tsx`, `components/ConfigurationSidebar.tsx`, `lib/config-view.ts`                      | `configuration`                  |
+| `views/UsageView.tsx`, `components/usage/**`, `components/UsageSidebar.tsx`                                     | `usage`                          |
+| `components/onboarding/**`                                                                                      | `onboarding`                     |
+| `components/QuitDialog.tsx`                                                                                     | `quit-dialog`                    |
+| `components/ManageFoldersButton.tsx`                                                                            | `plugin-inventory,mcp-inventory` |
+| `lib/detected-folders.ts`                                                                                       | `settings-dialog,onboarding`     |
 
 The folder-access pieces (`components/ProjectAvailabilityNotice.tsx`, `components/FolderAccess*.tsx`,
 `lib/folder-grant.ts`) render on seven screens:

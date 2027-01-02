@@ -133,7 +133,7 @@ const hook = (over: Partial<HookRow> = {}): HookRow => ({
 const hooksWith = (
   over: Partial<NonNullable<HealthInput['hooks']>> = {}
 ): Partial<HealthInput> => ({
-  hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true, ...over }
+  hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true, incompleteIn: [], ...over }
 })
 function input(over: Partial<HealthInput> = {}): HealthInput {
   return {
@@ -148,7 +148,7 @@ function input(over: Partial<HealthInput> = {}): HealthInput {
     unavailableFolder: null,
     scanRunning: false,
     context: null,
-    hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true },
+    hooks: { readAt: SCANNED_AT, hooks: [], unread: [], complete: true, incompleteIn: [] },
     ...over
   }
 }
@@ -396,6 +396,61 @@ describe('what the scans couldn’t read', () => {
     ]
   ])('could be anything when %s', (_reason, over) => {
     expect(gapsOf(over).everywhere).toBe(true)
+  })
+})
+
+describe('where a problem can be missing', () => {
+  const NONE = { everywhere: false, files: [], folders: [] }
+  const hooks = (over: object = {}): HealthInput['hooks'] => ({
+    readAt: SCANNED_AT,
+    hooks: [],
+    unread: [],
+    complete: true,
+    incompleteIn: [],
+    ...over
+  })
+  const problemGapsOf = (
+    over: Partial<HealthInput>
+  ): ReturnType<typeof buildHealth>['problemGaps'] => buildHealth(input(over)).problemGaps
+
+  it('is nowhere after every check ran', () => {
+    expect(problemGapsOf({ hooks: hooks() })).toEqual(NONE)
+  })
+
+  it.each(['failed', 'partial'] as const)(
+    'is anywhere when the lint is %s, though the lists are complete',
+    (status) => {
+      const over = { hooks: hooks(), scan: scanWith(record({ name: 'runLinter', status })) }
+      expect(problemGapsOf(over).everywhere).toBe(true)
+      expect(buildHealth(input(over)).gaps).toEqual(NONE)
+    }
+  )
+
+  it('is anywhere when the hooks weren’t read, or the shared ones not fully', () => {
+    expect(problemGapsOf({ hooks: null }).everywhere).toBe(true)
+    const shared = hooks({ complete: false, incompleteIn: ['/work/a', null] })
+    expect(problemGapsOf({ hooks: shared }).everywhere).toBe(true)
+  })
+
+  it('is in the project whose hooks were not read fully, and only there', () => {
+    const one = hooks({ complete: false, incompleteIn: ['/work/a'] })
+    expect(problemGapsOf({ hooks: one })).toEqual({ ...NONE, folders: ['/work/a'] })
+  })
+
+  it('is nowhere for a file that doesn’t matter, such as one of a plugin that is off', () => {
+    const unread = [
+      {
+        project: null,
+        source: { kind: 'plugin', plugin: 'off@m', path: '/plugins/off/hooks.json' } as HookSource,
+        status: 'invalid' as const,
+        state: 'plugin-off' as HookState
+      }
+    ]
+    expect(problemGapsOf({ hooks: hooks({ unread }) })).toEqual(NONE)
+  })
+
+  it('is wherever the scans missed something too', () => {
+    expect(problemGapsOf({ hooks: hooks(), scanRunning: true }).everywhere).toBe(true)
   })
 })
 

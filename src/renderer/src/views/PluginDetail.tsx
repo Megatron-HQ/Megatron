@@ -74,6 +74,7 @@ interface PluginDetailProps {
   folders: AllowedPathRow[]
   updateProgress?: PluginUpdateProgress
   onBack: () => void
+  backLabel?: string
   onViewSkills: (pluginName: string) => void
   onActionSuccess: (message: string) => void
   onAddFolders: (target?: string) => Promise<SkippedGrant[]>
@@ -101,6 +102,7 @@ export function PluginDetail({
   folders,
   updateProgress,
   onBack,
+  backLabel,
   onViewSkills,
   onActionSuccess,
   onAddFolders,
@@ -192,7 +194,7 @@ export function PluginDetail({
   if (isPending || isError || !data) {
     return (
       <div className="flex flex-1 flex-col overflow-hidden">
-        <PluginHeader name={name} glideId={glideId} onBack={onBack} />
+        <PluginHeader name={name} glideId={glideId} onBack={onBack} backLabel={backLabel} />
         {isPending ? (
           <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
             Loading…
@@ -257,7 +259,7 @@ export function PluginDetail({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <PluginHeader name={name} glideId={glideId} onBack={onBack}>
+      <PluginHeader name={name} glideId={glideId} onBack={onBack} backLabel={backLabel}>
         <MarketplaceBadge marketplace={plugin.marketplace} />
         <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground whitespace-nowrap">
           <span title={`Installed version: ${versionLabel(plugin.installed_version)}`}>
@@ -435,11 +437,13 @@ function PluginHeader({
   name,
   glideId,
   onBack,
+  backLabel = 'Back to plugins',
   children
 }: {
   name: string
   glideId: string
   onBack: () => void
+  backLabel?: string
   children?: React.ReactNode
 }): React.JSX.Element {
   return (
@@ -448,7 +452,7 @@ function PluginHeader({
         variant="ghost"
         size="icon-sm"
         onClick={onBack}
-        aria-label="Back to plugins"
+        aria-label={backLabel}
         className="shrink-0 text-muted-foreground"
       >
         <ArrowLeft className="size-4" />

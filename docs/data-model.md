@@ -216,9 +216,11 @@ Link, Usage Project) are in `CONTEXT.md`.
   manual links) and `usageProjectOf` for Usage (every link up to the primary).
 - **Reconcile at four moments only:** at startup once grants are restored, when the transcript or
   prompt usage sources finish, when main records a Scan (reconcile, apply the Scan's repo findings,
-  reconcile again), and on link/unlink. Reads never write; availability status is computed live on
-  read, except that an ungranted folder's `missing` comes from the last Scan's existence check,
-  held in memory and never persisted. A reconcile that changes nothing writes nothing.
+  reconcile again), and on link/unlink. Reads never write. The renderer's catalog has each
+  folder's status as the last Scan's worker found it, because a live look in main freezes the app on
+  a lost network drive; only a folder granted since is checked live. Main's own folder pickers still
+  look live. An ungranted folder's `missing` always comes from the last Scan's existence check. Scan
+  statuses are held in memory and never persisted. A reconcile that changes nothing writes nothing.
 - **Persist first.** A write reaches `preferences.json` before memory and the snapshot change, so
   a failed write leaves both as they were. Scan-driven writes log the failure; link and unlink
   errors go back to the renderer.
@@ -301,6 +303,8 @@ Link, Usage Project) are in `CONTEXT.md`.
   what the latest scans couldn't read. What can't be tied to another project counts against every
   one; a folder outside every project counts against none. A worktree without access counts, a
   deleted one doesn't. Neither does a link the walk couldn't follow: most lead to a file.
+  `HealthReport.problemGaps` adds what the problem checks themselves missed (the lint, a project's hooks), so
+  a project is said to have no problems only when nothing could hide one.
 - **Its problems are the findings seen in it** (`projectPaths`, `docs/health.md`).
 - **A project can turn off a plugin the user installed.** A plugin's row doesn't know that, so the
   settings inspector is asked for the one project being shown.

@@ -169,6 +169,7 @@ interface McpDetailProps {
   // From the list row, so the header and its title glide render before the query returns.
   summary?: McpServerRow
   onBack: () => void
+  backLabel?: string
   // Per-project connection checks (docs/mcp-servers.md, Live check), only from an available
   // granted folder.
   projectAvailability: ProjectAvailability
@@ -190,6 +191,7 @@ export function McpDetail({
   id,
   summary,
   onBack,
+  backLabel,
   projectAvailability,
   onCheckProject,
   checkingProject,
@@ -295,7 +297,7 @@ export function McpDetail({
   if (isPending || isError || !data) {
     return (
       <div className="flex flex-1 flex-col overflow-hidden">
-        <McpHeader id={id} name={name} server={summary} onBack={onBack} />
+        <McpHeader id={id} name={name} server={summary} onBack={onBack} backLabel={backLabel} />
         {isPending ? (
           <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
             Loading…
@@ -333,7 +335,7 @@ export function McpDetail({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <McpHeader id={id} name={name} server={data.server} onBack={onBack} />
+      <McpHeader id={id} name={name} server={data.server} onBack={onBack} backLabel={backLabel} />
       {ungranted.length > 0 && (
         <ProjectAvailabilityNotice
           status="needs_access"
@@ -534,12 +536,14 @@ function McpHeader({
   id,
   name,
   server,
-  onBack
+  onBack,
+  backLabel = 'Back to MCP servers'
 }: {
   id: string
   name: string
   server?: McpServerRow
   onBack: () => void
+  backLabel?: string
 }): React.JSX.Element {
   return (
     <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
@@ -547,7 +551,7 @@ function McpHeader({
         variant="ghost"
         size="icon-sm"
         onClick={onBack}
-        aria-label="Back to MCP servers"
+        aria-label={backLabel}
         className="shrink-0 text-muted-foreground"
       >
         <ArrowLeft className="size-4" />

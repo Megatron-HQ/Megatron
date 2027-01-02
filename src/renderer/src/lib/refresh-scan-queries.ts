@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ScanSummary } from '../../../shared/ipc'
 import { MCP_USAGE_QUERY_KEY } from './mcp-usage-query'
+import { USAGE_PROJECTS_QUERY_KEY } from './use-usage-projects'
 
 const SCAN_QUERY_KEYS = [
   'skills',
@@ -42,8 +43,9 @@ export async function refreshScanQueries(
     ...(inventoryOnly ? SCAN_QUERY_KEYS : [...SCAN_QUERY_KEYS, ...USAGE_QUERY_KEYS]).map((key) => [
       key
     ]),
-    // Credits calls by the Declarations an inventory scan rereads (docs/mcp-servers.md).
-    ...(inventoryOnly ? [MCP_USAGE_QUERY_KEY] : [])
+    // The first credits calls by the Declarations an inventory scan rereads (docs/mcp-servers.md);
+    // the second says which project folders are there and can be read.
+    ...(inventoryOnly ? [MCP_USAGE_QUERY_KEY, USAGE_PROJECTS_QUERY_KEY] : [])
   ]
   await Promise.all(
     queryKeys.map((queryKey) => client.invalidateQueries({ queryKey }, { throwOnError }))

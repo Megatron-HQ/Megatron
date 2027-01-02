@@ -59,6 +59,8 @@ export interface HealthReport {
   omittedFindings: number
   sources: HealthSource[]
   gaps: HealthGaps
+  // The same for the checks that find problems, so that no finding isn't taken for no problem.
+  problemGaps: HealthGaps
   // When /context was last measured this launch; null is "not measured", never a problem.
   contextMeasuredAt: string | null
 }
