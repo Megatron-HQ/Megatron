@@ -99,3 +99,43 @@ e2eTest(
     assert.deepEqual(fixture.cliCalls(), [])
   }
 )
+
+e2eTest(
+  'keeps Claude’s own notes closed until the user asks, and closes them again',
+  {
+    prepare: (fixture) => {
+      const name = fixture.project.replace(/[^a-zA-Z0-9]/g, '-')
+      fixture.memory = join(fixture.config, 'projects', name, 'memory')
+      write(join(fixture.memory, 'MEMORY.md'), '- [Tabs](tabs.md)')
+      write(join(fixture.memory, 'tabs.md'), SECRET)
+    }
+  },
+  async (session) => {
+    const { window, fixture } = session
+    const { project, memory } = fixture
+    const note = join(memory, 'tabs.md')
+    await session.grantProject()
+    await openSection(window, 'Configuration')
+    await button(window.getByLabel('Configuration panels'), 'Instructions').click()
+    await button(
+      window.getByRole('group', { name: 'Show settings for' }),
+      basename(project)
+    ).click()
+
+    const section = group(window, 'Auto-memory')
+    await button(section, 'Show auto-memory').waitFor()
+    assert.equal((await inspect(session, project)).report.autoMemory.status, 'not-shown')
+    assert.deepEqual(await read(session, project, note), { status: 'missing' })
+
+    await button(section, 'Show auto-memory').click()
+    await section.getByRole('button', { name: /^MEMORY\.md.*Sent at the start/ }).waitFor()
+    await section.getByRole('button', { name: /^tabs\.md.*When Claude needs it/ }).click()
+    await text(section, SECRET).waitFor()
+
+    await button(section, 'Hide auto-memory').click()
+    await button(section, 'Show auto-memory').waitFor()
+    assert.ok(!(await window.content()).includes(SECRET))
+    assert.deepEqual(await read(session, project, note), { status: 'missing' })
+    assert.deepEqual(fixture.cliCalls(), [])
+  }
+)

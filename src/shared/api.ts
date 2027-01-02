@@ -112,6 +112,8 @@ export interface Api {
   inspectHooks: (projectPath: string | null) => Promise<HooksInspection>
   // Every instruction file Claude Code would load there, and when. Never their text.
   inspectInstructions: (projectPath: string | null) => Promise<InstructionsInspection>
+  // Whether that report may look at Claude's own notes. Off until the user turns it on.
+  setShowsAutoMemory: (shows: boolean) => Promise<void>
   // The text of one file that report lists.
   readInstruction: (projectPath: string | null, path: string) => Promise<InstructionText>
   // False when the file is no longer one of that project's settings, hooks or instruction files.

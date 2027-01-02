@@ -1,4 +1,5 @@
 import type {
+  AutoMemory,
   InstructionFile,
   InstructionKind,
   InstructionLoad,
@@ -193,4 +194,23 @@ export const NO_TEXT: Record<Exclude<InstructionText['status'], 'read'>, string>
   missing: 'This file changed or is gone. Refresh to see what applies now.',
   'too-large': 'The file is too large to show here.',
   unreadable: 'Megatron can’t read this file right now.'
+}
+
+export function autoMemoryNotices(memory: Extract<AutoMemory, { status: 'shown' }>): string[] {
+  const { use, isFolderCertain, access, index, notes, isComplete } = memory
+  const notices: string[] = []
+  if (use === 'off')
+    notices.push('Auto-memory is turned off here, so Claude Code sends none of this.')
+  if (use === 'unknown')
+    notices.push('A settings file couldn’t be read, so Megatron can’t tell if auto-memory is on.')
+  if (!isFolderCertain)
+    notices.push(
+      'If this project is inside a repository, Claude Code uses the repository’s notes instead. Megatron can’t see the folders above.'
+    )
+  if (access === 'needs-access') notices.push('Megatron needs access to this folder.')
+  else if (access === 'unreadable') notices.push('Megatron can’t read this folder right now.')
+  else if (!isComplete) notices.push('Some notes couldn’t be read, so this list may be incomplete.')
+  else if (index === null && notes.length === 0)
+    notices.push('Claude has written no notes for this project.')
+  return notices
 }

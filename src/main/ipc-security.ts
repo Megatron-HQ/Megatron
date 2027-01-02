@@ -142,6 +142,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       break
     case IPC_CHANNELS.setAutoUpdateCheck:
     case IPC_CHANNELS.setSidebarCollapsed:
+    case IPC_CHANNELS.setShowsAutoMemory:
       valid = args.length === 1 && typeof value === 'boolean'
       break
     case IPC_CHANNELS.revokeAllowedPath:
