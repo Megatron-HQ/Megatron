@@ -583,6 +583,16 @@ export const scenarios = [
       }
     },
     {
+      name: `configuration-instructions-memory-${theme}`,
+      screen: 'configuration',
+      async run(window, app) {
+        await openConfiguration(window, app, 'config-memory', { theme })
+        await openInstructions(window)
+        await window.getByRole('button', { name: /^user_role\.md/ }).click()
+        await window.getByRole('heading', { name: 'Team app' }).scrollIntoViewIfNeeded()
+      }
+    },
+    {
       name: `configuration-instructions-broken-${theme}`,
       screen: 'configuration',
       async run(window, app) {

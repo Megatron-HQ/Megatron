@@ -32,7 +32,7 @@ function agentsModeOf(user: SourceContent | undefined): AgentsMode {
   return value === 'claude-md' || value === 'managed-only' ? 'off' : 'fallback'
 }
 
-function hasUnreadFolderAbove(folder: string): boolean {
+export function hasUnreadFolderAbove(folder: string): boolean {
   const parent = dirname(folder)
   return parent !== folder && (!isPathAllowed(parent) || hasUnreadFolderAbove(parent))
 }

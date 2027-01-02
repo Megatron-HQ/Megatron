@@ -5,7 +5,8 @@ import type {
   InstructionFile,
   InstructionLoad,
   InstructionProblem,
-  InstructionsInspection
+  InstructionsInspection,
+  InstructionsReport
 } from '../../shared/instructions'
 import { isWithinProjectPath, normalizeProjectPath } from '../../shared/project-path'
 import type { ReadStatus } from '../../shared/resource'
@@ -262,6 +263,9 @@ class InstructionCollector {
   }
 }
 
+export type LoadedInstructions =
+  { ok: true; report: InstructionsReport } | Extract<InstructionsInspection, { ok: false }>
+
 export function inspectInstructions(
   projectPath: string | null,
   {
@@ -269,7 +273,7 @@ export function inspectInstructions(
     driveRoot,
     below = { folders: [], isComplete: true }
   }: Partial<InstructionHost> & { below?: FoldersBelow } = {}
-): InstructionsInspection {
+): LoadedInstructions {
   if (projectPath !== null) {
     if (!isPathAllowed(projectPath)) return { ok: false, reason: 'needs-access' }
     if (allowedStatSync(projectPath)?.isDirectory() !== true)

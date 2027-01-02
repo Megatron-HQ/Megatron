@@ -3,11 +3,13 @@ import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfigRoot, grantPath, resetGrantedPaths, setClaudeConfig } from '../permissions'
+import { memoryFolderName } from './auto-memory'
 import { createInstructionFiles, type InstructionFiles } from './listed-file'
 
 let root: string
 let project: string
 let files: InstructionFiles
+let showsAutoMemory: boolean
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'megatron-listed-')))
@@ -16,7 +18,8 @@ beforeEach(() => {
   mkdirSync(project)
   setClaudeConfig(defaultConfigRoot(home))
   grantPath(project)
-  files = createInstructionFiles({ home })
+  showsAutoMemory = false
+  files = createInstructionFiles(() => showsAutoMemory, { home })
 })
 
 afterEach(() => {
@@ -36,6 +39,32 @@ it('lists files below the project too', async () => {
   const nested = write('repo/web/CLAUDE.md')
   const inspection = await files.inspect(project)
   expect(inspection).toMatchObject({ ok: true, report: { files: [{ path: nested }] } })
+})
+
+describe('auto-memory', () => {
+  it('stays closed until the user turns it on, and again once turned off', async () => {
+    const note = write(`home/.claude/projects/${memoryFolderName(project)}/memory/MEMORY.md`)
+    expect(await files.inspect(project)).toMatchObject({
+      report: { autoMemory: { status: 'not-shown' } }
+    })
+    expect(files.read(project, note)).toEqual({ status: 'missing' })
+
+    showsAutoMemory = true
+    expect(await files.inspect(project)).toMatchObject({
+      report: { autoMemory: { status: 'shown', index: { path: note } } }
+    })
+    expect(files.read(project, note)).toEqual({ status: 'read', text: 'Use tabs.' })
+    expect(files.revealable(project, note)).toBe(note)
+
+    showsAutoMemory = false
+    expect(files.read(project, note)).toEqual({ status: 'missing' })
+    expect(files.revealable(project, note)).toBeNull()
+  })
+
+  it('belongs to a project, so the user’s own files have none', async () => {
+    showsAutoMemory = true
+    expect(await files.inspect(null)).toMatchObject({ report: { autoMemory: null } })
+  })
 })
 
 describe('opening one file', () => {

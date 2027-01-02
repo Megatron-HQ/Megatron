@@ -94,11 +94,32 @@ tell.
 - **It reports only what is certain:** a missing import, identical text, a pattern that matches nothing, a
   very long file. Whether two files contradict each other is a judgement it doesn't make.
 
+## Auto-memory
+
+Measured the same way, 2027-01-02. Claude keeps notes about a project for itself.
+
+- **The folder** is `projects/<name>/memory/` in the config folder. The name is the repository's root, or
+  the main checkout for a worktree, with every character other than an unaccented letter or digit turned
+  into `-`. Past 200 characters it is cut and gets a suffix made from the whole path. For a worktree of a
+  bare repository it is the shared git folder, and outside a repository the starting folder. A linked project
+  folder goes by its real path, and a Windows short name stays as it is. An accent kept
+  as a character of its own isn't joined to its letter first (measured on Windows only).
+- **Settings:** `autoMemoryEnabled` turns it off and `autoMemoryDirectory` moves the folder. For both, a
+  project's file wins over the user's. The folder must be a full path or start with `~/`. A settings file with
+  broken JSON is passed over.
+- **Only `MEMORY.md` is sent,** up to 200 lines or 25,000 characters. Its settings block and any comment
+  that starts a line are taken out before counting. A comment inside a sentence or code is sent. Its `@path`s are not imports. Claude opens the other notes when it needs them.
+
+**Megatron doesn't look until the user chooses Show,** because the notes can be personal. The choice is
+one switch for all projects, off by default, kept in `preferences.json` as `showsAutoMemory`. While it is off
+the folder isn't even listed. Once on, main reads `MEMORY.md` for its size and lists the others. Text is
+read only when a note is opened, and never stored.
+
 ## Not seen
 
 Any screen listing instructions must say so.
 
-- Auto-memory. It waits for a switch of its own, off by default.
 - The organization's `CLAUDE.md` and managed settings (#53).
-- Folders added with `--add-dir`, `--setting-sources`, and variables set for one session.
+- Folders added with `--add-dir`, `--setting-sources`, and variables set for one session, such as
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY` and `CLAUDE_CODE_PROJECT_DIR_NAME`.
 - What loaded in a past session: this page says what would load now.

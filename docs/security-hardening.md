@@ -86,7 +86,8 @@ ask for one agent's instructions (256 KiB at most) or to reveal its file, only f
 found an agent in; the settings block is removed in main, because it can hold credentials.
 `CLAUDE.md` and `rules/` were added for the instructions inspector (#117). They are read on request and
 never stored (`docs/instructions.md`). A project's instruction files and every import need a grant
-like any other project file, so an import can't lead Megatron out of the granted folders.
+like any other project file, so an import can't lead Megatron out of the granted folders. Claude's own
+notes in `projects/*/memory/` stay closed until the user turns them on (`docs/instructions.md`, Auto-memory).
 
 Tier 1 is one Claude Code config folder. `claude-folder.ts` picks it once at startup and it stays
 fixed for the process; the scan worker receives it in `workerData`. Elsewhere in these docs,

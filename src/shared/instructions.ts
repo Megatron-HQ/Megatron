@@ -46,6 +46,29 @@ export interface InstructionFile {
   problems: InstructionProblem[]
 }
 
+// The notes Claude keeps about a project for itself.
+export interface AutoMemoryFile {
+  path: string
+  bytes: number
+}
+
+export type AutoMemory =
+  // The user hasn't asked Megatron to look.
+  | { status: 'not-shown' }
+  | {
+      status: 'shown'
+      folder: string
+      // Why Claude Code may use another folder: a repository around the project, or a settings file,
+      // that Megatron can't read.
+      folderDoubt: 'repository-above' | 'unread-settings' | null
+      use: 'on' | 'off' | 'unknown'
+      access: Extract<ReadStatus, 'read' | 'missing' | 'needs-access' | 'unreadable'>
+      // `MEMORY.md`, the only file sent at the start.
+      index: (AutoMemoryFile & { estimatedTokens: number | null; isCut: boolean }) | null
+      notes: AutoMemoryFile[]
+      isComplete: boolean
+    }
+
 export interface InstructionsReport {
   // Null for the user's own files only.
   projectPath: string | null
@@ -56,10 +79,15 @@ export interface InstructionsReport {
   isComplete: boolean
 }
 
+export interface ProjectInstructionsReport extends InstructionsReport {
+  // Null for the user's own files: Claude keeps its notes by project.
+  autoMemory: AutoMemory | null
+}
+
 // One file's text, read when the user opens it and never stored.
 export type InstructionText =
   { status: 'read'; text: string } | { status: 'missing' | 'too-large' | 'unreadable' }
 
 export type InstructionsInspection =
-  | { ok: true; report: InstructionsReport }
+  | { ok: true; report: ProjectInstructionsReport }
   | { ok: false; reason: 'needs-access' | 'missing' | 'unavailable' }

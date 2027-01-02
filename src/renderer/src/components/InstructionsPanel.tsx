@@ -1,10 +1,10 @@
 import { useState } from 'react'
+import { AutoMemorySection } from '@/components/AutoMemorySection'
 import { DisclosureRow, FileActions } from '@/components/ConfigurationParts'
-import { MarkdownView } from '@/components/MarkdownView'
+import { FILE_COLUMNS, FileText, PathCell } from '@/components/InstructionFileParts'
 import { TextLink } from '@/components/TextLink'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
 import { SCOPE_LABELS } from '@/lib/config-view'
 import {
   describeProblem,
@@ -15,31 +15,24 @@ import {
   loadReason,
   loadSummary,
   matchesSearch,
-  NO_TEXT,
   problemTag,
-  splitPath,
   type InstructionSection
 } from '@/lib/instructions-view'
-import { isMarkdownFile, splitFrontmatter } from '@/lib/markdown'
-import { useInstructionText } from '@/lib/use-instructions'
 import { cn } from '@/lib/utils'
-import type { InstructionFile, InstructionsReport } from '../../../shared/instructions'
-
-const FILE_COLUMNS = 'grid-cols-[minmax(0,6fr)_minmax(0,5fr)_3.5rem_5.5rem]'
-const PLAIN_TEXT = 'font-mono text-xs break-words whitespace-pre-wrap select-text'
+import type { InstructionFile, ProjectInstructionsReport } from '../../../shared/instructions'
 
 export function InstructionsPanel({
   report,
   onManageFolders,
   onOpenProject
 }: {
-  report: InstructionsReport
+  report: ProjectInstructionsReport
   onManageFolders: () => void
   // Absent for the user's own files, and for a folder without a page of its own.
   onOpenProject?: () => void
 }): React.JSX.Element {
   const [search, setSearch] = useState('')
-  const { projectPath, files } = report
+  const { projectPath, files, autoMemory } = report
   const shown = files.filter((file) => matchesSearch(file, projectPath, search))
   return (
     <>
@@ -71,9 +64,11 @@ export function InstructionsPanel({
           </p>
         )}
         <p className="mt-2 text-xs text-muted-foreground">
-          Not shown: organization-managed instructions, auto-memory, and folders added for one
-          session. Tokens are estimates from file size; <code className="font-mono">/context</code>{' '}
-          measures them.
+          {autoMemory === null
+            ? 'Not shown: organization-managed instructions, folders added for one session, and auto-memory, which Claude keeps for each project.'
+            : 'Not shown: organization-managed instructions and folders added for one session.'}{' '}
+          Tokens are estimates from file size; <code className="font-mono">/context</code> measures
+          them.
         </p>
       </section>
       {files.length === 0 ? (
@@ -106,6 +101,14 @@ export function InstructionsPanel({
             />
           ))}
         </>
+      )}
+      {autoMemory !== null && (
+        <AutoMemorySection
+          memory={autoMemory}
+          project={projectPath}
+          search={search}
+          onManageFolders={onManageFolders}
+        />
       )}
     </>
   )
@@ -160,7 +163,6 @@ function FileRow({
 }): React.JSX.Element {
   const tag = problemTag(file.problems)
   const shownPath = displayPath(file.path, project)
-  const [folder, name] = splitPath(shownPath)
   const summary = loadSummary(file, project)
   const facts: [string, string | null, boolean][] = [
     ['Kind', KIND_LABELS[file.kind], false],
@@ -181,15 +183,7 @@ function FileRow({
     <DisclosureRow
       summary={
         <span className={cn('grid min-w-0 flex-1 items-center gap-4', FILE_COLUMNS)}>
-          <span className="flex min-w-0 font-mono text-xs" title={file.path}>
-            <span className="sr-only">{shownPath}</span>
-            <span aria-hidden="true" className="min-w-0 truncate">
-              {folder}
-            </span>
-            <span aria-hidden="true" className="max-w-full shrink-0 truncate">
-              {name}
-            </span>
-          </span>
+          <PathCell path={file.path} shownPath={shownPath} />
           <span className="flex min-w-0 items-center gap-2">
             {summary && (
               <span
@@ -268,47 +262,5 @@ function FileRow({
         <FileText project={project} path={file.path} />
       )}
     </DisclosureRow>
-  )
-}
-
-function FileText({ project, path }: { project: string | null; path: string }): React.JSX.Element {
-  const { data, isError } = useInstructionText(project, path)
-  if (isError) return <p className="text-muted-foreground">{NO_TEXT.unreadable}</p>
-  if (data === undefined) return <Skeleton className="h-24 w-full" />
-  if (data.status !== 'read') return <p className="text-muted-foreground">{NO_TEXT[data.status]}</p>
-  return (
-    <div
-      role="region"
-      aria-label={`Text of ${displayPath(path, project)}`}
-      tabIndex={0}
-      className="max-h-96 max-w-[820px] overflow-y-auto rounded-md border border-border px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {isMarkdownFile(path) ? (
-        <MarkdownText text={data.text} />
-      ) : (
-        <pre className={PLAIN_TEXT}>{data.text}</pre>
-      )}
-    </div>
-  )
-}
-
-// The settings block stays visible: a rule's `paths` decides when it loads.
-function MarkdownText({ text }: { text: string }): React.JSX.Element {
-  const { frontmatter, body } = splitFrontmatter(text)
-  return (
-    <>
-      {frontmatter !== null && (
-        <pre className={cn(PLAIN_TEXT, 'mb-3 text-muted-foreground')}>
-          {`---\n${frontmatter}\n---`}
-        </pre>
-      )}
-      {/* MarkdownView would take a second leading `---` for settings too. */}
-      <MarkdownView
-        content={`\n${body}`}
-        currentPath=""
-        files={[]}
-        onSelectFile={() => undefined}
-      />
-    </>
   )
 }

@@ -300,6 +300,19 @@ const INSTRUCTIONS = [
     { kind: 'rule' }
   )
 ]
+const MEMORY = at('.claude', 'projects', 'C--Fixture-team-app', 'memory')
+const note = (name, bytes) => ({ path: [MEMORY, name].join(WINDOWS ? '\\' : '/'), bytes })
+const autoMemory = (overrides) => ({
+  status: 'shown',
+  folder: MEMORY,
+  folderDoubt: null,
+  use: 'on',
+  access: 'read',
+  index: { ...note('MEMORY.md', 31_200), estimatedTokens: 8333, isCut: true },
+  notes: [note('feedback_testing.md', 812), note('user_role.md', 240)],
+  isComplete: true,
+  ...overrides
+})
 const instructionsReport = (overrides) => ({
   ok: true,
   report: {
@@ -307,18 +320,24 @@ const instructionsReport = (overrides) => ({
     files: INSTRUCTIONS,
     unreadAbove: null,
     isComplete: true,
+    autoMemory: { status: 'not-shown' },
     ...overrides
   }
 })
 
 function instructionsFixture(projectPath, mode) {
   const own = INSTRUCTIONS.filter(({ scope }) => scope === 'user')
-  if (projectPath === null) return instructionsReport({ projectPath, files: own })
+  if (projectPath === null) return instructionsReport({ projectPath, files: own, autoMemory: null })
   switch (mode) {
     case 'config-populated':
       return instructionsReport({})
     case 'config-empty':
-      return instructionsReport({ files: [] })
+      return instructionsReport({
+        files: [],
+        autoMemory: autoMemory({ access: 'missing', index: null, notes: [] })
+      })
+    case 'config-memory':
+      return instructionsReport({ files: INSTRUCTIONS.slice(0, 2), autoMemory: autoMemory({}) })
     case 'config-broken':
       return instructionsReport({
         files: [
@@ -326,7 +345,15 @@ function instructionsFixture(projectPath, mode) {
           instruction(PROJECT_INSTRUCTIONS, { when: 'unknown' }, null, { status: 'unreadable' })
         ],
         unreadAbove: HOME,
-        isComplete: false
+        isComplete: false,
+        autoMemory: autoMemory({
+          folderDoubt: 'repository-above',
+          use: 'off',
+          access: 'needs-access',
+          index: null,
+          notes: [],
+          isComplete: false
+        })
       })
     case 'config-needs-access':
       return { ok: false, reason: 'needs-access' }
@@ -360,6 +387,7 @@ export function configFixture(channel, args, mode) {
       permissions: RULES.filter(({ path }) => path === USER)
     })
   switch (mode) {
+    case 'config-memory':
     case 'config-populated':
       return report({})
     case 'config-empty':

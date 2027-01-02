@@ -123,7 +123,9 @@ import {
   resolveInitialTheme,
   resolveOnboarding,
   setStoredSection,
+  setShowsAutoMemory,
   setStoredSidebarCollapsed,
+  showsAutoMemory,
   setStoredTheme,
   type ThemeStore
 } from './theme'
@@ -1031,12 +1033,15 @@ app.whenReady().then(() => {
   secureIpc.handle(IPC_CHANNELS.inspectHooks, (_event, projectPath: string | null) =>
     claudeFolder.paused() ? folderUnavailable : inspectHooks(projectPath, listHookOwners(getDb()))
   )
-  const instructionFiles = createInstructionFiles()
+  const instructionFiles = createInstructionFiles(() => showsAutoMemory(themeStore))
   secureIpc.handle(IPC_CHANNELS.inspectInstructions, async (_event, projectPath: string | null) => {
     if (claudeFolder.paused()) return folderUnavailable
     const inspection = await instructionFiles.inspect(projectPath)
     // The folder can go away during the search.
     return claudeFolder.paused() ? folderUnavailable : inspection
+  })
+  secureIpc.handle(IPC_CHANNELS.setShowsAutoMemory, (_event, shows: boolean) => {
+    setShowsAutoMemory(themeStore, shows)
   })
   secureIpc.handle(
     IPC_CHANNELS.readInstruction,

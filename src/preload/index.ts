@@ -152,6 +152,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.inspectHooks, projectPath),
   inspectInstructions: (projectPath: string | null): Promise<InstructionsInspection> =>
     ipcRenderer.invoke(IPC_CHANNELS.inspectInstructions, projectPath),
+  setShowsAutoMemory: (shows: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.setShowsAutoMemory, shows),
   readInstruction: (projectPath: string | null, path: string): Promise<InstructionText> =>
     ipcRenderer.invoke(IPC_CHANNELS.readInstruction, projectPath, path),
   revealConfigSource: (projectPath: string | null, path: string): Promise<boolean> =>

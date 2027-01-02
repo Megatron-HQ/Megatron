@@ -12,7 +12,7 @@ import {
 
 // Which files Claude Code looks for, in its order: docs/instructions.md, What loads at the start.
 
-const RULE_WALK_LIMITS = { maxDepth: 32, maxFiles: 1_000, maxFolders: 1_000 }
+const MARKDOWN_WALK_LIMITS = { maxDepth: 32, maxFiles: 1_000, maxFolders: 1_000 }
 
 // What the computer decides, so tests can invent it.
 export interface InstructionHost {
@@ -44,12 +44,16 @@ const isSamePath = (a: string, b: string): boolean =>
 
 const realPathOf = (path: string): string => allowedRealpathSync(path) ?? path
 
-function ruleFilesIn(root: string): { files: string[]; isComplete: boolean } {
+// Every `.md` in a folder and those inside it, in order of path.
+export function markdownFilesIn(root: string): { files: string[]; isComplete: boolean } {
   const files: string[] = []
   const seenFolders = new Set<string>()
   let isComplete = true
   const visit = (folder: string, depth: number): void => {
-    if (depth > RULE_WALK_LIMITS.maxDepth || seenFolders.size >= RULE_WALK_LIMITS.maxFolders) {
+    if (
+      depth > MARKDOWN_WALK_LIMITS.maxDepth ||
+      seenFolders.size >= MARKDOWN_WALK_LIMITS.maxFolders
+    ) {
       isComplete = false
       return
     }
@@ -64,13 +68,13 @@ function ruleFilesIn(root: string): { files: string[]; isComplete: boolean } {
     seenFolders.add(canonical)
     for (const { name, type } of listing.entries) {
       const path = join(folder, name)
-      const isNamedLikeRule = name.endsWith('.md')
+      const isMarkdown = name.endsWith('.md')
       const isFolder =
         type === 'directory' ||
-        (type === 'symlink' && (allowedStatSync(path)?.isDirectory() ?? !isNamedLikeRule))
+        (type === 'symlink' && (allowedStatSync(path)?.isDirectory() ?? !isMarkdown))
       if (isFolder) visit(path, depth + 1)
-      else if (isNamedLikeRule && type !== 'other') {
-        if (files.length < RULE_WALK_LIMITS.maxFiles) files.push(path)
+      else if (isMarkdown && type !== 'other') {
+        if (files.length < MARKDOWN_WALK_LIMITS.maxFiles) files.push(path)
         else isComplete = false
       }
     }
@@ -126,7 +130,7 @@ export function locateInstructions(
     scope: InstructionScope,
     isMainCheckout = false
   ): InstructionCandidate[] => {
-    const { files, isComplete } = ruleFilesIn(dir)
+    const { files, isComplete } = markdownFilesIn(dir)
     if (!isComplete) located.hasUnreadRules = true
     const owner = realPathOf(dirname(dirname(dir)))
     return files.map((path) => ({
