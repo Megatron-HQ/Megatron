@@ -83,10 +83,21 @@ The patterns are picomatch's. Megatron has its own matcher, because a repository
 that keeps a regular expression busy for hours. For `@(a|b)`, `{1..3}` and `[[:digit:]]` it says it can't
 tell.
 
+## The panel
+
+- **Instructions** is a Configuration panel. It groups files by when they load, in the order Claude Code
+  reaches them, and says why for each.
+- **Sizes are estimates** from the file's length, never a measurement. `/context` measures them.
+- **Opening a file reads it again,** up to 256 KiB, and shows it as Markdown that loads nothing and runs
+  nothing. The window can ask only for a file in that project's list at that moment. No text is stored.
+- **It reports only what is certain:** a missing import, identical text, a pattern that matches nothing, a
+  very long file. Whether two files contradict each other is a judgement it doesn't make.
+
 ## Not seen
 
 Any screen listing instructions must say so.
 
+- Auto-memory. It waits for a switch of its own, off by default.
 - The organization's `CLAUDE.md` and managed settings (#53).
 - Folders added with `--add-dir`, `--setting-sources`, and variables set for one session.
 - What loaded in a past session: this page says what would load now.

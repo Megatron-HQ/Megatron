@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "See what Claude is told",
+    "highlights": [
+      {
+        "title": "Every instruction file in one place",
+        "body": "Under Configuration, Instructions shows which CLAUDE.md files, rules and imports Claude Code loads in each project, and why it skips some.",
+        "action": {
+          "kind": "section",
+          "section": "configuration"
+        }
+      }
+    ]
+  },
   "0.13.0": {
     "title": "A page for every project",
     "highlights": [

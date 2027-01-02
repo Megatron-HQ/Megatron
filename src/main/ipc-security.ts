@@ -197,6 +197,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
       valid = args.length === 1 && isProjectChoice(value)
       break
     case IPC_CHANNELS.revealConfigSource:
+    case IPC_CHANNELS.readInstruction:
       valid = args.length === 2 && isProjectChoice(value) && text(args[1]) && isAbsolute(args[1])
       break
     case IPC_CHANNELS.copyConfigText:
