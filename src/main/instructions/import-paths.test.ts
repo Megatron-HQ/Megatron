@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { importPaths } from './import-paths'
+import { backslashImports, importPaths } from './import-paths'
 
 // Each case is what Claude Code 2.1.358 did with an invented file (docs/instructions.md, Imports).
 describe('the imports in a file', () => {
@@ -18,7 +18,9 @@ describe('the imports in a file', () => {
     ['without an extension', '@notes', ['notes']],
     ['from the home folder', '@~/notes/a.md', ['~/notes/a.md']],
     ['from a full path', '@C:/notes/a.md', ['C:/notes/a.md']],
-    ['in an indented line that continues a paragraph', 'text\n    @a.md', ['a.md']]
+    ['in an indented line that continues a paragraph', 'text\n    @a.md', ['a.md']],
+    ['in a later paragraph of a list item', '1. Step\n\n    @a.md\n', ['a.md']],
+    ['after the list that held a fence', '- a\n\n  ```\n  x\n\n@a.md', ['a.md']]
   ])('count %s', (_where, text, expected) => {
     expect(importPaths(text)).toEqual(expected)
   })
@@ -55,6 +57,11 @@ describe('the imports in a file', () => {
     ['in a fenced block that never closes', '```\n@a.md'],
     ['in a fence of tildes', '~~~ts\n@a.md\n~~~'],
     ['in an indented block', 'text\n\n    @a.md\n'],
+    ['in a fence inside a numbered step', '1. Step\n\n    ```md\n    x\n\n    @a.md\n    ```\n'],
+    ['in a fence inside a list', '- a\n\n  ```\n  x\n\n  @a.md\n  ```\n'],
+    ['in a fence inside a nested list', '- b\n  - c\n\n    ```\n    x\n\n    @a.md\n    ```\n'],
+    ['in an indented block inside a list', '1. d\n\n       @a.md\n'],
+    ['in the settings block', '---\ndescription: see @a.md\n---\nUse tabs.'],
     ['in an HTML comment', '<!-- @a.md -->'],
     ['in an HTML comment over several lines', '<!--\n@a.md\n-->'],
     ['as a lone at sign', 'a @ b']
@@ -64,6 +71,19 @@ describe('the imports in a file', () => {
 
   it('go on after a block of code or a comment', () => {
     expect(importPaths('```\n@a.md\n```\n@b.md\n<!-- @c.md -->\n@d.md')).toEqual(['b.md', 'd.md'])
+  })
+
+  it.each([
+    ['closing dots', `@a${'.'.repeat(200_000)}x`],
+    ['underscores', `_@a${'_'.repeat(200_000)}x`],
+    ['Windows paths', '@a\\'.repeat(60_000)],
+    ['stray fences', '- '.repeat(100_000)],
+    ['open tags', '<a '.repeat(100_000)]
+  ])('are read quickly from a file made of %s', (_what, text) => {
+    const startedAt = performance.now()
+    importPaths(text)
+    backslashImports(text)
+    expect(performance.now() - startedAt).toBeLessThan(1_000)
   })
 
   it('treat a comment shown as code as code', () => {

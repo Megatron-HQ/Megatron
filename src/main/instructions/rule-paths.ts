@@ -19,9 +19,11 @@ function splitPatterns(text: string): string[] {
   return patterns
 }
 
-// What a rule waits for, or null when it loads at the start: docs/instructions.md, Rules.
-export function rulePaths(content: string): string[] | null {
+// What a rule waits for, or null when it loads at the start: docs/instructions.md, Rules. Unknown for
+// a settings block only Megatron finds too large.
+export function rulePaths(content: string): string[] | null | 'unknown' {
   const settings = readClaudeFrontmatter(content)
+  if (settings.state === 'over-limit') return 'unknown'
   if (settings.state !== 'read') return null
   const { paths } = settings.values
   const patterns = (Array.isArray(paths) ? paths : [paths])

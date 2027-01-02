@@ -14,6 +14,12 @@ import {
 
 const RULE_WALK_LIMITS = { maxDepth: 32, maxFiles: 1_000, maxFolders: 1_000 }
 
+// What the computer decides, so tests can invent it.
+export interface InstructionHost {
+  home: string
+  driveRoot?: string
+}
+
 export interface InstructionCandidate {
   path: string
   scope: InstructionScope
@@ -27,7 +33,7 @@ export interface InstructionCandidate {
 export interface InstructionCandidates {
   files: InstructionCandidate[]
   // In folders below the project.
-  nested: { folder: string; files: InstructionCandidate[] }[]
+  nested: { folder: string; files: InstructionCandidate[]; agentsFiles: InstructionCandidate[] }[]
   agentsFiles: InstructionCandidate[]
   unreadAbove: string | null
   hasUnreadRules: boolean
@@ -90,10 +96,12 @@ function mainCheckoutAround(projectPath: string): { main: string; worktree: stri
 }
 
 // From the top down to the project, without the file system's root, which Claude Code skips.
-function foldersDownTo(projectPath: string): { folders: string[]; unreadAbove: string | null } {
+function foldersDownTo(
+  projectPath: string,
+  driveRoot: string
+): { folders: string[]; unreadAbove: string | null } {
   const folders: string[] = []
-  const { root } = parse(projectPath)
-  for (let folder = projectPath; folder !== root; folder = dirname(folder)) {
+  for (let folder = projectPath; folder !== driveRoot; folder = dirname(folder)) {
     if (!isPathAllowed(folder)) return { folders, unreadAbove: folder }
     folders.unshift(folder)
   }
@@ -102,8 +110,8 @@ function foldersDownTo(projectPath: string): { folders: string[]; unreadAbove: s
 
 export function locateInstructions(
   projectPath: string | null,
-  home: string,
-  foldersBelow: readonly string[]
+  foldersBelow: readonly string[],
+  { home, driveRoot }: InstructionHost
 ): InstructionCandidates {
   const config = claudeConfig()
   const located: InstructionCandidates = {
@@ -160,12 +168,18 @@ export function locateInstructions(
     ]
   }
 
+  const agentsFilesOf = (folder: string, isMainCheckout = false): InstructionCandidate[] =>
+    placesIn(folder).map((place) => ({
+      ...claudeFile(join(place, 'AGENTS.md'), 'project', isMainCheckout),
+      kind: 'agents-md'
+    }))
+
   located.files.push(claudeFile(config.instructions, 'user'))
   located.files.push(...rulesIn(config.rules, 'user'))
   if (projectPath === null) return located
 
   const project = resolve(projectPath)
-  const { folders, unreadAbove } = foldersDownTo(project)
+  const { folders, unreadAbove } = foldersDownTo(project, driveRoot ?? parse(project).root)
   located.unreadAbove = unreadAbove
   const checkouts = mainCheckoutAround(project)
   for (const folder of folders) {
@@ -174,13 +188,13 @@ export function locateInstructions(
       isWithinProjectPath(realPathOf(folder), checkouts.main) &&
       !isWithinProjectPath(folder, checkouts.worktree)
     located.files.push(...filesOf(folder, isMainCheckout))
-    for (const place of placesIn(folder))
-      located.agentsFiles.push({
-        ...claudeFile(join(place, 'AGENTS.md'), 'project'),
-        kind: 'agents-md'
-      })
+    located.agentsFiles.push(...agentsFilesOf(folder, isMainCheckout))
   }
-  located.nested = foldersBelow.map((folder) => ({ folder, files: filesOf(folder) }))
+  located.nested = foldersBelow.map((folder) => ({
+    folder,
+    files: filesOf(folder),
+    agentsFiles: agentsFilesOf(folder)
+  }))
   return located
 }
 

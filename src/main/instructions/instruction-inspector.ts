@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { homedir } from 'os'
+import { isAbsolute } from 'path'
 import type {
   InstructionFile,
   InstructionLoad,
@@ -19,7 +20,12 @@ import {
 import { backslashImports, importPaths } from './import-paths'
 import { readLoadRules, type LoadRules } from './load-rules'
 import type { FoldersBelow } from './folders-below'
-import { locateInstructions, resolveImport, type InstructionCandidate } from './locate'
+import {
+  locateInstructions,
+  resolveImport,
+  type InstructionCandidate,
+  type InstructionHost
+} from './locate'
 import { canMatchPath } from './path-glob'
 import { rulePaths } from './rule-paths'
 
@@ -32,11 +38,13 @@ const MAX_FILES = 2_000
 const MAX_IMPORT_DEPTH = 4
 const VERY_LONG_CHARS = 40_000 // where Claude Code's own /status starts to warn
 
-// `@name` is also how people write a username or a package, so only these are called missing.
-const LOOKS_LIKE_A_FILE = /^(?:~|\.{1,2})?\/|\.(?:md|mdx|markdown|txt|json|ya?ml|toml)$/i
+// `@name` is also how people write a username, a package or a code alias (`@/components/x`), so only
+// these are called missing.
+const LOOKS_LIKE_A_FILE = /^(?:~|\.{1,2})\/|\.(?:md|mdx|markdown|txt|json|ya?ml|toml)$/i
 const NOT_TEXT = /\.(?:png|jpe?g|gif|webp|bmp|ico|pdf|zip|gz|mp[34]|mov|woff2?)$/i
 
 const START: InstructionLoad = { when: 'start' }
+const UNKNOWN: InstructionLoad = { when: 'unknown' }
 
 // A file by its real place, so a link and its target count once.
 const identityOf = (path: string): string => normalizeProjectPath(allowedRealpathSync(path) ?? path)
@@ -61,44 +69,57 @@ function loadOf(
 ): InstructionLoad {
   if (intended.when === 'never') return intended
   if (status === 'over-limit') return { when: 'never', reason: 'too-large' }
-  if (text === null) return { when: 'unknown' }
+  if (text === null) return UNKNOWN
   if (text.trim() === '') return { when: 'never', reason: 'blank' }
   const paths = kind === 'rule' ? rulePaths(text) : null
+  if (paths === 'unknown') return UNKNOWN
   return paths === null ? intended : { when: 'matching-file', paths }
 }
 
-// Collects files in the order Claude Code sends them, each followed by what it imports.
+const isRelative = (written: string): boolean => !written.startsWith('~/') && !isAbsolute(written)
+
+// Collects files in the order Claude Code reaches them, each followed by what it imports. The first
+// way a file is reached settles when it loads (docs/instructions.md, Imports).
 class InstructionCollector {
   readonly files: InstructionFile[] = []
   isComplete = true
-  private readonly seen = new Set<string>()
+  private readonly seen = new Map<string, InstructionFile>()
   private readonly firstWithText = new Map<string, string>()
-  private readonly reads = new Map<string, TextRead>()
+  private readonly projectRoots: string[]
   private bytesLeft = MAX_TOTAL_BYTES
 
   constructor(
-    private readonly projectPath: string | null,
+    projectPath: string | null,
     private readonly home: string,
     private readonly rules: LoadRules
-  ) {}
+  ) {
+    this.projectRoots =
+      projectPath === null ? [] : [projectPath, allowedRealpathSync(projectPath) ?? projectPath]
+  }
 
   add(
     path: string,
     details: Pick<InstructionFile, 'scope' | 'kind' | 'importedBy'>,
     intended: InstructionLoad,
     depth = 0
-  ): void {
+  ): InstructionFile | null {
     const identity = identityOf(path)
-    if (this.seen.has(identity)) return
+    const known = this.seen.get(identity)
+    if (known !== undefined) {
+      if (!this.isOnlyNamed(known) || details.kind === 'import') {
+        this.addRoute(known, details.importedBy, intended)
+        return known
+      }
+      this.files.splice(this.files.indexOf(known), 1)
+    }
     if (this.files.length >= MAX_FILES || this.bytesLeft <= 0) {
       this.isComplete = false
-      return
+      return null
     }
-    this.seen.add(identity)
     const read = this.read(path)
     const { status, text } = read
     const load = loadOf(intended, details.kind, read)
-    if (text === null && load.when === 'unknown') this.isComplete = false
+    if (load.when === 'unknown' && intended.when !== 'unknown') this.isComplete = false
     const file: InstructionFile = {
       path,
       ...details,
@@ -108,50 +129,86 @@ class InstructionCollector {
       estimatedTokens: text === null ? null : Math.round(text.length / CHARS_PER_TOKEN),
       problems: []
     }
+    this.seen.set(identity, file)
     this.files.push(file)
-    if (text === null || load.when === 'never') return
-    file.problems.push(...this.problemsOf(file, text))
-    for (const written of importPaths(text)) this.addImport(written, file, depth + 1)
+    if (text === null || load.when === 'never') return file
+    const imports = importPaths(text)
+    file.problems.push(...this.problemsOf(file, text, imports))
+    // What a waiting rule imports doesn't wait with it.
+    for (const written of imports) this.addImport(written, file, intended, depth + 1)
+    return file
   }
 
-  isWaitingRule({ kind, path }: InstructionCandidate): boolean {
-    if (kind !== 'rule') return false
-    const { text } = this.read(path)
-    return text !== null && rulePaths(text) !== null
+  willLoad(path: string): boolean {
+    const file = this.seen.get(identityOf(path))
+    return file !== undefined && file.load.when !== 'never'
+  }
+
+  // An import that was refused or can't be opened, so nothing was settled about the file.
+  private isOnlyNamed({ kind, load, status }: InstructionFile): boolean {
+    if (kind !== 'import') return false
+    return status === 'needs-access' || (load.when === 'never' && load.reason === 'needs-approval')
+  }
+
+  // In a session that only opens files of the second folder, that folder's import is the first.
+  private addRoute(file: InstructionFile, importedBy: string[], load: InstructionLoad): void {
+    for (const importer of importedBy)
+      if (file.importedBy.length > 0 && !file.importedBy.includes(importer))
+        file.importedBy.push(importer)
+    if (load.when === 'folder-opened') this.addFolders(file, load.folders)
+  }
+
+  private addFolders(file: InstructionFile, folders: string[]): void {
+    if (file.load.when !== 'folder-opened') return
+    const known = file.load.folders
+    const added = folders.filter((folder) => !known.includes(folder))
+    if (added.length === 0) return
+    file.load = { when: 'folder-opened', folders: [...known, ...added] }
+    for (const imported of this.files)
+      if (imported.importedBy.includes(file.path)) this.addFolders(imported, added)
   }
 
   private read(path: string): TextRead {
-    const known = this.reads.get(path)
-    if (known !== undefined) return known
     const result = readAllowedFile(path, MAX_FILE_BYTES)
     this.bytesLeft -= result.contents?.length ?? 0
-    const read = {
+    return {
       status: readStatusOf(path, result),
       text: result.contents?.toString('utf8').replace(/^\uFEFF/, '') ?? null
     }
-    this.reads.set(path, read)
-    return read
   }
 
-  private problemsOf({ path, kind, load }: InstructionFile, text: string): InstructionProblem[] {
+  private problemsOf(
+    { path, kind, load }: InstructionFile,
+    text: string,
+    imports: string[]
+  ): InstructionProblem[] {
     const problems: InstructionProblem[] = backslashImports(text).map((written) => ({
       code: 'import-backslash',
       path: written
     }))
     if (kind === 'rule' && load.when === 'matching-file' && !load.paths.some(canMatchPath))
       problems.push({ code: 'rule-never-matches', path: load.paths[0] })
-    const hash = createHash('sha256').update(text.trim()).digest('hex')
-    const first = this.firstWithText.get(hash)
-    if (first === undefined) this.firstWithText.set(hash, path)
-    else problems.push({ code: 'same-text', path: first })
+    // The same relative import names another file in another folder.
+    if (!imports.some(isRelative)) {
+      const hash = createHash('sha256').update(text.trim()).digest('hex')
+      const first = this.firstWithText.get(hash)
+      if (first === undefined) this.firstWithText.set(hash, path)
+      else problems.push({ code: 'same-text', path: first })
+    }
     if (text.length > VERY_LONG_CHARS) problems.push({ code: 'very-long' })
     return problems
   }
 
-  private addImport(written: string, importer: InstructionFile, depth: number): void {
-    const path = resolveImport(written, importer.path, this.home)
+  private addImport(
+    written: string,
+    importer: InstructionFile,
+    importerLoad: InstructionLoad,
+    depth: number
+  ): void {
+    const realImporter = allowedRealpathSync(importer.path) ?? importer.path
+    const path = resolveImport(written, realImporter, this.home)
+    if (NOT_TEXT.test(path)) return
     const looksLikeFile = LOOKS_LIKE_A_FILE.test(written)
-    if (NOT_TEXT.test(path) || this.seen.has(identityOf(path))) return
     if (isPathAllowed(path)) {
       if (!isFileThere(path)) {
         const isFolder = allowedStatSync(path) !== null
@@ -161,38 +218,50 @@ class InstructionCollector {
       }
       // Whether anything is there can't be known, so a name that isn't clearly a file is left out.
     } else if (!looksLikeFile) return
-    if (depth > MAX_IMPORT_DEPTH) {
+    const isKnown = this.seen.has(identityOf(path))
+    if (depth > MAX_IMPORT_DEPTH && !isKnown) {
       importer.problems.push({ code: 'import-too-deep', path: written })
       return
     }
     const { scope } = importer
-    const isOutside =
-      scope !== 'user' && this.projectPath !== null && !isWithinProjectPath(path, this.projectPath)
-    const load: InstructionLoad =
-      isOutside && !this.rules.isExternalApproved
-        ? { when: 'never', reason: 'needs-approval' }
-        : importer.load
-    this.add(path, { scope, kind: 'import', importedBy: importer.path }, load, depth)
+    const load = this.importLoad(path, scope, importerLoad)
+    this.add(path, { scope, kind: 'import', importedBy: [importer.path] }, load, depth)
   }
-}
 
-function agentsLoad(
-  mode: LoadRules['agentsMode'],
-  hasClaudeFile: boolean,
-  isAllRead: boolean
-): InstructionLoad {
-  if (mode === 'off') return { when: 'never', reason: 'agents-md-off' }
-  if (mode === 'always') return START
-  if (hasClaudeFile) return { when: 'never', reason: 'claude-md-first' }
-  return isAllRead ? START : { when: 'unknown' }
+  private importLoad(
+    path: string,
+    scope: InstructionFile['scope'],
+    importerLoad: InstructionLoad
+  ): InstructionLoad {
+    const exclusion = this.exclusionOf(path)
+    if (exclusion?.when === 'never') return exclusion
+    const isOutside =
+      scope !== 'user' &&
+      this.projectRoots.length > 0 &&
+      !this.projectRoots.some((root) => isWithinProjectPath(path, root))
+    if (isOutside && this.rules.approval === 'missing')
+      return { when: 'never', reason: 'needs-approval' }
+    if (isOutside && this.rules.approval === 'unknown') return UNKNOWN
+    return exclusion ?? importerLoad
+  }
+
+  // Null for a file claudeMdExcludes doesn't name.
+  exclusionOf(path: string): InstructionLoad | null {
+    const isExcluded = this.rules.isExcluded(path)
+    if (isExcluded === false) return null
+    if (isExcluded) return { when: 'never', reason: 'excluded' }
+    this.isComplete = false
+    return UNKNOWN
+  }
 }
 
 export function inspectInstructions(
   projectPath: string | null,
   {
     home = homedir(),
+    driveRoot,
     below = { folders: [], isComplete: true }
-  }: { home?: string; below?: FoldersBelow } = {}
+  }: Partial<InstructionHost> & { below?: FoldersBelow } = {}
 ): InstructionsInspection {
   if (projectPath !== null) {
     if (!isPathAllowed(projectPath)) return { ok: false, reason: 'needs-access' }
@@ -200,32 +269,42 @@ export function inspectInstructions(
       return { ok: false, reason: 'missing' }
   }
   const rules = readLoadRules(projectPath)
-  const located = locateInstructions(projectPath, home, below.folders)
+  const located = locateInstructions(projectPath, below.folders, { home, driveRoot })
   const collector = new InstructionCollector(projectPath, home, rules)
 
-  const present = located.files.filter(({ path }) => isFileThere(path))
-  const hasClaudeFile = present.some(({ kind, scope }) => kind === 'claude-md' && scope !== 'user')
-  const agentsFiles = located.agentsFiles.filter(({ path }) => isFileThere(path))
-  const whenAgents = agentsLoad(rules.agentsMode, hasClaudeFile, located.unreadAbove === null)
-  const collect = (candidate: InstructionCandidate, otherwise: InstructionLoad): void => {
-    const { path, scope, kind, isLinkedOut, isMainCheckout } = candidate
-    const load: InstructionLoad = isMainCheckout
-      ? { when: 'never', reason: 'main-checkout' }
-      : rules.isExcluded(path)
-        ? { when: 'never', reason: 'excluded' }
-        : isLinkedOut && !rules.isExternalApproved
-          ? { when: 'never', reason: 'needs-approval' }
-          : otherwise
-    collector.add(path, { scope, kind, importedBy: null }, load)
+  const collect = (candidates: InstructionCandidate[], otherwise: InstructionLoad): void => {
+    for (const { path, scope, kind, isLinkedOut, isMainCheckout } of candidates) {
+      if (!isFileThere(path)) continue
+      const load: InstructionLoad = isMainCheckout
+        ? { when: 'never', reason: 'main-checkout' }
+        : (collector.exclusionOf(path) ??
+          (isLinkedOut && rules.approval !== 'given'
+            ? { when: 'never', reason: 'needs-approval' }
+            : otherwise))
+      collector.add(path, { scope, kind, importedBy: [] }, load)
+    }
   }
-  // What waits goes last, so a file that is also reached from one loading at the start counts there.
-  const waiting = new Set(present.filter((candidate) => collector.isWaitingRule(candidate)))
-  for (const candidate of present) if (!waiting.has(candidate)) collect(candidate, START)
-  for (const candidate of agentsFiles) collect(candidate, whenAgents)
-  for (const candidate of waiting) collect(candidate, START)
-  for (const { folder, files } of located.nested)
-    for (const candidate of files)
-      if (isFileThere(candidate.path)) collect(candidate, { when: 'folder-opened', folder })
+  // AGENTS.md gives way only to a file that loads, not to one that is blank or left out.
+  const hasClaudeFile = (candidates: InstructionCandidate[]): boolean =>
+    candidates.some(
+      ({ kind, scope, path }) =>
+        kind === 'claude-md' && scope !== 'user' && collector.willLoad(path)
+    )
+  const agentsLoad = (isReplaced: boolean, otherwise: InstructionLoad): InstructionLoad => {
+    if (rules.agentsMode === 'off') return { when: 'never', reason: 'agents-md-off' }
+    if (rules.agentsMode === 'always') return otherwise
+    if (isReplaced) return { when: 'never', reason: 'claude-md-first' }
+    return located.unreadAbove === null ? otherwise : UNKNOWN
+  }
+
+  collect(located.files, START)
+  const isReplacedAtStart = hasClaudeFile(located.files)
+  collect(located.agentsFiles, agentsLoad(isReplacedAtStart, START))
+  for (const { folder, files, agentsFiles } of located.nested) {
+    const whenOpened: InstructionLoad = { when: 'folder-opened', folders: [folder] }
+    collect(files, whenOpened)
+    collect(agentsFiles, agentsLoad(isReplacedAtStart || hasClaudeFile(files), whenOpened))
+  }
 
   return {
     ok: true,

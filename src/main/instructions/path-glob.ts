@@ -1,6 +1,6 @@
 // Glob patterns as claudeMdExcludes uses them: against a full path, case-sensitive on every system
 // (docs/instructions.md, Leaving files out). A repository can supply the pattern, so the work is
-// bounded instead of left to a regular expression.
+// bounded instead of left to a regular expression. What it can't judge it says so about.
 
 const MAX_PATTERN_CHARS = 4_096
 const MAX_EXPANSIONS = 1_000
@@ -15,6 +15,9 @@ type Token =
   | { kind: 'everything' }
   | { kind: 'set'; isNegated: boolean; ranges: [string, string][] }
 
+// `@(a|b)`, `{1..3}` and `[[:digit:]]`, which Claude Code's matcher knows and this one doesn't.
+const UNSUPPORTED = /\(|\{[^{}]*\.\.[^{}]*\}|\[:/
+
 // Null past the limit.
 function expandBraces(pattern: string): string[] | null {
   const pending = [pattern]
@@ -22,13 +25,16 @@ function expandBraces(pattern: string): string[] | null {
   while (pending.length > 0) {
     if (pending.length + expanded.length > MAX_EXPANSIONS) return null
     const next = pending.pop()!
-    const group = /\{([^{}]*,[^{}]*)\}/.exec(next)
-    if (group === null) expanded.push(next)
-    else
-      for (const option of group[1].split(','))
+    const group = [...next.matchAll(/\{([^{}]*)\}/g)].find(([, options]) => options.includes(','))
+    if (group === undefined) expanded.push(next)
+    else {
+      const options = group[1].split(',')
+      if (options.length > MAX_EXPANSIONS) return null
+      for (const option of options)
         pending.push(
           next.slice(0, group.index) + option + next.slice(group.index + group[0].length)
         )
+    }
   }
   return expanded
 }
@@ -48,7 +54,7 @@ function readSet(pattern: string, start: number): { token: Token; end: number } 
 }
 
 // Null for a bracket that never closes, which matches nothing.
-function tokenize(pattern: string): Token[] | null {
+function tokenize(pattern: string, areBracketsText = false): Token[] | null {
   const tokens: Token[] = []
   for (let index = 0; index < pattern.length; index++) {
     const character = pattern[index]
@@ -62,7 +68,7 @@ function tokenize(pattern: string): Token[] | null {
     } else if (character === '*') {
       if (tokens.at(-1)?.kind !== 'star') tokens.push({ kind: 'star' })
     } else if (character === '?') tokens.push({ kind: 'any' })
-    else if (character === '[') {
+    else if (character === '[' && !areBracketsText) {
       const set = readSet(pattern, index)
       if (set === null) return null
       tokens.push(set.token)
@@ -107,17 +113,30 @@ function matchesTokens(tokens: Token[], path: string): boolean {
 
 // A bracket that never closes makes a pattern match nothing.
 export function canMatchPath(pattern: string): boolean {
+  if (pattern.length > MAX_PATTERN_CHARS) return true
   return (expandBraces(pattern) ?? [pattern]).some((expanded) => tokenize(expanded) !== null)
 }
 
-export function matchesPathGlob(pattern: string, path: string): boolean {
-  if (pattern === '' || pattern.length > MAX_PATTERN_CHARS) return false
+// Null when the pattern is beyond what this matcher can judge.
+export function matchesPathGlob(pattern: string, path: string): boolean | null {
+  if (pattern === '') return false
   const target = path.replaceAll('\\', '/')
-  const patterns = expandBraces(pattern.replaceAll('\\', '/')) ?? []
+  const written = pattern.replaceAll('\\', '/')
+  if (written === target) return true
+  if (written.length > MAX_PATTERN_CHARS || UNSUPPORTED.test(written)) return null
+  if (written.startsWith('!')) {
+    const isMatch = matchesPathGlob(written.slice(1), path)
+    return isMatch === null ? null : !isMatch
+  }
+  const patterns = expandBraces(written)
+  if (patterns === null) return null
   const characters = patterns.reduce((sum, { length }) => sum + length, 0)
-  if (characters * target.length > MAX_STEPS) return false
-  return patterns.some((expanded) => {
-    const tokens = tokenize(expanded)
-    return tokens !== null && matchesTokens(tokens, target)
-  })
+  if (characters * target.length > MAX_STEPS) return null
+  // A folder can be named `[id]`, so brackets also match as they are written.
+  return patterns.some((expanded) =>
+    (expanded.includes('[') ? [false, true] : [false]).some((areBracketsText) => {
+      const tokens = tokenize(expanded, areBracketsText)
+      return tokens !== null && matchesTokens(tokens, target)
+    })
+  )
 }

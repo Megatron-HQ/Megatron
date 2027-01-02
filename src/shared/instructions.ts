@@ -8,8 +8,8 @@ export type InstructionKind = 'claude-md' | 'rule' | 'agents-md' | 'import'
 export type InstructionLoad =
   | { when: 'start' }
   | { when: 'matching-file'; paths: string[] }
-  // In a folder below the project: once Claude opens a file there.
-  | { when: 'folder-opened'; folder: string }
+  // In a folder below the project: once Claude opens a file in one of these.
+  | { when: 'folder-opened'; folders: string[] }
   | {
       when: 'never'
       reason:
@@ -21,7 +21,7 @@ export type InstructionLoad =
         | 'agents-md-off'
         | 'needs-approval'
     }
-  // The file, or something that decides about it, couldn't be read.
+  // The file, or something that decides about it, couldn't be read or judged.
   | { when: 'unknown' }
 
 export type InstructionProblem =
@@ -37,7 +37,7 @@ export interface InstructionFile {
   path: string
   scope: InstructionScope
   kind: InstructionKind
-  importedBy: string | null
+  importedBy: string[] // empty for a file Claude Code finds by itself
   status: ReadStatus
   load: InstructionLoad
   // Null when the file wasn't read.
@@ -49,7 +49,7 @@ export interface InstructionFile {
 export interface InstructionsReport {
   // Null for the user's own files only.
   projectPath: string | null
-  // Those loading at the start come first, in the order Claude Code sends them.
+  // In the order Claude Code reaches them, those below the project last.
   files: InstructionFile[]
   // The nearest folder above the project that Megatron may not read. It and those above can hold more.
   unreadAbove: string | null

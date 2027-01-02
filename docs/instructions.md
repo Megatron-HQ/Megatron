@@ -15,8 +15,8 @@ computer.
 2. **Each folder from the top of the drive down to the one Claude Code starts in.** In each:
    `CLAUDE.md`, `.claude/CLAUDE.md`, `.claude/rules/`, `CLAUDE.local.md`.
 3. **`AGENTS.md` and `.claude/AGENTS.md`** of the same folders, by default only when none of them has a
-   `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`. The user's own `CLAUDE.md` and any rule don't
-   count. The setting is `pluginConfigs` → `cc-plugin-agents-md@builtin` → `options.instructionFiles`,
+   `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` that loads. The user's own `CLAUDE.md`, any rule,
+   and a file that is blank or left out don't count. The setting is `pluginConfigs` → `cc-plugin-agents-md@builtin` → `options.instructionFiles`,
    read from the user's settings and not from a project's (Claude Code's docs, 2027-01-02).
 
 An imported file follows the file that names it. Nothing overrides anything: every file is sent.
@@ -25,13 +25,15 @@ An imported file follows the file that names it. Nothing overrides anything: eve
   folder Megatron was given. They are shown as not readable, never as absent.
 - **The config folder's `CLAUDE.md` loads once, as the user's,** also for a project below the home
   folder. With `CLAUDE_CONFIG_DIR` naming another folder, `~/.claude/CLAUDE.md` is not read at all.
-- **A worktree inside its main checkout** skips the main checkout's `CLAUDE.md` and rules but still
-  loads its `CLAUDE.local.md`.
+- **A worktree inside its main checkout** skips the main checkout's `CLAUDE.md`, rules and `AGENTS.md` but
+  still loads its `CLAUDE.local.md`.
 - `.claude/CLAUDE.local.md` is never read.
 - A blank file is skipped. So is one over 4 MiB (the docs' limit; 5.6 MB was skipped, 120 KB was not).
 - Files in a session's own scratch folder are refused.
 
-**Below the starting folder** the same files load when Claude first opens a file beside them. Megatron
+**Below the starting folder** the same files load when Claude first opens a file in their folder or
+below it. An `AGENTS.md` there gives way to a `CLAUDE.md` at the start or in its own folder, not to one in
+another folder below. Megatron
 looks for them without entering installed packages, build output or links, and stops at a limit. The
 report then says it is incomplete.
 
@@ -45,7 +47,8 @@ report then says it is incomplete.
 - **Broken YAML is repaired first,** as for an agent (`docs/agents.md`, How a file is read), which the
   docs don't say. `paths: **/*.ts` therefore works. `paths: [src` becomes the pattern `[src`, which
   matches nothing, so that rule never loads. A block that is still unreadable loads at the start.
-- `paths` in a `CLAUDE.md` does nothing.
+- `paths` in a `CLAUDE.md` does nothing, nor in a rule that another file imports.
+- **What a waiting rule imports doesn't wait.** It loads at the start, without the rule.
 
 ## Imports
 
@@ -54,19 +57,31 @@ report then says it is incomplete.
   not inside code or an HTML comment.
 - A `#part` and a closing `.`, `,`, `:`, `;`, `!` or `?` are dropped. `\ ` is a space. Any other
   backslash ends the path, so a Windows path must use `/`.
-- The path starts from the importing file's folder, or from `~` or a full path.
-- **Four steps deep at most.** A file already loaded is not loaded again, which also ends a cycle.
+- The path starts from the importing file's folder, or from `~` or a full path. For a linked file that is
+  the real file's folder.
+- An `@path` in the settings block at the top of a file is not an import.
+- **Four steps deep at most.**
+- **The first way a file is reached settles it,** which also ends a cycle. A waiting rule that
+  `CLAUDE.local.md` imports still waits, because rules come first. A file first reached four steps deep
+  brings in nothing, also when another file names it directly. An import that isn't approved settles
+  nothing: a rule that loads on its own still does.
 - Any text file can be imported, with or without an extension. An image can't, nor can a folder.
 - **Claude Code says nothing about an import it can't find.** `@name` is also how people write a
   username or an npm package, so only a path that looks like a file may be called missing.
 - **An import outside the starting folder waits for approval,** kept in `.claude.json` under the project
-  as `hasClaudeMdExternalIncludesApproved`. One in the user's own files needs none.
+  as `hasClaudeMdExternalIncludesApproved`. In a git repository the key is its root, or the main checkout
+  for a worktree, and an approval under a subfolder does nothing. Outside one it is the starting folder
+  itself. An import in the user's own files needs none.
 
 ## Leaving files out
 
 `claudeMdExcludes` holds glob patterns matched against full paths, and the lists of all settings files
 are joined. Matching is case-sensitive, also on Windows. A bare `CLAUDE.md` matches nothing; it needs
-`**/` before it.
+`**/` before it. An import can be left out too.
+
+The patterns are picomatch's. Megatron has its own matcher, because a repository can supply a pattern
+that keeps a regular expression busy for hours. For `@(a|b)`, `{1..3}` and `[[:digit:]]` it says it can't
+tell.
 
 ## Not seen
 
@@ -75,4 +90,3 @@ Any screen listing instructions must say so.
 - The organization's `CLAUDE.md` and managed settings (#53).
 - Folders added with `--add-dir`, `--setting-sources`, and variables set for one session.
 - What loaded in a past session: this page says what would load now.
-- An `AGENTS.md` below the starting folder. Whether it loads was not measured.

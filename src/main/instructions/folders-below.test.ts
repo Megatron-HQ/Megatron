@@ -42,6 +42,15 @@ describe('folders below a project that hold instructions', () => {
     })
   })
 
+  it('are found by any spelling the file system accepts, and by AGENTS.md', async () => {
+    write('repo/a/Claude.md')
+    write('repo/b/AGENTS.md')
+    expect((await findInstructionFoldersBelow(project)).folders).toEqual([
+      join(project, 'a'),
+      join(project, 'b')
+    ])
+  })
+
   it('leave out installed packages, build output and the project’s own .claude', async () => {
     write('repo/node_modules/x/CLAUDE.md')
     write('repo/dist/CLAUDE.md')

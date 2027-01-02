@@ -1,45 +1,80 @@
+import { withoutFrontmatter } from '../ingest/claude-frontmatter'
+
 // Which `@path` imports a file holds: docs/instructions.md, Imports.
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/
-const INDENTED = /^(?: {4}|\t)/
+const FENCE = /^(`{3,}|~{3,})(.*)$/
+const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])(?=\s|$)/
+const CODE_INDENT = 4
 // After a space, emphasis or an HTML tag, never after a quotation mark or a bracket.
 const IMPORT = /(?<=^|[\s*_~]|<\/?[a-zA-Z][^<>]{0,200}>)@((?:\\ |[^\s\\<*])+)/gm
-const BACKSLASH_IMPORT = /(?<=^|[\s*_~])@([^\s\\<*@]+\\[^\s<*]+\.\w+)/gm
+const BACKSLASH_IMPORT = /(?<=^|[\s*_~])@([^\s\\<*@]{1,1024}\\[^\s<*]{1,1024})/gm
+const MAX_PATH_CHARS = 4_096
+const ENDING = '.,:;!?'
 const COMMENT_START = '<!--'
 const COMMENT_END = '-->'
 
-// Takes out fenced and indented code. A blank line stays in its place to end the paragraph.
-function withoutCodeBlocks(text: string): string {
+function indentOf(line: string): { columns: number; text: string } {
+  let columns = 0
+  let index = 0
+  for (; line[index] === ' ' || line[index] === '\t'; index++)
+    columns += line[index] === '\t' ? CODE_INDENT - (columns % CODE_INDENT) : 1
+  return { columns, text: line.slice(index) }
+}
+
+// Takes out fenced and indented code, also inside lists, whose text starts further in. A blank line
+// stays in its place to end the paragraph.
+function withoutCodeBlocks(content: string): string {
   const kept: string[] = []
-  let fence: string | null = null
+  const listIndents: number[] = []
+  let fence: { marks: string; indent: number } | null = null
   let isAfterBlank = true
-  let isInList = false
   let isIndentedCode = false
-  for (const line of text.split('\n')) {
-    const marker = FENCE.exec(line)
-    if (fence !== null) {
+  for (const line of content.split('\n')) {
+    const { columns, text } = indentOf(line)
+    if (text.trim() === '') {
+      kept.push('')
+      isAfterBlank = true
+      continue
+    }
+    if (fence !== null && columns >= fence.indent) {
+      const marks = FENCE.exec(text)
       const isClosing =
-        marker !== null &&
-        marker[1][0] === fence[0] &&
-        marker[1].length >= fence.length &&
-        marker[2].trim() === ''
+        marks !== null &&
+        columns - fence.indent < CODE_INDENT &&
+        marks[1][0] === fence.marks[0] &&
+        marks[1].length >= fence.marks.length &&
+        marks[2].trim() === ''
       if (isClosing) fence = null
       kept.push('')
+      isAfterBlank = true
       continue
     }
-    if (marker !== null && !(marker[1][0] === '`' && marker[2].includes('`'))) {
-      fence = marker[1]
+    fence = null
+    // A line further out right below a list's text continues that text.
+    const marker = LIST_MARKER.exec(text)
+    if (isAfterBlank || marker !== null)
+      while (listIndents.length > 0 && columns < listIndents.at(-1)!) listIndents.pop()
+    const indent = listIndents.at(-1) ?? 0
+    isIndentedCode = columns - indent >= CODE_INDENT && (isAfterBlank || isIndentedCode)
+    if (isIndentedCode) {
       kept.push('')
       continue
     }
-    const isBlank = line.trim() === ''
-    if (LIST_ITEM.test(line) && !isIndentedCode) isInList = true
-    else if (!isBlank && !/^\s/.test(line) && isAfterBlank) isInList = false
-    isIndentedCode =
-      INDENTED.test(line) && !isInList && (isIndentedCode || isAfterBlank) && !isBlank
-    kept.push(isIndentedCode ? '' : line)
-    isAfterBlank = isBlank || isIndentedCode
+    let body = text
+    let fenceIndent = indent
+    if (marker !== null) {
+      const rest = indentOf(text.slice(marker[0].length))
+      const gap = rest.columns >= 1 && rest.columns <= CODE_INDENT ? rest.columns : 1
+      fenceIndent = columns + marker[0].length + gap
+      listIndents.push(fenceIndent)
+      body = rest.text
+    }
+    const opening = FENCE.exec(body)
+    if (opening !== null && !(opening[1][0] === '`' && opening[2].includes('`'))) {
+      fence = { marks: opening[1], indent: fenceIndent }
+      kept.push('')
+    } else kept.push(line)
+    isAfterBlank = false
   }
   return kept.join('\n')
 }
@@ -85,24 +120,33 @@ function withoutInlineCodeAndComments(text: string): string {
 }
 
 function proseOf(content: string): string {
-  const text = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  const text = withoutFrontmatter(content)
   return withoutInlineCodeAndComments(withoutCodeBlocks(text))
+}
+
+// A loop, because a regular expression tries a long run again from each of its characters.
+function withoutEnding(text: string, characters: string): string {
+  let end = text.length
+  while (end > 0 && characters.includes(text[end - 1])) end--
+  return text.slice(0, end)
 }
 
 // Windows paths, which Claude Code doesn't import.
 export function backslashImports(content: string): string[] {
-  return [...new Set([...proseOf(content).matchAll(BACKSLASH_IMPORT)].map(([, path]) => path))]
+  const paths = [...proseOf(content).matchAll(BACKSLASH_IMPORT)]
+    .map(([, written]) => withoutEnding(written, ENDING))
+    .filter((path) => /\.\w{1,16}$/.test(path))
+  return [...new Set(paths)]
 }
 
 export function importPaths(content: string): string[] {
   const prose = proseOf(content)
   const paths = new Set<string>()
   for (const { 1: written, index } of prose.matchAll(IMPORT)) {
+    if (written.length > MAX_PATH_CHARS) continue
     const isInUnderscores = prose[index - 1] === '_'
-    const path = (isInUnderscores ? written.replace(/_+$/, '') : written)
-      .replace(/#.*$/, '')
-      .replace(/[.,:;!?]+$/, '')
-      .replaceAll('\\ ', ' ')
+    const [whole] = (isInUnderscores ? withoutEnding(written, '_') : written).split('#', 1)
+    const path = withoutEnding(whole, ENDING).replaceAll('\\ ', ' ')
     if (/^[\p{L}\p{N}._~/-]/u.test(path)) paths.add(path)
   }
   return [...paths]

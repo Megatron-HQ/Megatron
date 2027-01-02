@@ -37,6 +37,15 @@ function parseBlock(block: string): unknown {
   return parseBoundedFrontmatter(indented, { uniqueKeys: false })
 }
 
+// The text after the settings block, with plain line endings and no byte order mark.
+export function withoutFrontmatter(content: string): string {
+  const text = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  const block = extractFrontmatterBlock(text)
+  if (block === null) return text
+  const closing = text.indexOf('\n', text.indexOf('\n') + block.length + 2)
+  return closing === -1 ? '' : text.slice(closing + 1)
+}
+
 export function readClaudeFrontmatter(content: string): ClaudeFrontmatter {
   const block = extractFrontmatterBlock(content)
   if (block === null) return { state: 'none' }

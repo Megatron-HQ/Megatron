@@ -31,6 +31,11 @@ describe('the paths a rule waits for', () => {
     expect(rulePaths(content)).toBeNull()
   })
 
+  it('are unknown when the block is over Megatron’s own limit', () => {
+    const numbers = Array.from({ length: 11_000 }, (_, index) => index).join(', ')
+    expect(rulePaths(rule(`paths: 'src/**'\nnumbers: [${numbers}]`))).toBe('unknown')
+  })
+
   it('keep a comma inside braces', () => {
     expect(rulePaths(rule('paths: "src/*.{ts,tsx}, lib/**"'))).toEqual(['src/*.{ts,tsx}', 'lib/**'])
   })

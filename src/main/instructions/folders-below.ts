@@ -7,7 +7,9 @@ import { readAllowedDirectoryEntries } from '../permissions'
 // work and stops at a limit.
 
 const FOLDERS_PER_TURN = 50
-const INSTRUCTION_NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', '.claude'])
+// In small letters: most file systems open CLAUDE.md under any spelling. Where they don't, the file
+// isn't found at its path later.
+const INSTRUCTION_NAMES = new Set(['claude.md', 'claude.local.md', 'agents.md', '.claude'])
 
 export const SEARCH_LIMITS = { maxDepth: 64, maxFolders: 10_000, maxMilliseconds: 10_000 }
 
@@ -39,7 +41,7 @@ export async function findInstructionFoldersBelow(
       if (listing.status !== 'missing') isComplete = false
       continue
     }
-    if (depth > 0 && listing.entries.some(({ name }) => INSTRUCTION_NAMES.has(name)))
+    if (depth > 0 && listing.entries.some(({ name }) => INSTRUCTION_NAMES.has(name.toLowerCase())))
       folders.push(path)
     for (const { name, type } of listing.entries) {
       if (type !== 'directory' || shouldSkipDirectory(name)) continue
