@@ -4,6 +4,7 @@ import type { AutoMemory, AutoMemoryFile } from '../../shared/instructions'
 import { readSources, type SourceContent } from '../config/config-inspector'
 import { withoutFrontmatter } from '../ingest/claude-frontmatter'
 import { sharedRepositoryPathOf } from '../ingest/local-settings'
+import { shouldSkipDirectory } from '../ingest/project-discovery'
 import {
   allowedRealpathSync,
   allowedStatSync,
@@ -27,6 +28,13 @@ const SENT_LINES = 200
 const SENT_CHARACTERS = 25_000
 const MAX_INDEX_BYTES = 4 * 1024 * 1024
 const MAX_FOLDER_NAME = 200
+// A setting can point at any folder, such as a repository of notes, and this runs in the main process.
+const NOTE_WALK = {
+  maxDepth: 4,
+  maxFiles: 500,
+  maxFolders: 50,
+  skips: (name: string) => name.startsWith('.') || shouldSkipDirectory(name)
+}
 
 // Claude Code's own suffix for a name it had to cut.
 function suffixOf(path: string): string {
@@ -44,18 +52,18 @@ export function memoryFolderName(projectRoot: string): string {
 }
 
 // A project's file decides before the user's. Claude Code passes over a file that isn't valid JSON,
-// but one that only Megatron couldn't read may hold the answer.
+// but one that only Megatron couldn't read may hold another answer than the files below it.
 function decide<Value>(
   sources: readonly SourceContent[],
   read: (settings: SourceContent['settings']) => Value | null
 ): { value: Value | null; isCertain: boolean } {
+  let isCertain = true
   for (const { settings, status } of sources) {
-    if (status !== 'read' && status !== 'missing' && status !== 'invalid')
-      return { value: null, isCertain: false }
+    if (status !== 'read' && status !== 'missing' && status !== 'invalid') isCertain = false
     const value = read(settings)
-    if (value !== null) return { value, isCertain: true }
+    if (value !== null) return { value, isCertain }
   }
-  return { value: null, isCertain: true }
+  return { value: null, isCertain }
 }
 
 function folderSetting(value: unknown, home: string): string | null {
@@ -70,7 +78,8 @@ function locateFolder(
   home: string
 ): Pick<ShownAutoMemory, 'folder' | 'folderDoubt'> {
   const chosen = decide(sources, (settings) => folderSetting(settings.autoMemoryDirectory, home))
-  if (chosen.value !== null) return { folder: chosen.value, folderDoubt: null }
+  if (chosen.value !== null)
+    return { folder: chosen.value, folderDoubt: chosen.isCertain ? null : 'unread-settings' }
   const realPath = allowedRealpathSync(projectPath) ?? projectPath
   const repository = sharedRepositoryPathOf(realPath)
   const name = memoryFolderName(repository ?? realPath)
@@ -124,10 +133,13 @@ export function inspectAutoMemory(projectPath: string, home: string = homedir())
   const { sources } = readSources(projectPath, claudeConfig().settings)
   const { folder, folderDoubt } = locateFolder(projectPath, sources, home)
   const access = accessTo(folder)
-  const listing = access === 'read' ? markdownFilesIn(folder) : { files: [], isComplete: true }
-  const files = listing.files.map(fileAt).filter((file) => file !== null)
+  const listing =
+    access === 'read' ? markdownFilesIn(folder, NOTE_WALK) : { files: [], isComplete: true }
+  // Looked up on its own, so that a full list of notes can't hide the one file that is sent.
   const indexPath = join(folder, INDEX_FILE)
-  const index = files.find(({ path }) => path === indexPath)
+  const index = access === 'read' ? fileAt(indexPath) : null
+  const notePaths = listing.files.filter((path) => path !== indexPath)
+  const notes = notePaths.map(fileAt).filter((file) => file !== null)
   return {
     status: 'shown',
     folder,
@@ -135,10 +147,10 @@ export function inspectAutoMemory(projectPath: string, home: string = homedir())
     use: stateOfUse(sources),
     access,
     index: index ? readIndex(index) : null,
-    notes: files.filter((file) => file !== index),
+    notes,
     isComplete:
       (access === 'read' || access === 'missing') &&
       listing.isComplete &&
-      files.length === listing.files.length
+      notes.length === notePaths.length
   }
 }
