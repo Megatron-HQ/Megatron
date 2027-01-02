@@ -204,10 +204,17 @@ describe('the notes', () => {
 
   it('leave out packages and hidden folders, for a folder that holds more than notes', () => {
     const folder = folderOf(project)
-    const note = write(join(folder, 'a.md'), 'x')
+    const note = write(join(folder, 'build', 'a.md'), 'x')
     write(join(folder, 'node_modules', 'pkg', 'README.md'), 'x')
     write(join(folder, '.git', 'b.md'), 'x')
     expect(inspect()).toMatchObject({ notes: [{ path: note }], isComplete: true })
+  })
+
+  it('are incomplete when the index is there but can’t be opened', () => {
+    const folder = folderOf(project)
+    mkdirSync(folder, { recursive: true })
+    symlinkSync(join(root, 'gone'), join(folder, 'MEMORY.md'), 'junction')
+    expect(inspect()).toMatchObject({ index: null, isComplete: false })
   })
 
   it('stop at a limit of folders', () => {

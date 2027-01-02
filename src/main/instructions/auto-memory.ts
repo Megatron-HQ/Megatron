@@ -4,7 +4,6 @@ import type { AutoMemory, AutoMemoryFile } from '../../shared/instructions'
 import { readSources, type SourceContent } from '../config/config-inspector'
 import { withoutFrontmatter } from '../ingest/claude-frontmatter'
 import { sharedRepositoryPathOf } from '../ingest/local-settings'
-import { shouldSkipDirectory } from '../ingest/project-discovery'
 import {
   allowedRealpathSync,
   allowedStatSync,
@@ -33,7 +32,7 @@ const NOTE_WALK = {
   maxDepth: 4,
   maxFiles: 500,
   maxFolders: 50,
-  skips: (name: string) => name.startsWith('.') || shouldSkipDirectory(name)
+  skips: (name: string) => name.startsWith('.') || name === 'node_modules'
 }
 
 // Claude Code's own suffix for a name it had to cut.
@@ -151,6 +150,7 @@ export function inspectAutoMemory(projectPath: string, home: string = homedir())
     isComplete:
       (access === 'read' || access === 'missing') &&
       listing.isComplete &&
-      notes.length === notePaths.length
+      notes.length === notePaths.length &&
+      (index !== null || !listing.files.includes(indexPath))
   }
 }
