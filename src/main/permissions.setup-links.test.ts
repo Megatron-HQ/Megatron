@@ -136,6 +136,8 @@ describe('links that make up the Claude Code setup', () => {
     writeFile(join(real, 'projects', 'p', 'session.jsonl'), '{"a":1}\n{"b":2}\n')
     writeFile(join(real, 'settings.json'), '{"enabledPlugins":{}}')
     writeFile(join(real, 'history.jsonl'), '{}\n')
+    writeFile(join(real, 'CLAUDE.md'), 'Instructions')
+    writeFile(join(real, 'rules', 'style.md'), 'Style')
     linkDirectory(real, claude)
 
     expect(text(join(claude, 'skills', 'mine', 'SKILL.md'))).toBe('Mine')
@@ -150,6 +152,8 @@ describe('links that make up the Claude Code setup', () => {
     expect(lines).toEqual(['{"a":1}', '{"b":2}'])
     expect(text(join(claude, 'settings.json'))).toBe('{"enabledPlugins":{}}')
     expect(text(join(claude, 'history.jsonl'))).toBe('{}\n')
+    expect(text(join(claude, 'CLAUDE.md'))).toBe('Instructions')
+    expect(text(join(claude, 'rules', 'style.md'))).toBe('Style')
     watchAllowedPath(
       join(claude, 'skills'),
       () => undefined,
@@ -159,10 +163,10 @@ describe('links that make up the Claude Code setup', () => {
 
   it('denies ~/.claude files outside the Tier 1 set even when ~/.claude is a link', () => {
     const real = join(home, 'dotfiles', 'claude')
-    writeFile(join(real, 'CLAUDE.md'), 'instructions')
+    writeFile(join(real, '.credentials.json'), 'secret')
     linkDirectory(real, claude)
 
-    expect(readAllowedFile(join(claude, 'CLAUDE.md')).status).toBe('unavailable')
+    expect(readAllowedFile(join(claude, '.credentials.json')).status).toBe('unavailable')
   })
 
   it('reads settings.json and ~/.claude.json when each alone is a linked file', (context) => {

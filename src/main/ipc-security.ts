@@ -193,6 +193,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     // Null: the user's own settings. A path: one granted folder, refused in main if it isn't.
     case IPC_CHANNELS.inspectConfig:
     case IPC_CHANNELS.inspectHooks:
+    case IPC_CHANNELS.inspectInstructions:
       valid = args.length === 1 && isProjectChoice(value)
       break
     case IPC_CHANNELS.revealConfigSource:

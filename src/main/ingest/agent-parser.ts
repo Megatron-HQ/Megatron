@@ -1,6 +1,7 @@
-import { FrontmatterLimitError, parseBoundedFrontmatter } from '../../shared/frontmatter'
+import { parseBoundedFrontmatter } from '../../shared/frontmatter'
 import type { AgentProblem, AgentStatus } from '../../shared/ipc'
 import { HIDDEN, redactRule } from '../config/redact'
+import { isQuoted, readClaudeFrontmatter } from './claude-frontmatter'
 import { extractFrontmatterBlock } from './skill-parser'
 
 // Reads an agent file the way Claude Code does: docs/agents.md, How a file is read.
@@ -32,37 +33,10 @@ const MAX_VALUE_CHARS = 200
 const MAX_LIST_ITEMS = 100
 const MAX_FIELDS = 64
 
-const SETTING_LINE = /^([a-zA-Z_-]+):[ \t]+(.+)$/
 // YAML lets a whole map stand as a key, and its text could hold a value.
 const SETTING_NAME = /^[\w.-]{1,100}$/
 // A tool's name, or a rule closed by its last character.
 const TOOL_RULE = /^[A-Za-z_*][\w.*:-]*(?:\([\s\S]*\))?$/
-const NEEDS_QUOTES = /[{}[\]*&#!|>%@`]|: /
-
-function isQuoted(value: string): boolean {
-  return /^(?:"[\s\S]*"|'[\s\S]*')$/.test(value)
-}
-
-// Claude Code's second attempt at a block that isn't valid YAML: put each awkward one-line value
-// in quotes. A line that continues another is left alone, so a problem there stays one.
-function quoteAwkwardValues(block: string): string {
-  return block
-    .split('\n')
-    .map((line) => {
-      const setting = SETTING_LINE.exec(line)
-      if (!setting) return line
-      const [, key, value] = setting
-      if (isQuoted(value.trim()) || !NEEDS_QUOTES.test(value)) return line
-      return `${key}: ${JSON.stringify(value)}`
-    })
-    .join('\n')
-}
-
-// Claude Code's YAML reader takes a tab as indentation and keeps the last of a repeated key.
-function parseBlock(block: string): unknown {
-  const indented = block.replace(/^\t+/gm, (tabs) => '  '.repeat(tabs.length))
-  return parseBoundedFrontmatter(indented, { uniqueKeys: false })
-}
 
 function declaredName(block: string): string | null {
   const value = /^name:[ \t]+(.+)$/m.exec(block)?.[1].trim() ?? ''
@@ -71,23 +45,11 @@ function declaredName(block: string): string | null {
 }
 
 function readSettings(content: string): Settings {
-  const block = extractFrontmatterBlock(content)
-  if (block === null) return { state: 'none' }
-  for (const attempt of [block, quoteAwkwardValues(block)]) {
-    try {
-      const values = parseBlock(attempt)
-      return typeof values === 'object' && values !== null && !Array.isArray(values)
-        ? { state: 'read', values: values as Record<string, unknown> }
-        : { state: 'none' }
-    } catch (error) {
-      // Megatron's own limit, which says nothing about what Claude Code makes of the file.
-      if (error instanceof FrontmatterLimitError)
-        return { state: 'over-limit', declaredName: declaredName(block) }
-    }
-  }
-  return { state: 'unreadable', declaredName: declaredName(block) }
+  const settings = readClaudeFrontmatter(content)
+  return 'block' in settings
+    ? { state: settings.state, declaredName: declaredName(settings.block) }
+    : settings
 }
-
 function text(value: unknown, maximumChars = MAX_VALUE_CHARS): string | null {
   return typeof value === 'string' && value.trim() !== ''
     ? value.trim().slice(0, maximumChars)

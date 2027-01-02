@@ -24,7 +24,7 @@ const isSameFolder = (a: string, b: string): boolean =>
 
 // The folder Claude Code calls the repository root: the checkout holding `folder`, or for a linked
 // worktree its main checkout. A folder above the grant can't be seen, so it isn't found.
-function repositoryRootOf(folder: string): string | null {
+export function repositoryRootOf(folder: string): string | null {
   const git = allowedStatSync(join(folder, '.git'))
   if (git === null) {
     const parent = dirname(folder)
