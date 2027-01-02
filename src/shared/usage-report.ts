@@ -11,11 +11,12 @@ export interface UsageReportRequest {
 }
 
 // Prompts come from Claude Code's prompt history and the rest from transcripts, which reach back
-// differently. Cost began later still.
+// differently. The counters that tokens and cost come from began later still.
 export interface ReportCoverage {
   prompts: HistoryCoverage
-  usage: HistoryCoverage // tokens and responses
+  tokens: HistoryCoverage
   cost: HistoryCoverage
+  responses: HistoryCoverage
 }
 
 export interface ReportCost {
@@ -25,7 +26,8 @@ export interface ReportCost {
   hasPartialCost: boolean
 }
 
-// Null is unknown, never zero: nothing is recorded, in a time Megatron didn't fully observe.
+// Null is unknown, never zero: nothing is recorded, in a time Megatron didn't fully observe or for
+// work that Claude Code wrote no counter for.
 export interface ReportFigures {
   prompts: number | null
   tokens: TokenCounts | null
@@ -59,6 +61,8 @@ export interface ReportSpan extends ReportFigures {
   endAt: string // exclusive, and no later than just after the report was made
   responses: ReportResponses | null
   coverage: ReportCoverage
+  // Active in this time. Not a gap in coverage: a session that is still open has no counter yet.
+  sessionsWithoutCost: number
 }
 
 export interface UsageReport extends ReportSpan {
@@ -69,7 +73,6 @@ export interface UsageReport extends ReportSpan {
   trend: ReportBucket[]
   previous: ReportSpan
   costSince: string | null // the first session with a recorded cost
-  sessionsWithoutCost: number // started in this period
   // Known, but at no known time, so in no period at all. Null for one project.
   undated: { tokens: number; costUsd: number } | null
 }

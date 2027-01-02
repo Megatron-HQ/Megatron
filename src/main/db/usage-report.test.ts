@@ -151,11 +151,13 @@ describe('a report', () => {
 describe('time that was not observed', () => {
   it('is unknown, while an observed day without use is zero', () => {
     observed(at(2026, 11, 10, 0))
+    tokens(at(2026, 10, 1), 1)
     const { trend } = report()
     expect(trend[8]).toMatchObject({ prompts: null, tokens: null, cost: null })
     expect(trend[8].coverage).toEqual({
       prompts: 'unavailable',
-      usage: 'unavailable',
+      tokens: 'unavailable',
+      responses: 'unavailable',
       cost: 'unavailable'
     })
     expect(trend[9]).toMatchObject({ prompts: 0, tokens: { total: 0 } })
@@ -169,9 +171,9 @@ describe('time that was not observed', () => {
 
   it('does not count what came after today’s last Scan as missing', () => {
     observed(at(2026, 9, 1), at(2026, 11, 20, 9))
-    expect(report().coverage).toMatchObject({ prompts: 'available', usage: 'available' })
+    expect(report().coverage).toMatchObject({ prompts: 'available', responses: 'available' })
     now = new Date(2026, 10, 21, 12)
-    expect(report().coverage).toMatchObject({ prompts: 'partial', usage: 'partial' })
+    expect(report().coverage).toMatchObject({ prompts: 'partial', responses: 'partial' })
   })
 
   it('includes every cost from before the first recorded one', () => {
@@ -185,9 +187,51 @@ describe('time that was not observed', () => {
     expect(report()).toMatchObject({
       cost: { usd: 2 },
       costSince: at(2026, 11, 5),
-      coverage: { cost: 'partial', usage: 'available' },
+      coverage: { cost: 'partial', responses: 'available' },
       previous: { cost: null, coverage: { cost: 'unavailable' } }
     })
+  })
+})
+
+describe('a session without a recorded counter', () => {
+  beforeEach(() => {
+    observed(at(2026, 9, 1))
+    cost('priced', at(2026, 9, 2), 1)
+    tokens(at(2026, 9, 2), 1)
+    session('open', at(2026, 11, 5), '/b')
+    response('1', at(2026, 11, 5), 'high', 'open')
+    response('2', at(2026, 11, 7), 'high', 'open')
+    prompts(at(2026, 11, 5), 1, '/b')
+    prompts(at(2026, 11, 5), 1, '/a')
+  })
+
+  it('makes tokens and cost unknown where nothing else is recorded, never zero', () => {
+    const { trend, groups, ...total } = report()
+    expect(total).toMatchObject({ tokens: null, cost: null, sessionsWithoutCost: 1 })
+    expect(trend[3]).toMatchObject({ tokens: { total: 0 }, cost: { usd: 0 } })
+    for (const day of [4, 6]) expect(trend[day]).toMatchObject({ tokens: null, cost: null })
+    expect(groups).toMatchObject([
+      { key: '/a', tokens: { total: 0 }, cost: { usd: 0 } },
+      { key: '/b', tokens: null, cost: null }
+    ])
+  })
+
+  it('is counted beside what is recorded, and keeps the time covered', () => {
+    tokens(at(2026, 11, 6), 5)
+    expect(report()).toMatchObject({
+      tokens: { input: 5 },
+      coverage: { tokens: 'available', cost: 'available' },
+      previous: { sessionsWithoutCost: 0 }
+    })
+  })
+})
+
+it('covers no tokens from before the first recorded ones', () => {
+  observed(at(2026, 9, 1))
+  tokens(at(2026, 11, 5), 1)
+  expect(report()).toMatchObject({
+    coverage: { tokens: 'partial', responses: 'available' },
+    previous: { tokens: null, coverage: { tokens: 'unavailable' } }
   })
 })
 
@@ -203,6 +247,7 @@ describe('the groups', () => {
     })
     prompts(at(2026, 11, 2), 1, '/repo')
     prompts(at(2026, 11, 2), 2, '/tree')
+    tokens(at(2026, 9, 2), 1)
     tokens(at(2026, 11, 2), 5, '/other')
     expect(report({}, identity).groups).toMatchObject([
       { key: '/other', prompts: 0, tokens: { input: 5 } },
@@ -292,6 +337,30 @@ describe('one project', () => {
     })
     expect(report()).toMatchObject({ prompts: 4, cost: { usd: 6 }, sessionsWithoutCost: 2 })
   })
+})
+
+it('finds a project under any path that leads to it, with all its continued work', () => {
+  const entry = { kind: 'repository' as const }
+  const identity = readProjectIdentity({
+    locations: [
+      { ...entry, id: 'r', path: '/repo' },
+      { ...entry, id: 'w', path: '/tree', linkedTo: 'r' }
+    ] as never,
+    claudeCodeFolders: []
+  })
+  observed(at(2026, 9, 1))
+  cost('end', at(2026, 11, 3), 2)
+  session('start', at(2026, 11, 2), '/elsewhere')
+  archive
+    .prepare(
+      "UPDATE history_sessions SET continued_in_session_id = 'end' WHERE session_id = 'start'"
+    )
+    .run()
+  response('1', at(2026, 11, 2), 'high', 'start')
+  response('2', at(2026, 11, 3), 'high', 'end')
+  const ask = (project: string): UsageReport => report({ project, groupBy: 'effort' }, identity)
+  expect(ask('/tree')).toMatchObject({ cost: { usd: 2 }, responses: { count: 2 } })
+  expect(ask('/elsewhere')).toMatchObject({ responses: { count: 0 } })
 })
 
 describe('the period before', () => {

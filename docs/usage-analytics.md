@@ -262,13 +262,19 @@ terminal totals; nothing is placed by session start.
 - **The period before.** A month or year is compared with the one before it, a custom range with as many
   days before it. A period that is still running is compared with the same stretch of the one before,
   to the same time of day, and never with the whole of it.
-- **Coverage, per figure.** Prompts, usage (tokens and responses) and cost reach back differently, so
-  each has its own. Cost also needs a recorded cost: nothing before the first one is covered. Nothing
-  recorded reads as zero only in time that was fully observed, otherwise as unknown. Time since a Scan
-  earlier today counts as observed: it isn't missing, only not read yet.
+- **Coverage, per figure.** Prompts, responses, tokens and cost reach back differently, so each has its
+  own. Tokens and cost come from `cost-state`, so nothing before the first recorded one is covered.
+  Nothing recorded reads as zero only in time that was fully observed, otherwise as unknown. Time since
+  a Scan earlier today counts as observed: it isn't missing, only not read yet.
+- **A session without a usable `cost-state`** makes tokens and cost unknown, never zero, wherever it was
+  active and nothing else is recorded. It doesn't lower the coverage: a session that is still open has
+  none yet, so every running month would read as incomplete. The report counts such sessions instead,
+  for both periods.
 - **What a grouping can't say is left out.** Prompts are split by project only. Effort is known only per
   response, so a report by effort counts responses and their output, which is close to the recorded
   token totals but not equal (hazard 1). Reading responses is also most of the time such a report takes.
+- One project's figures include the work continued in it from elsewhere: responses are filed with the
+  session their lineage ends in, as tokens and cost are.
 - Usage at no known time is in no period. The report names it beside the total.
 
 ## Stale skills

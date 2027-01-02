@@ -88,6 +88,17 @@ describe('the period before', () => {
     ])
   })
 
+  it('starts at midnight, also before a day that has none', () => {
+    process.env.TZ = 'America/Santiago'
+    try {
+      const clocksChange = custom('2026-09-06', '2026-09-07')
+      expect(periodBounds(clocksChange, LATER).start.getHours()).toBe(1)
+      expect(before(clocksChange)[0]).toEqual(new Date(2026, 8, 4))
+    } finally {
+      process.env.TZ = 'America/Chicago'
+    }
+  })
+
   it('goes only as far as a running one has come', () => {
     const now = new Date(2027, 0, 2, 10, 30)
     expect(before(thisMonth(now), now)).toEqual([

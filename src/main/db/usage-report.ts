@@ -40,7 +40,6 @@ interface TokenRow extends Omit<TokenCounts, 'total'> {
   model: string
 }
 interface ResponseRow extends ReportResponses {
-  project: string | null
   effort: string | null
 }
 interface CostRow extends ReportCost {
@@ -57,6 +56,12 @@ interface GroupRows extends TimedRows {
   responses: ResponseRow[]
 }
 
+// A session Claude Code wrote no usable counter for, from its start to its last response.
+interface UncountedSession {
+  project: string
+  from: string
+  to: string
+}
 interface Interval {
   start: Date
   end: Date
@@ -94,13 +99,9 @@ function sumResponses(rows: ResponseRow[]): ReportResponses {
   }
 }
 
-// Nothing recorded means zero only where everything was observed.
-function known<Row, Sum>(
-  rows: Row[],
-  coverage: HistoryCoverage,
-  sum: (rows: Row[]) => Sum
-): Sum | null {
-  return rows.length > 0 || coverage === 'available' ? sum(rows) : null
+// Nothing recorded means zero only where everything was observed and nothing went uncounted.
+function known<Row, Sum>(rows: Row[], isComplete: boolean, sum: (rows: Row[]) => Sum): Sum | null {
+  return rows.length > 0 || isComplete ? sum(rows) : null
 }
 
 function combine(parts: TimedRows[]): TimedRows {
@@ -111,11 +112,15 @@ function combine(parts: TimedRows[]): TimedRows {
   }
 }
 
-function figures({ prompts, tokens, cost }: TimedRows, coverage: ReportCoverage): ReportFigures {
+function figures(
+  { prompts, tokens, cost }: TimedRows,
+  coverage: ReportCoverage,
+  hasUncounted: boolean
+): ReportFigures {
   return {
-    prompts: known(prompts, coverage.prompts, sumPrompts),
-    tokens: known(tokens, coverage.usage, sumTokens),
-    cost: known(cost, coverage.cost, sumCost)
+    prompts: known(prompts, coverage.prompts === 'available', sumPrompts),
+    tokens: known(tokens, coverage.tokens === 'available' && !hasUncounted, sumTokens),
+    cost: known(cost, coverage.cost === 'available' && !hasUncounted, sumCost)
   }
 }
 
@@ -129,9 +134,29 @@ function bucketsOf(start: Date, last: Date): { size: 'day' | 'month'; starts: Da
   return { size: isShort ? 'day' : 'month', starts }
 }
 
+// Claude Code began to write its counters long after it began to keep transcripts.
+function counterCoverage(
+  { start, end }: Interval,
+  transcripts: HistoryCoverage,
+  since: string | null
+): HistoryCoverage {
+  if (transcripts === 'future' || transcripts === 'unavailable') return transcripts
+  if (since === null || end.toISOString() <= since) return 'unavailable'
+  return start.toISOString() < since ? 'partial' : transcripts
+}
+
+function knownResponses(
+  { responses }: GroupRows,
+  coverage: ReportCoverage
+): ReportResponses | null {
+  return known(responses, coverage.responses === 'available', sumResponses)
+}
+
 class ReportReader {
   private readonly promptRanges: CoverageRange[]
-  private readonly usageRanges: CoverageRange[]
+  private readonly transcriptRanges: CoverageRange[]
+  private readonly uncounted: UncountedSession[]
+  private readonly tokensSince: string | null
   private readonly costs: KnownCosts
   private readonly costRows: CostRow[] // oldest first
   private readonly project: string | null
@@ -145,11 +170,16 @@ class ReportReader {
     private readonly now: Date,
     since: Date
   ) {
-    this.project = project
+    this.project = project === null ? null : projectOf(project)
     this.byEffort = groupBy === 'effort'
     this.promptRanges = this.ranges('history_coverage')
-    this.usageRanges = this.ranges('history_transcript_coverage')
+    this.transcriptRanges = this.ranges('history_transcript_coverage')
     this.costs = readKnownCosts(db, since.toISOString())
+    this.tokensSince = db
+      .prepare('SELECT MIN(allocated_at) FROM history_token_shares')
+      .pluck()
+      .get() as string | null
+    this.uncounted = this.findUncounted()
     this.costSince = [...this.costs.recorded]
       .map((id) => this.costs.sessions.get(id)!.startedAt)
       .reduce<string | null>((first, at) => (first === null || at < first ? at : first), null)
@@ -174,17 +204,33 @@ class ReportReader {
     return this.db.prepare(`SELECT * FROM ${table} ORDER BY start_at`).all() as CoverageRange[]
   }
 
+  private findUncounted(): UncountedSession[] {
+    const lastResponse = this.db
+      .prepare('SELECT MAX(invoked_at) FROM history_turns WHERE session_id = ?')
+      .pluck()
+    return [...this.costs.sessions]
+      .filter(([id, { isContinued }]) => !isContinued && !this.costs.lineageOf.has(id))
+      .map(([id, { project, startedAt }]) => ({
+        project: this.projectOf(project),
+        from: startedAt,
+        to: (lastResponse.get(id) as string | null) ?? startedAt
+      }))
+      .filter(({ project }) => this.isIncluded(project))
+  }
+
+  uncountedIn({ start, end }: Interval): UncountedSession[] {
+    const [from, until] = [start.toISOString(), end.toISOString()]
+    return this.uncounted.filter((session) => session.to >= from && session.from < until)
+  }
+
   private isIncluded(project: string): boolean {
     return this.project === null || project === this.project
   }
 
-  private rowsIn<Row extends { project: string | null }>(
-    sql: string,
-    { start, end }: Interval
-  ): Array<Row & { project: string }> {
+  private rowsIn<Row extends { project: string }>(sql: string, { start, end }: Interval): Row[] {
     if (start >= end) return []
     return (this.db.prepare(sql).all(start.toISOString(), end.toISOString()) as Row[])
-      .map((row) => ({ ...row, project: this.projectOf(row.project ?? '') }))
+      .map((row) => ({ ...row, project: this.projectOf(row.project) }))
       .filter((row) => this.isIncluded(row.project))
   }
 
@@ -219,23 +265,36 @@ class ReportReader {
 
   // Finding a response by its time means going through all of them, so they are read only when needed
   // and once for a whole period. That is most of the time a report by effort takes.
-  private responses(interval: Interval): ResponseRow[] {
-    if (!this.byEffort) return []
-    return this.rowsIn<ResponseRow>(
-      `SELECT ${this.project === null ? 'NULL AS project' : 'project'}, effort, COUNT(*) AS count,
-         SUM(output_tokens) AS outputTokens
-       FROM ${knownResponsesSql(this.db, { withProject: this.project !== null })}
-       WHERE invoked_at >= ? AND invoked_at < ? GROUP BY ${this.project === null ? '' : 'project,'} effort`,
-      interval
+  private responses({ start, end }: Interval): ResponseRow[] {
+    if (!this.byEffort || start >= end) return []
+    const isSplit = this.project !== null
+    const rows = this.db
+      .prepare(
+        `SELECT ${isSplit ? 'session_id AS sessionId,' : ''} effort, COUNT(*) AS count,
+           SUM(output_tokens) AS outputTokens
+         FROM ${knownResponsesSql(this.db)} WHERE invoked_at >= ? AND invoked_at < ?
+         GROUP BY ${isSplit ? 'session_id,' : ''} effort`
+      )
+      .all(start.toISOString(), end.toISOString()) as Array<ResponseRow & { sessionId?: string }>
+    return rows.filter(
+      ({ sessionId }) =>
+        sessionId === undefined || this.isIncluded(this.projectOfSession(sessionId))
     )
   }
 
+  // Where its tokens and cost are filed: with the session that its work ended in.
+  private projectOfSession(id: string): string {
+    const lineage = this.costs.lineages.get(this.costs.lineageOf.get(id) ?? '')
+    return this.projectOf(lineage?.project ?? this.costs.sessions.get(id)?.project ?? '')
+  }
+
   coverage(interval: Interval): ReportCoverage {
-    const usage = this.coverageIn(this.usageRanges, interval)
+    const responses = this.coverageIn(this.transcriptRanges, interval)
     return {
       prompts: this.coverageIn(this.promptRanges, interval),
-      usage,
-      cost: this.costCoverage(interval, usage)
+      tokens: counterCoverage(interval, responses, this.tokensSince),
+      cost: counterCoverage(interval, responses, this.costSince),
+      responses
     }
   }
 
@@ -247,36 +306,19 @@ class ReportReader {
     return historyCoverage(start, wasReadToday && isOpen ? lastRead : end, ranges, this.now)
   }
 
-  // Claude Code began to record cost long after it began to keep transcripts.
-  private costCoverage({ start, end }: Interval, usage: HistoryCoverage): HistoryCoverage {
-    if (usage === 'future' || usage === 'unavailable') return usage
-    if (this.costSince === null || end.toISOString() <= this.costSince) return 'unavailable'
-    return start.toISOString() < this.costSince ? 'partial' : usage
-  }
-
   span(interval: Interval, timed: TimedRows): { span: ReportSpan; rows: GroupRows } {
     const coverage = this.coverage(interval)
     const rows = { ...timed, responses: this.responses(interval) }
+    const uncounted = this.uncountedIn(interval)
     const span = {
       startAt: interval.start.toISOString(),
       endAt: interval.end.toISOString(),
-      ...figures(rows, coverage),
-      responses: this.byEffort ? known(rows.responses, coverage.usage, sumResponses) : null,
-      coverage
+      ...figures(rows, coverage, uncounted.length > 0),
+      responses: this.byEffort ? knownResponses(rows, coverage) : null,
+      coverage,
+      sessionsWithoutCost: uncounted.length
     }
     return { span, rows }
-  }
-
-  sessionsWithoutCost({ start, end }: Interval): number {
-    const [from, until] = [start.toISOString(), end.toISOString()]
-    return [...this.costs.sessions].filter(
-      ([id, { project, startedAt, isContinued }]) =>
-        startedAt >= from &&
-        startedAt < until &&
-        !isContinued &&
-        !this.costs.lineageOf.has(id) &&
-        this.isIncluded(this.projectOf(project))
-    ).length
   }
 
   undated(): UsageReport['undated'] {
@@ -310,8 +352,8 @@ function groupRows(
     for (const row of responses) groupOf(effortBucket(row.effort)).responses.push(row)
     return groups
   }
-  const keyOf = (row: { project: string | null; model: string | null }): string =>
-    groupBy === 'project' ? (row.project ?? '') : (row.model ?? UNATTRIBUTED_COST_MODEL)
+  const keyOf = (row: { project: string; model: string | null }): string =>
+    groupBy === 'project' ? row.project : (row.model ?? UNATTRIBUTED_COST_MODEL)
   if (groupBy === 'project') for (const row of prompts) groupOf(row.project).prompts.push(row)
   for (const row of tokens) groupOf(keyOf(row)).tokens.push(row)
   for (const row of cost) groupOf(keyOf(row)).cost.push(row)
@@ -321,14 +363,15 @@ function groupRows(
 function groupFigures(
   rows: GroupRows,
   groupBy: ReportGrouping,
-  coverage: ReportCoverage
+  coverage: ReportCoverage,
+  hasUncounted: boolean
 ): Omit<ReportGroup, 'key'> {
-  const { prompts, tokens, cost } = figures(rows, coverage)
+  const { prompts, tokens, cost } = figures(rows, coverage, hasUncounted)
   return {
     prompts: groupBy === 'project' ? prompts : null,
     tokens: groupBy === 'effort' ? null : tokens,
     cost: groupBy === 'effort' ? null : cost,
-    responses: groupBy === 'effort' ? known(rows.responses, coverage.usage, sumResponses) : null
+    responses: groupBy === 'effort' ? knownResponses(rows, coverage) : null
   }
 }
 
@@ -346,18 +389,28 @@ function compareGroups(groupBy: ReportGrouping): (a: ReportGroup, b: ReportGroup
 function reportGroups(
   rows: GroupRows,
   groupBy: ReportGrouping,
-  coverage: ReportCoverage
+  coverage: ReportCoverage,
+  uncounted: UncountedSession[]
 ): Pick<UsageReport, 'groups' | 'others'> {
+  // No counter means no model either, so any model can be missing some of its use.
+  const uncountedProjects = new Set(uncounted.map(({ project }) => project))
+  const hasUncounted = (key: string): boolean =>
+    groupBy === 'project' ? uncountedProjects.has(key) : uncounted.length > 0
+
   const grouped = groupRows(rows, groupBy)
   const groups = [...grouped]
-    .map(([key, group]) => ({ key, ...groupFigures(group, groupBy, coverage) }))
+    .map(([key, group]) => ({ key, ...groupFigures(group, groupBy, coverage, hasUncounted(key)) }))
     .sort(compareGroups(groupBy))
-  const past = groups.slice(MAX_GROUPS).map(({ key }) => grouped.get(key)!)
+  const pastKeys = groups.slice(MAX_GROUPS).map(({ key }) => key)
+  const past = pastKeys.map((key) => grouped.get(key)!)
   if (past.length === 0) return { groups, others: null }
   const together = { ...combine(past), responses: past.flatMap(({ responses }) => responses) }
   return {
     groups: groups.slice(0, MAX_GROUPS),
-    others: { count: past.length, ...groupFigures(together, groupBy, coverage) }
+    others: {
+      count: past.length,
+      ...groupFigures(together, groupBy, coverage, pastKeys.some(hasUncounted))
+    }
   }
 }
 
@@ -381,7 +434,7 @@ function reportTrend(
       startAt: from.toISOString(),
       endAt: interval.end.toISOString(),
       isRunning: from <= now && until > now,
-      ...figures(rows, coverage),
+      ...figures(rows, coverage, reader.uncountedIn(interval).length > 0),
       coverage
     }
   })
@@ -408,11 +461,10 @@ export function getUsageReport(
     return {
       ...span,
       isRunning: bounds.isRunning,
-      ...reportGroups(rows, request.groupBy, span.coverage),
+      ...reportGroups(rows, request.groupBy, span.coverage, reader.uncountedIn(bounds)),
       ...trend,
       previous: reader.span(before, reader.rows(before)).span,
       costSince: reader.costSince,
-      sessionsWithoutCost: reader.sessionsWithoutCost(bounds),
       undated: reader.undated()
     }
   })()

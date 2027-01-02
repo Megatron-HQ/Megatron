@@ -31,6 +31,7 @@ export function dateFrom(key: string): Date {
   return new Date(year, month - 1, day)
 }
 
+// Midnight of a day, or the first moment of one whose clocks go forward at midnight.
 export function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
 }
@@ -83,7 +84,7 @@ function onePeriodEarlier(period: ReportPeriod, date: Date): Date {
 // before as has passed of it, or the first days of every month would look like a collapse.
 export function previousBounds(period: ReportPeriod, now: Date): PeriodBounds {
   const { start, isRunning } = periodBounds(period, now)
-  const previousStart = onePeriodEarlier(period, start)
+  const previousStart = addDays(onePeriodEarlier(period, start), 0)
   if (!isRunning || start > now) return { start: previousStart, end: start, isRunning: false }
   const reached = afterNow(onePeriodEarlier(period, now))
   return { start: previousStart, end: earlier(reached, lastMomentBefore(period, now)), isRunning }
