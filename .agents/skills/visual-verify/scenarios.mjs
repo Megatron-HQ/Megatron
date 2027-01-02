@@ -284,6 +284,16 @@ async function openUsagePanel(window, panelName) {
   await window.locator('header').getByText(panelName, { exact: true }).waitFor()
 }
 
+async function openReports(window, app, mode) {
+  await app.evaluate(
+    (_, selected) => globalThis.megatronVisualFixtures.set('usage:report', selected),
+    mode
+  )
+  await openUsagePanel(window, 'Reports')
+  await window.getByRole('table', { name: 'Usage by project', exact: true }).waitFor()
+  await window.waitForTimeout(MOTION_SETTLE_MS)
+}
+
 async function openTokenDetails(window, app, { hourly = false, theme = 'light' } = {}) {
   await app.evaluate(() =>
     globalThis.megatronVisualFixtures.set('usage:overview', 'usage-history-token-details')
@@ -2596,6 +2606,67 @@ export const scenarios = [
     async run(window) {
       await openUsageSection(window)
       await window.waitForTimeout(MOTION_SETTLE_MS)
+    }
+  },
+  {
+    name: 'usage-reports',
+    screen: 'usage',
+    run: (window, app) => openReports(window, app, 'reports-full')
+  },
+  {
+    name: 'usage-reports-dark',
+    screen: 'usage',
+    async run(window, app) {
+      await setDarkTheme(window)
+      await openReports(window, app, 'reports-partial')
+    }
+  },
+  {
+    // The longest notes, days that weren't recorded, and cost that is only a floor.
+    name: 'usage-reports-partial',
+    screen: 'usage',
+    run: (window, app) => openReports(window, app, 'reports-partial')
+  },
+  {
+    name: 'usage-reports-breakdown',
+    screen: 'usage',
+    async run(window, app) {
+      await openReports(window, app, 'reports-full')
+      await window.getByRole('button', { name: 'Show all 112', exact: true }).click()
+      await window.getByText('100 more', { exact: true }).scrollIntoViewIfNeeded()
+    }
+  },
+  {
+    name: 'usage-reports-table',
+    screen: 'usage',
+    async run(window, app) {
+      await openReports(window, app, 'reports-partial')
+      await window.getByRole('radio', { name: 'Table', exact: true }).click()
+      await window.getByRole('table', { name: 'Usage by day', exact: true }).waitFor()
+      await window.getByRole('radio', { name: 'Table', exact: true }).scrollIntoViewIfNeeded()
+    }
+  },
+  {
+    name: 'usage-reports-custom-dark',
+    screen: 'usage',
+    async run(window, app) {
+      await setDarkTheme(window)
+      await openReports(window, app, 'reports-full')
+      await window.getByRole('radio', { name: 'Custom', exact: true }).click()
+      await window.getByLabel('From', { exact: true }).fill('2026-11-02')
+      await window.getByLabel('To', { exact: true }).fill('2026-11-20')
+      await window.getByRole('table', { name: 'Usage by project', exact: true }).waitFor()
+    }
+  },
+  {
+    name: 'usage-reports-custom-problem',
+    screen: 'usage',
+    async run(window, app) {
+      await openReports(window, app, 'reports-full')
+      await window.getByRole('radio', { name: 'Custom', exact: true }).click()
+      await window.getByLabel('From', { exact: true }).fill('2026-11-20')
+      await window.getByLabel('To', { exact: true }).fill('2026-11-02')
+      await window.getByText('The first date is after the last.', { exact: true }).waitFor()
     }
   },
   {

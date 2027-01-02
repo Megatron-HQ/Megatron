@@ -268,8 +268,13 @@ function tokenDetailsWindow(days, multiplier) {
   }
 }
 
+// The calendar opens on the current year, which has too little in it for these scenarios until autumn.
+function calendarNow() {
+  return new Date(new Date().getFullYear(), 10, 15, 12)
+}
+
 export function usageHistoryFixture(channel, args, original, mode) {
-  const now = new Date()
+  const now = channel === 'usage:calendar' ? calendarNow() : new Date()
   if (channel === 'usage:projects') {
     const names = [
       ...HISTORY_PROJECT_NAMES,

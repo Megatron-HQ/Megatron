@@ -9,17 +9,19 @@ import {
   previousBounds,
   type PeriodBounds
 } from '../../shared/report-period'
-import type {
-  ReportBucket,
-  ReportCost,
-  ReportCoverage,
-  ReportFigures,
-  ReportGroup,
-  ReportGrouping,
-  ReportResponses,
-  ReportSpan,
-  UsageReport,
-  UsageReportRequest
+import { isClaudeAppScratchPath } from '../../shared/usage-projects'
+import {
+  CLAUDE_APP_CHATS_GROUP,
+  type ReportBucket,
+  type ReportCost,
+  type ReportCoverage,
+  type ReportFigures,
+  type ReportGroup,
+  type ReportGrouping,
+  type ReportResponses,
+  type ReportSpan,
+  type UsageReport,
+  type UsageReportRequest
 } from '../../shared/usage-report'
 import { knownResponsesSql } from './known-calls'
 import { readKnownCosts, type KnownCosts } from './known-costs'
@@ -344,6 +346,10 @@ class ReportReader {
   }
 }
 
+function projectGroup(project: string): string {
+  return isClaudeAppScratchPath(project) ? CLAUDE_APP_CHATS_GROUP : project
+}
+
 function groupRows(
   { prompts, tokens, cost, responses }: GroupRows,
   groupBy: ReportGrouping
@@ -359,8 +365,9 @@ function groupRows(
     return groups
   }
   const keyOf = (row: { project: string; model: string | null }): string =>
-    groupBy === 'project' ? row.project : (row.model ?? UNATTRIBUTED_COST_MODEL)
-  if (groupBy === 'project') for (const row of prompts) groupOf(row.project).prompts.push(row)
+    groupBy === 'project' ? projectGroup(row.project) : (row.model ?? UNATTRIBUTED_COST_MODEL)
+  if (groupBy === 'project')
+    for (const row of prompts) groupOf(projectGroup(row.project)).prompts.push(row)
   for (const row of tokens) groupOf(keyOf(row)).tokens.push(row)
   for (const row of cost) groupOf(keyOf(row)).cost.push(row)
   return groups
@@ -399,7 +406,7 @@ function reportGroups(
   uncounted: UncountedSession[]
 ): Pick<UsageReport, 'groups' | 'others'> {
   // No counter means no model either, so any model can be missing some of its use.
-  const uncountedProjects = new Set(uncounted.map(({ project }) => project))
+  const uncountedProjects = new Set(uncounted.map(({ project }) => projectGroup(project)))
   const hasUncounted = (key: string): boolean =>
     groupBy === 'project' ? uncountedProjects.has(key) : uncounted.length > 0
 

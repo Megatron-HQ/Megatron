@@ -17,6 +17,7 @@ import {
   Layers3,
   Binary,
   CalendarDays,
+  FileChartColumn,
   Plug
 } from 'lucide-react'
 import { TokensSection } from '@/components/usage/TokensSection'
@@ -45,6 +46,9 @@ import { CostSection } from '@/components/usage/CostSection'
 import { SkillsSection, SkillWindowToggle } from '@/components/usage/SkillsSection'
 import type { SkillInvocationSelection } from '@/components/usage/SkillInvocationDialog'
 import { ModelsSection } from '@/components/usage/ModelsSection'
+import { ReportPresetToggle, ReportsSection } from '@/components/usage/ReportsSection'
+import type { ReportSettings } from '@/lib/reports-view'
+import { useUsageReport } from '@/lib/use-usage-report'
 import { McpUsageSection } from '@/components/usage/McpUsageSection'
 import { ResidentTaxRefresh, ResidentTaxSection } from '@/components/usage/ResidentTaxSection'
 import { formatCount, formatUsd } from '@/components/usage/chart-utils'
@@ -75,6 +79,7 @@ const ARCHIVE_SOURCES = new Set(['archiveTokens', 'archivePrompts', 'archivePlug
 const PANEL_META = {
   activity: { label: 'Activity', Icon: Activity },
   history: { label: 'History', Icon: CalendarDays },
+  reports: { label: 'Reports', Icon: FileChartColumn },
   tokens: { label: 'Tokens', Icon: Binary },
   cost: { label: 'Cost', Icon: CircleDollarSign },
   models: { label: 'Models', Icon: Cpu },
@@ -102,6 +107,8 @@ export function UsageView({
   onSkillWindowChange,
   mcpWindow,
   onMcpWindowChange,
+  reportSettings,
+  onReportSettingsChange,
   onSelectSkill,
   onSelectMcpServer,
   onShowInvocations
@@ -124,6 +131,8 @@ export function UsageView({
   onSkillWindowChange: (window: SkillStatsWindowKey) => void
   mcpWindow: SkillStatsWindowKey
   onMcpWindowChange: (window: SkillStatsWindowKey) => void
+  reportSettings: ReportSettings
+  onReportSettingsChange: (settings: ReportSettings) => void
   onSelectSkill?: (skillId: number) => void
   onSelectMcpServer: (id: string) => void
   onShowInvocations: (selection: SkillInvocationSelection) => void
@@ -172,6 +181,7 @@ export function UsageView({
     ...mcpUsageQuery,
     enabled: panel === 'mcp' && data?.scanComplete === true
   })
+  const report = useUsageReport(reportSettings, panel === 'reports' && data?.scanComplete === true)
   // Kept apart from `loading` and the overview's error, which also gate the retained History.
   const mcpLoading = panel === 'mcp' && mcp.isPending
   const mcpError = panel === 'mcp' && mcp.isError
@@ -181,6 +191,7 @@ export function UsageView({
     isError ||
     projects.isError ||
     calendar.isError ||
+    report.isError ||
     mcpError ||
     (data?.scanSummary?.sources.some(
       (source) => ARCHIVE_SOURCES.has(source.name) && source.status === 'failed'
@@ -235,6 +246,9 @@ export function UsageView({
                     years={calendar.data?.years ?? [calendarYear]}
                     onChange={onCalendarYearChange}
                   />
+                )}
+                {panel === 'reports' && (
+                  <ReportPresetToggle settings={reportSettings} onChange={onReportSettingsChange} />
                 )}
                 {panel === 'activity' && (
                   <ActivityWindowToggle value={activityWindow} onChange={onActivityWindowChange} />
@@ -351,6 +365,13 @@ export function UsageView({
                 ) : (
                   <McpUsageEmpty />
                 )
+              ) : panel === 'reports' ? (
+                <ReportsSection
+                  settings={reportSettings}
+                  onChange={onReportSettingsChange}
+                  query={report}
+                  resolveProjectLabel={resolveProjectLabel}
+                />
               ) : panel === 'activity' ? (
                 <ActivityPanel
                   activity={data?.activity ?? null}

@@ -13,18 +13,9 @@ import { ChartBlock } from './ChartBlock'
 import { SegmentBar } from './SegmentBar'
 import { ShareBars } from './ShareBars'
 import { percentLabel, type ShareSeries } from './share-bars'
-import { formatCount, formatModelName } from './chart-utils'
+import { EFFORT_LABELS, formatCount, formatModelName } from './chart-utils'
 import { TokenValue } from './TokenValue'
 import { formatExactTokenCount, formatTokenCount } from '../../../../shared/token-format'
-
-const EFFORT_LABELS: Record<EffortBucket, string> = {
-  max: 'Max',
-  xhigh: 'Xhigh',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-  not_recorded: 'Not recorded'
-}
 
 // Effort is ordinal, so a neutral ink ramp carries the order by lightness alone — no hue that
 // could read as a model family in the same rows. Solid oklab mixes toward the paper, the same

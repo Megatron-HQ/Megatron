@@ -6,6 +6,7 @@ import {
   Layers3,
   Binary,
   CalendarDays,
+  FileChartColumn,
   Plug
 } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -13,11 +14,20 @@ import { useGlideHighlight } from '@/lib/use-glide-highlight'
 import { cn } from '@/lib/utils'
 
 export type UsagePanel =
-  'activity' | 'history' | 'tokens' | 'cost' | 'models' | 'skills' | 'mcp' | 'resident-tax'
+  | 'activity'
+  | 'history'
+  | 'reports'
+  | 'tokens'
+  | 'cost'
+  | 'models'
+  | 'skills'
+  | 'mcp'
+  | 'resident-tax'
 
 const PANELS = [
   { key: 'activity', label: 'Activity', Icon: Activity },
   { key: 'history', label: 'History', Icon: CalendarDays },
+  { key: 'reports', label: 'Reports', Icon: FileChartColumn },
   { key: 'tokens', label: 'Tokens', Icon: Binary },
   { key: 'cost', label: 'Cost', Icon: CircleDollarSign },
   { key: 'models', label: 'Models', Icon: Cpu },

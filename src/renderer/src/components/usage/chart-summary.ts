@@ -5,7 +5,7 @@ export interface ChartPoint {
 }
 
 // What a sighted reader takes from a bar chart at a glance, for someone who can't see it.
-export function chartSummary(points: ChartPoint[], unit: 'day' | 'hour'): string {
+export function chartSummary(points: ChartPoint[], unit: 'month' | 'day' | 'hour'): string {
   const active = points.filter((point) => point.value > 0)
   if (active.length === 0) return 'No activity.'
   const highest = active.reduce((top, point) => (point.value > top.value ? point : top))

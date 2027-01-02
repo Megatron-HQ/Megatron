@@ -41,10 +41,14 @@ export interface ReportResponses {
   outputTokens: number
 }
 
+// Stands in for a project's path: each folderless chat in the Claude app has a folder of its own, so
+// they share one group.
+export const CLAUDE_APP_CHATS_GROUP = 'claude-app-chats'
+
 // A figure that isn't recorded by this grouping is null: prompts have no model, and only responses
 // have an effort.
 export interface ReportGroup extends ReportFigures {
-  key: string // a project's path ('' when it isn't known), a model or an EffortBucket
+  key: string // a project's path ('' when unknown, or the chats), a model or an EffortBucket
   responses: ReportResponses | null
 }
 

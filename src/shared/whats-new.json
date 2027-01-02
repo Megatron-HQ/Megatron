@@ -1,4 +1,17 @@
 {
+  "next": {
+    "title": "Look back over your usage",
+    "highlights": [
+      {
+        "title": "Usage reports",
+        "body": "Usage has a new Reports panel: a month, a year or your own dates, by project, model or effort, next to the period before it.",
+        "action": {
+          "kind": "section",
+          "section": "usage"
+        }
+      }
+    ]
+  },
   "0.14.0": {
     "title": "See what Claude is told",
     "highlights": [

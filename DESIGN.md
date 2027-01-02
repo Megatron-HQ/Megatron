@@ -180,6 +180,13 @@ One radius scale rooted at `--radius: 0.625rem`, the same for every skill source
 
 Claude app chats (folderless Claude desktop chats) fold into one "Claude app chats (N)" row in every project ranked list and the Project timeline, including the day and hour detail dialogs. It ranks and takes a share like any project, from the sum of its chats. A chevron toggle opens the chats beneath it, indented, as a nested ranked list with its own show-more; each chat's share stays of the whole window. Chats show their title, else "Claude app chat · <local start date>", in plain text (a title can hold `/`), and never their folder path.
 
+### Usage reports
+
+- **Period** in the header: This month, Last month, This year, Custom. Custom opens two native date fields, and a range that can't be used says why instead of showing the last report.
+- **Summary:** the dates, three Usage Stats, and under each how it compares with the period before. Missing data is named in muted text below, never in the warning tone: an incomplete month is normal, not a fault.
+- **Chart:** one bar for each day, or each month when the range is long, in chart ink. A time that wasn't recorded has a hatched floor (`usage-fill-unrecorded`), a time without use has no bar, and the running one is an outline. **Table** shows the same bars as rows.
+- **Breakdown** by project, model or effort is a table, because each row has several figures. A project's name narrows the whole report to it. Claude app chats are one row that doesn't open.
+
 ### Overview (health findings)
 
 - First on the rail (`LayoutDashboard`), and never where a new user lands: the app opens on the section last used, Skills until then.

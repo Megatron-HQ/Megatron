@@ -20,6 +20,7 @@ import { USAGE_PROJECTS_QUERY_KEY } from '@/lib/use-usage-projects'
 import { refreshScanQueries } from '@/lib/refresh-scan-queries'
 import { Sidebar } from '@/components/Sidebar'
 import { UsageSidebar, type UsagePanel } from '@/components/UsageSidebar'
+import { initialReportSettings } from '@/lib/reports-view'
 import { ConfigurationSidebar } from '@/components/ConfigurationSidebar'
 import { OverviewSidebar } from '@/components/OverviewSidebar'
 import { ProjectSidebar } from '@/components/ProjectSidebar'
@@ -169,6 +170,9 @@ function App(): React.JSX.Element {
   const [usageActivityWindow, setUsageActivityWindow] = useState<ActivityWindowKey>('30d')
   const [usageTokenWindow, setUsageTokenWindow] = useState<SkillStatsWindowKey>('30d')
   const [usageCalendarYear, setUsageCalendarYear] = useState(() => new Date().getFullYear())
+  const [usageReportSettings, setUsageReportSettings] = useState(() =>
+    initialReportSettings(new Date())
+  )
   const [usageCostWindow, setUsageCostWindow] = useState<CostWindowKey>('30d')
   const [usageModelWindow, setUsageModelWindow] = useState<SkillStatsWindowKey>('30d')
   const [usageSkillWindow, setUsageSkillWindow] = useState<SkillStatsWindowKey>('30d')
@@ -1351,6 +1355,8 @@ function App(): React.JSX.Element {
         onSkillWindowChange={changeSkillWindow}
         mcpWindow={usageMcpWindow}
         onMcpWindowChange={setUsageMcpWindow}
+        reportSettings={usageReportSettings}
+        onReportSettingsChange={setUsageReportSettings}
         onSelectSkill={(skillId) => openTarget({ kind: 'skill', skillId }, 'usage')}
         onSelectMcpServer={(serverId) => openTarget({ kind: 'mcp', serverId }, 'usage')}
         onShowInvocations={showSkillInvocations}
